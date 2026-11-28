@@ -6,6 +6,8 @@ use ieee.std_logic_1164.all;
 -- example turns it on): Start, and read the characters there. On real
 -- hardware, route UART_TXD to a GPIO pin with a USB-UART adapter.
 -- A button press while a frame is still being sent is ignored.
+-- On a busy server the simulation runs slowly, so quick button presses can
+-- reach the design while a frame is still being sent: they are ignored too.
 entity keyUartTx is
     generic (
         CLOCK_FREQ : positive := 50_000_000;

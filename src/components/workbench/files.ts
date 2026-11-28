@@ -799,6 +799,8 @@ use ieee.std_logic_1164.all;
 -- example turns it on): Start, and read the characters there. On real
 -- hardware, route UART_TXD to a GPIO pin with a USB-UART adapter.
 -- A key press while a frame is still being sent is ignored.
+-- On a busy server the simulation runs slowly, so quick key presses can
+-- reach the design while a frame is still being sent: they are ignored too.
 entity keyUartTx is
     generic (
         CLOCK_FREQ : positive := 50_000_000;
@@ -1114,6 +1116,8 @@ const KEY_UART_TX_V = `// Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (
 // example turns it on): Start, and read the characters there. On real
 // hardware, route UART_TXD to a GPIO pin with a USB-UART adapter.
 // A key press while a frame is still being sent is ignored.
+// On a busy server the simulation runs slowly, so quick key presses can
+// reach the design while a frame is still being sent: they are ignored too.
 module keyUartTx #(
     parameter CLOCK_FREQ = 50_000_000,
     parameter BAUD_RATE  = 115_200
