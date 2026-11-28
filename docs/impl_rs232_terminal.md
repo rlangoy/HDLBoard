@@ -1351,3 +1351,17 @@ a red cell of the table has the same tooltip as in the other views; the status l
 line, cut short, its tooltip holding all of it. Not changed: when trimming cuts through a run,
 the table's rows regroup and are drawn again (the bytes stay; only a reader scrolled far up
 can lose their place).
+
+**Clean-code review** (Codex against the team's rules in `temp/clean_code.md`, 15 findings,
+all applied, none adding a layer): the session's `endUart(read)` flag became `finishUart()` and
+`retireUart()`; the run's files no longer start the terminal as a side effect, and refusals in
+`settingsForRun` return at once; `handleUartSend` reads a named `isCurrentRun`; `UartRun` keeps
+no second copy of a send's progress; the card hands over the bytes it already checked instead
+of encoding them twice; one set of send-mode and line-ending types, the project's, with a typed
+menu; a table cell says what kind of error it is; the ASCII view's line breaks need no flag
+argument; the client's `UART` frame is a pure function, and the call that may tell the page the
+backend is too old says so in its name; `captureRunSettings` names what it does; descriptive
+names, a named constant, a comment that no longer repeats constants, short lines in the menu.
+The author's own find: `useUartTerminal`, one function with five jobs, is now three hooks —
+`useUartReceived` (the data and the marked byte), `useUartSends` (the send and its clock), and
+`useUartTerminal` composing them with the settings and the run.

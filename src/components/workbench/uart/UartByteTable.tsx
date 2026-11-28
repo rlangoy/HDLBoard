@@ -15,8 +15,6 @@ import { FRAMING_HINT, UNKNOWN_HINT } from './uartTexts';
 import { BYTES_PER_ROW, formatAddress, sameSelection, selectionIn, type ByteSelection, type BytesRow, type TableCell, type TableRow } from './uartTable';
 
 const POSITIONS = Array.from({ length: BYTES_PER_ROW }, (_, position) => position.toString(16).toUpperCase().padStart(2, '0'));
-/** What a frame with an unknown bit shows instead of its value (uartTable.ts). */
-const UNKNOWN_HEX = '??';
 /** Address, the eight bytes, ASCII. */
 const COLUMNS = BYTES_PER_ROW + 2;
 
@@ -89,13 +87,13 @@ function cellProps(cell: TableCell, side: ByteSelection['side'], selection: Byte
   return {
     'data-address': cell.address,
     'data-side': side,
-    className: cx('pb-uart-table__byte', cell.error && 'is-error', picked && (selection?.side === side ? 'is-selected' : 'is-partner')),
+    className: cx('pb-uart-table__byte', cell.error !== undefined && 'is-error', picked && (selection?.side === side ? 'is-selected' : 'is-partner')),
     title: errorHint(cell),
   };
 }
 
 /** Why a cell is red, as its tooltip; none for a good byte. */
 function errorHint(cell: TableCell): string | undefined {
-  if (!cell.error) return undefined;
-  return cell.hex === UNKNOWN_HEX ? UNKNOWN_HINT : `Framing error. ${FRAMING_HINT}`;
+  if (cell.error === 'unknown') return UNKNOWN_HINT;
+  return cell.error === 'framing' ? `Framing error. ${FRAMING_HINT}` : undefined;
 }

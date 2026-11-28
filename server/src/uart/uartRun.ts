@@ -58,7 +58,6 @@ interface Sending {
   readonly id: number;
   readonly firstSeq: number;
   readonly length: number;
-  count: number;
 }
 
 interface QueuedByte {
@@ -147,7 +146,7 @@ export class UartRun {
   send(id: number, bytes: readonly number[]): UartSendResult {
     if (this.pins.rx !== 'on') return 'idle';
     if (this.sending !== null || this.nextSeq + bytes.length - 1 > MAX_UART_SEQ) return 'busy';
-    this.sending = { id, firstSeq: this.nextSeq, length: bytes.length, count: 0 };
+    this.sending = { id, firstSeq: this.nextSeq, length: bytes.length };
     this.queue = bytes.map((value, index) => ({ seq: this.nextSeq + index, value }));
     this.nextSeq += bytes.length;
     this.writeQueue();
@@ -193,9 +192,8 @@ export class UartRun {
     this.lastAck = ack;
     this.queue = this.queue.filter((byte) => byte.seq > ack);
     this.queueDirty = true;
+    // A new acknowledgement is always further on (`parseAck`), so the count always grows.
     const count = Math.min(sending.length, ack - sending.firstSeq + 1);
-    if (count <= sending.count) return [];
-    sending.count = count;
     if (count === sending.length) this.sending = null;
     return [{ verb: 'UART-SENT', id: sending.id, count }];
   }

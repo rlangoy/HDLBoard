@@ -36,11 +36,11 @@ describe('the table', () => {
   });
 
   it('gives a framing error a cell of its own, marked', () => {
-    expect(byteRows(rowsOf({ kind: 'framing', value: 0x41 }))[0].cells[0]).toEqual({ address: 0, hex: '41', ascii: 'A', error: true });
+    expect(byteRows(rowsOf({ kind: 'framing', value: 0x41 }))[0].cells[0]).toEqual({ address: 0, hex: '41', ascii: 'A', error: 'framing' });
   });
 
   it('gives a frame with an unknown bit a cell of its own, marked', () => {
-    expect(byteRows(rowsOf({ kind: 'unknown' }))[0].cells[0]).toEqual({ address: 0, hex: '??', ascii: '.', error: true });
+    expect(byteRows(rowsOf({ kind: 'unknown' }))[0].cells[0]).toEqual({ address: 0, hex: '??', ascii: '.', error: 'unknown' });
   });
 
   it('keeps counting positions past bytes trimmed away', () => {

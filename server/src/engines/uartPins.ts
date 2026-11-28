@@ -53,13 +53,13 @@ const MAPPING = 'or change the mapping under ••• › Rx/Tx signals';
 function findPort(name: string, ports: readonly UartPortCandidate[]): UartPortCandidate | UartPortCandidate[] | undefined {
   const exact = ports.find((port) => port.name === name);
   if (exact !== undefined) return exact;
-  const alike = ports.filter((port) => port.name.toLowerCase() === name.toLowerCase());
-  if (alike.length > 1) return alike;
-  return alike[0];
+  const caseInsensitiveMatches = ports.filter((port) => port.name.toLowerCase() === name.toLowerCase());
+  if (caseInsensitiveMatches.length > 1) return caseInsensitiveMatches;
+  return caseInsensitiveMatches[0];
 }
 
 /** How the student should declare the pin, in their language. */
-function wanted(role: Role, name: string, language: UartLanguage): string {
+function pinDeclaration(role: Role, name: string, language: UartLanguage): string {
   if (language === 'vhdl') return `${name} : ${role === 'rx' ? 'in' : 'out'} std_logic`;
   return `${role === 'rx' ? 'input' : 'output'} ${name}`;
 }
@@ -88,14 +88,14 @@ function problem(role: Role, port: UartPortCandidate): string | undefined {
 function refusal(role: Role, port: UartPortCandidate, top: UartTop): string | undefined {
   const reason = problem(role, port);
   if (reason === undefined) return undefined;
-  const fix = `declare it \`${wanted(role, port.name, top.language)}\`, ${MAPPING}.`;
+  const fix = `declare it \`${pinDeclaration(role, port.name, top.language)}\`, ${MAPPING}.`;
   if (port.location !== undefined) return `${port.location}error: ${reason}: ${fix}`;
   return `Error: ${reason} (module ${top.name}): ${fix}`;
 }
 
 /** Two ports that differ only in case both match `pin`'s name: say which, and how to choose. */
-function ambiguity(pin: { readonly role: Role; readonly name: string }, alike: readonly UartPortCandidate[], top: UartTop): string {
-  const spellings = alike.map((port) => `\`${port.name}\``).join(' and ');
+function ambiguity(pin: { readonly role: Role; readonly name: string }, matches: readonly UartPortCandidate[], top: UartTop): string {
+  const spellings = matches.map((port) => `\`${port.name}\``).join(' and ');
   return `Error: ${spellings} in module ${top.name} differ only in case, so ${roleText(pin.role)} (\`${pin.name}\`) is ambiguous: ${MAPPING} to the exact spelling.`;
 }
 

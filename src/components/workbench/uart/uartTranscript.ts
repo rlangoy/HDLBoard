@@ -37,8 +37,8 @@ export const isFrame = (item: TranscriptItem): item is ReceivedFrame =>
   item.kind === 'byte' || item.kind === 'framing' || item.kind === 'unknown';
 
 /**
- * The transcript holding `items`, the oldest dropped in steps of 2048 until at most 8192 are
- * left, one mark in their place; the mark itself takes no place.
+ * The transcript holding `items`, the oldest dropped in steps of TRIM_STEP until at most
+ * MAX_TRANSCRIPT_ITEMS are left, one mark in their place; the mark itself takes no place.
  */
 function withItems(transcript: Transcript, items: readonly TranscriptItem[]): Transcript {
   const kept = items.filter((item) => item.kind !== 'trimmed');
@@ -95,15 +95,14 @@ const LAST_PRINTABLE = 0x7e;
 
 const isPrintable = (value: number): boolean => value === TAB || (value >= FIRST_PRINTABLE && value <= LAST_PRINTABLE);
 
-/** A received byte as the ASCII pane shows it, given whether the byte before it was a CR. */
-function bytePiece(value: number, afterCr: boolean): AsciiPiece | undefined {
-  if (value === LF && afterCr) return undefined; // CR LF is one line break
+/** A received byte as the ASCII pane shows it. */
+function bytePiece(value: number): AsciiPiece {
   if (value === CR || value === LF) return { kind: 'newline' };
   return isPrintable(value) ? { kind: 'text', text: String.fromCharCode(value) } : { kind: 'chip', hex: hexByte(value) };
 }
 
 /** Anything but a byte, as the ASCII pane shows it. */
-function markPiece(item: Exclude<TranscriptItem, { kind: 'byte' }>): AsciiPiece | undefined {
+function markPiece(item: Exclude<TranscriptItem, { kind: 'byte' }>): AsciiPiece {
   switch (item.kind) {
     case 'framing':
       return { kind: 'framing', hex: hexByte(item.value) };
@@ -114,10 +113,10 @@ function markPiece(item: Exclude<TranscriptItem, { kind: 'byte' }>): AsciiPiece 
     case 'separator':
     case 'trimmed':
       return { kind: item.kind };
-    default:
-      return undefined;
   }
 }
+
+const isByteOf = (item: TranscriptItem | undefined, value: number): boolean => item?.kind === 'byte' && item.value === value;
 
 /** `piece` joined onto `last` when both are text, or both chips: one element per run, not per byte. */
 function joined(last: AsciiPiece | undefined, piece: AsciiPiece): AsciiPiece | undefined {
@@ -133,11 +132,13 @@ function joined(last: AsciiPiece | undefined, piece: AsciiPiece): AsciiPiece | u
  */
 export function asciiPieces(items: readonly TranscriptItem[]): AsciiPiece[] {
   const pieces: AsciiPiece[] = [];
-  let afterCr = false;
+  let previous: TranscriptItem | undefined;
   for (const item of items) {
-    const piece = item.kind === 'byte' ? bytePiece(item.value, afterCr) : markPiece(item);
-    afterCr = item.kind === 'byte' && item.value === CR;
-    if (piece === undefined) continue;
+    // CR LF is one line break: the CR made it, the LF adds nothing.
+    const secondOfCrLf = isByteOf(previous, CR) && isByteOf(item, LF);
+    previous = item;
+    if (secondOfCrLf) continue;
+    const piece = item.kind === 'byte' ? bytePiece(item.value) : markPiece(item);
     const merged = joined(pieces[pieces.length - 1], piece);
     if (merged === undefined) pieces.push(piece);
     else pieces[pieces.length - 1] = merged;

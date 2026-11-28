@@ -7,11 +7,7 @@
  * ending; HEX mode sends the bytes typed as hex pairs. Pure.
  */
 
-export type SendMode = 'text' | 'hex';
-export type LineEnding = 'none' | 'cr' | 'lf' | 'crlf';
-
-export const SEND_MODES: readonly SendMode[] = ['text', 'hex'];
-export const LINE_ENDINGS: readonly LineEnding[] = ['none', 'cr', 'lf', 'crlf'];
+import type { UartLineEnding as LineEnding, UartSendMode as SendMode } from '../../../project/types';
 
 /** At most this many bytes per send, the line ending included; the server takes no more. */
 export const MAX_SEND_BYTES = 1024;

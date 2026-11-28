@@ -26,8 +26,8 @@ export interface TableCell {
   readonly address: number;
   readonly hex: string;
   readonly ascii: string;
-  /** A framing error, or a frame with an unknown bit. */
-  readonly error: boolean;
+  /** Why the frame is not a good byte: a stop bit of 0, or a bit that was not 0 or 1. */
+  readonly error?: 'framing' | 'unknown';
 }
 
 export type Mark = Exclude<TranscriptItem, ReceivedFrame>;
@@ -61,8 +61,9 @@ export const asciiOf = (value: number): string =>
   value >= FIRST_PRINTABLE && value <= LAST_PRINTABLE ? String.fromCharCode(value) : UNPRINTABLE;
 
 function cellOf(frame: ReceivedFrame, address: number): TableCell {
-  if (frame.kind === 'unknown') return { address, hex: '??', ascii: UNPRINTABLE, error: true };
-  return { address, hex: hexByte(frame.value), ascii: asciiOf(frame.value), error: frame.kind === 'framing' };
+  if (frame.kind === 'unknown') return { address, hex: '??', ascii: UNPRINTABLE, error: 'unknown' };
+  const cell = { address, hex: hexByte(frame.value), ascii: asciiOf(frame.value) };
+  return frame.kind === 'framing' ? { ...cell, error: 'framing' } : cell;
 }
 
 function bytesRow(cells: readonly TableCell[]): BytesRow {

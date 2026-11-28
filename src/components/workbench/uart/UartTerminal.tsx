@@ -46,8 +46,8 @@ export interface UartTerminalProps {
   readonly lineEnding: UartLineEnding;
   /** Why Send is disabled; undefined when it is enabled. */
   readonly sendBlocked?: string;
-  /** Sends the field's bytes; the field empties when this returns true. */
-  readonly onSend: (text: string) => boolean;
+  /** Sends the field's bytes, `text` naming them; the field empties when this returns true. */
+  readonly onSend: (text: string, bytes: readonly number[]) => boolean;
   readonly status?: StatusLine;
   readonly onClear: () => void;
   readonly headerAction: ReactNode;
@@ -142,8 +142,8 @@ function SendRow({ pins, sendMode, onSendModeChange, draft, lineEnding, sendBloc
   const reason = sendBlocked ?? (encoded.ok ? undefined : encoded.error);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (reason !== undefined || empty) return;
-    if (onSend(text)) setText('');
+    if (sendBlocked !== undefined || !encoded.ok || empty) return;
+    if (onSend(text, encoded.bytes)) setText('');
   };
   const ending = sendMode === 'text' && lineEnding !== 'none' ? ` (+ ${LINE_ENDING_LABELS[lineEnding]})` : '';
   return (

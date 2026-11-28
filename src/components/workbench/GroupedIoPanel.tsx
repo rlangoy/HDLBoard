@@ -7,7 +7,8 @@ import { Panel, Readout, bitsToString, type BitVector } from '../board';
 import { Led } from '../Leds/Led';
 import { ToggleSwitch } from '../Switches/ToggleSwitch';
 import './GroupedIoPanel.css';
-import type { ButtonBounce, IoDisplaySettings } from '../../project/types';
+import { UART_LINE_ENDINGS, type ButtonBounce, type IoDisplaySettings, type UartLineEnding } from '../../project/types';
+import { LINE_ENDING_LABELS } from './uart/uartBytes';
 import { defaultIoDisplaySettings, visibleIndices, withVisibleIndices } from '../../project/displaySettings';
 
 const NIBBLE = 4;
@@ -317,17 +318,35 @@ export interface UartMenuProps {
   /** The Rx/Tx mapping in effect, shown under the item that changes it. */
   readonly pins: { readonly rx: string; readonly tx: string };
   readonly onMapping: () => void;
-  readonly lineEnding: { readonly value: string; readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>; readonly onChange: (value: string) => void };
+  readonly lineEnding: UartLineEnding;
+  readonly onLineEndingChange: (lineEnding: UartLineEnding) => void;
   readonly onCollapse: () => void;
 }
 
 /** The RS232 terminal's `•••` menu: the Rx/Tx signal mapping, the line ending, collapse. Same keys as the board panels' menus. */
-export function UartPanelMenu({ pins, onMapping, lineEnding, onCollapse }: UartMenuProps) {
+export function UartPanelMenu({ pins, onMapping, lineEnding, onLineEndingChange, onCollapse }: UartMenuProps) {
   const { open, setOpen, position, trigger, menu, id, onMenuKey } = useDisplayMenu();
   const label = 'RS232 terminal options';
   const close = () => { setOpen(false); trigger.current?.focus(); };
+  const openOnArrowDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    setOpen(true);
+  };
   return <>
-    <button ref={trigger} type="button" className="pb-display-menu__trigger pb-display-menu--uart" aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)} onKeyDown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); } }}><span aria-hidden="true">•••</span></button>
+    <button
+      ref={trigger}
+      type="button"
+      className="pb-display-menu__trigger pb-display-menu--uart"
+      aria-label={label}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      aria-controls={open ? id : undefined}
+      onClick={() => setOpen(!open)}
+      onKeyDown={openOnArrowDown}
+    >
+      <span aria-hidden="true">•••</span>
+    </button>
     {open && createPortal(<div ref={menu} id={id} role="menu" aria-label={label} className="pb-ui pb-accent-uart pb-display-menu pb-display-menu--uart" style={position} onKeyDown={onMenuKey}>
       <button type="button" role="menuitem" className="pb-display-menu__item pb-uart-menu__mapping" onClick={() => { close(); onMapping(); }}>
         <span className="pb-display-menu__check" /><MenuIcon kind="mapping" />
@@ -336,15 +355,24 @@ export function UartPanelMenu({ pins, onMapping, lineEnding, onCollapse }: UartM
       <div className="pb-display-menu__divider" role="separator" />
       <div className="pb-display-menu__format-label" id={`${id}-ending`}>Line ending (ASCII)</div>
       <div role="group" aria-labelledby={`${id}-ending`}>
-        {lineEnding.options.map((option) => <button key={option.value} type="button" role="menuitemradio" aria-checked={lineEnding.value === option.value} className="pb-display-menu__item" onClick={() => { lineEnding.onChange(option.value); close(); }}>
-          <span className="pb-display-menu__check" aria-hidden="true">{lineEnding.value === option.value ? '✓' : ''}</span>
-          <span className="pb-display-menu__badge" aria-hidden="true">{option.label}</span>
-          <span>{option.value === 'none' ? 'Send exactly what is typed' : `Add ${option.label} to each send`}</span>
-        </button>)}
+        <LineEndingItems value={lineEnding} onChoose={(ending) => { onLineEndingChange(ending); close(); }} />
       </div>
       <div className="pb-display-menu__divider" role="separator" />
       <button type="button" role="menuitem" className="pb-display-menu__item" onClick={() => { setOpen(false); onCollapse(); }}><span className="pb-display-menu__check" /><MenuIcon kind="collapse" /><span>Collapse to icon</span></button>
     </div>, document.body)}
+  </>;
+}
+
+/** The RS232 menu's line endings, as radio items: the one in use is ticked. */
+function LineEndingItems({ value, onChoose }: { value: UartLineEnding; onChoose: (ending: UartLineEnding) => void }) {
+  return <>
+    {UART_LINE_ENDINGS.map((ending) => (
+      <button key={ending} type="button" role="menuitemradio" aria-checked={value === ending} className="pb-display-menu__item" onClick={() => onChoose(ending)}>
+        <span className="pb-display-menu__check" aria-hidden="true">{value === ending ? '✓' : ''}</span>
+        <span className="pb-display-menu__badge" aria-hidden="true">{LINE_ENDING_LABELS[ending]}</span>
+        <span>{ending === 'none' ? 'Send exactly what is typed' : `Add ${LINE_ENDING_LABELS[ending]} to each send`}</span>
+      </button>
+    ))}
   </>;
 }
 

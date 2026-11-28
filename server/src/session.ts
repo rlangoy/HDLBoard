@@ -398,8 +398,7 @@ export class Session {
   }
 
   /** The board run's files: the board's, and the terminal's when its testbench has a model (§ 7.2). */
-  private runFiles(plan: RunPlan): BoardFiles {
-    const uart = this.beginUart(pinStates(plan));
+  private runFiles(plan: RunPlan, uart: UartRun | null): BoardFiles {
     const files = this.boardFiles(plan);
     return uart === null || plan.uart === undefined ? files : { ...files, uart: uart.files };
   }
@@ -436,7 +435,8 @@ export class Session {
     }
     this.lastUartSendId = id;
     const uart = this.uartRun;
-    const result = uart === null || uart.run !== run || this.state !== 'running' ? 'idle' : uart.send(id, bytes);
+    const isCurrentRun = uart !== null && uart.run === run && this.state === 'running';
+    const result = isCurrentRun ? uart.send(id, bytes) : 'idle';
     if (result !== 'ok') this.send({ verb: 'UART-REFUSED', id, reason: result });
   }
 
@@ -649,9 +649,11 @@ export class Session {
   /** What the frames before a RUN set for it, or undefined after refusing it: the first that is invalid says why. */
   private settingsForRun(): { board: BoardIo; compilerOptions: CompilerOptions; uart: UartSettings } | undefined {
     const board = this.boardForRun();
-    const compilerOptions = board === undefined ? undefined : this.optionsForRun();
-    const uart = board === undefined || compilerOptions === undefined ? undefined : this.uartForRun(board);
-    return uart === undefined || board === undefined || compilerOptions === undefined ? undefined : { board, compilerOptions, uart };
+    if (board === undefined) return undefined;
+    const compilerOptions = this.optionsForRun();
+    if (compilerOptions === undefined) return undefined;
+    const uart = this.uartForRun(board);
+    return uart === undefined ? undefined : { board, compilerOptions, uart };
   }
 
   /**
@@ -731,7 +733,8 @@ export class Session {
       execFileSync('mkfifo', [this.pacingPath()]);
       this.pacingFd = openSync(this.pacingPath(), fsConstants.O_RDWR | fsConstants.O_NONBLOCK);
     }
-    const handle = engine.startBoardRun(plan, this.runFiles(plan));
+    const uart = this.beginUart(pinStates(plan));
+    const handle = engine.startBoardRun(plan, this.runFiles(plan, uart));
     this.run = handle;
     if (plan.pacing === 'fifo') this.startPacing(handle);
     else this.startStdinPacing(handle);
@@ -750,7 +753,7 @@ export class Session {
       this.stopOutputPolling();
       this.stopPacing();
       // The simulator has closed its files: what it wrote last arrives before its DONE (§ 6.3).
-      this.endUart(true);
+      this.finishUart();
       this.endOutput();
       if (!wasRunning) return;
       // A board design that ends the simulation itself (`$finish`, `std.env.finish`)
@@ -777,7 +780,7 @@ export class Session {
    * paths — never by a pattern, as the session folder holds the student's sources too.
    */
   private beginUart(pins: UartRunPins): UartRun | null {
-    this.endUart(false);
+    this.retireUart();
     this.removeUartLeftovers();
     const run = ++this.uartStarts;
     if (!this.runUart.enabled) return null;
@@ -791,21 +794,23 @@ export class Session {
     if (uart !== null) this.send({ verb: 'UART-PINS', run: uart.run, rx: uart.pins.rx, tx: uart.pins.tx });
   }
 
-  /**
-   * Retires the run's terminal: with `read`, its last bounded read first (§ 6.3), whose frames
-   * come before the run's own end. Its send is dropped, its files are never read again, and
-   * their paths wait to be removed.
-   */
-  private endUart(read: boolean): void {
+  /** The run's last bounded read of its terminal (§ 6.3), whose frames come before the run's own end; then it is retired. */
+  private finishUart(): void {
+    const uart = this.uartRun;
+    if (uart === null) return;
+    const { frames, incomplete } = uart.finalRead();
+    for (const frame of frames) this.send(frame);
+    if (incomplete) this.send({ verb: 'LOG', text: UART_INCOMPLETE_MESSAGE });
+    this.retireUart();
+  }
+
+  /** Retires the run's terminal: its send is dropped, its files are never read again, and their paths wait to be removed. */
+  private retireUart(): void {
     const uart = this.uartRun;
     if (uart === null) return;
     this.uartRun = null;
-    if (read) {
-      const { frames, incomplete } = uart.finalRead();
-      for (const frame of frames) this.send(frame);
-      if (incomplete) this.send({ verb: 'LOG', text: UART_INCOMPLETE_MESSAGE });
-    }
-    if (uart.malformedLines > 0) console.warn(`RS232 terminal: ${uart.malformedLines} line(s) of run ${uart.run}'s log were not log lines and were dropped.`);
+    const dropped = uart.malformedLines;
+    if (dropped > 0) console.warn(`RS232 terminal: ${dropped} line(s) of run ${uart.run}'s log were not log lines and were dropped.`);
     this.uartLeftovers.push(...uart.paths);
   }
 
@@ -1039,7 +1044,7 @@ export class Session {
     handle.done.then((result) => {
       if (this.destroyed || this.batchRun !== handle) return; // superseded by Stop/Reset/a new RUN
       this.batchRun = null;
-      this.endUart(false);
+      this.retireUart();
       const wasRunning = this.state === 'running';
       this.setState('stopped');
       this.endOutput();
@@ -1171,7 +1176,7 @@ export class Session {
     this.stopOutputPolling();
     this.stopPacing();
     // What the run's terminal files hold now; whatever the dying simulator writes later is never read.
-    this.endUart(true);
+    this.finishUart();
     this.endOutput();
     if (this.run) {
       this.run.kill();

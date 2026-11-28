@@ -1692,7 +1692,7 @@ export function Workbench() {
       board: activeBoard.ports,
       compilerOptions: project.compilerOptions,
       ...(synthCheck && { synthCheck }),
-      uart: uartTerminal.runSettings(),
+      uart: uartTerminal.captureRunSettings(),
     });
   };
 

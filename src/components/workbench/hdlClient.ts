@@ -66,6 +66,14 @@ const RUN_ENDING_STAGES: readonly string[] = ['analyze', 'elaborate', 'runtime',
 const SYNTH_PROTOCOL = 8;
 /** The first protocol with the RS232 terminal; an older backend gets no UART frame. */
 const UART_PROTOCOL = 9;
+/** How much of a malformed terminal frame the developer console shows. */
+const MALFORMED_PREVIEW_CHARS = 80;
+
+/** The `UART` frame: the terminal of the next run (docs/impl_rs232_terminal.md § 6.1). */
+function uartFrame(uart: UartRunSettings): string {
+  const pins = uart.pins === undefined ? {} : { rx: uart.pins.rx, tx: uart.pins.tx };
+  return `UART\n${JSON.stringify({ enabled: uart.enabled, ...pins })}`;
+}
 /**
  * How long a finished run's socket stays open for its synthesis check's answer: longer than
  * the server's own limit (HDL_SYNTH_TIMEOUT_MS, 4 s), so a check that ends there is still heard.
@@ -582,7 +590,8 @@ export class HdlClient {
     if (uart === undefined) return;
     if (verb === 'UART-RECV') {
       const items = decodeUartItems(inline);
-      if (items === undefined) console.warn(`HdlClient: dropped a malformed UART-RECV: ${JSON.stringify(inline.slice(0, 80))}`);
+      const preview = JSON.stringify(inline.slice(0, MALFORMED_PREVIEW_CHARS));
+      if (items === undefined) console.warn(`HdlClient: dropped a malformed UART-RECV: ${preview}`);
       else uart.onReceived(items);
       return;
     }
@@ -597,15 +606,10 @@ export class HdlClient {
     else if (verb === 'UART-REFUSED' && UART_REFUSALS.includes(second)) uart.onRefused(Number(idText), second as UartRefusal);
   }
 
-  /** The UART frame for this backend; undefined for one that predates it, or a run without settings. */
-  private uartFrameFor(uart: UartRunSettings | undefined): string | undefined {
-    if (uart === undefined) return undefined;
-    if (!this.backendSpeaks(UART_PROTOCOL)) {
-      if (uart.enabled) this.handlers.uart?.onUnsupported();
-      return undefined;
-    }
-    const pins = uart.pins === undefined ? {} : { rx: uart.pins.rx, tx: uart.pins.tx };
-    return `UART\n${JSON.stringify({ enabled: uart.enabled, ...pins })}`;
+  /** Sends the run's terminal settings (`UART`), or tells the page this backend has no terminal. */
+  private sendUartSettings(ws: WebSocket, uart: UartRunSettings): void {
+    if (this.backendSpeaks(UART_PROTOCOL)) ws.send(uartFrame(uart));
+    else if (uart.enabled) this.handlers.uart?.onUnsupported();
   }
 
   /** The OPTIONS frame for this backend: undefined for one that predates it. */
@@ -649,8 +653,7 @@ export class HdlClient {
       const optionsFrame = this.optionsFrameFor(compilerOptions);
       if (optionsFrame !== undefined) ws.send(optionsFrame);
       // UART too, always when known: a run with the terminal off must not keep the last run's (§ 6.1).
-      const uartFrame = this.uartFrameFor(uart);
-      if (uartFrame !== undefined) ws.send(uartFrame);
+      if (uart !== undefined) this.sendUartSettings(ws, uart);
       // SYNTH-CHECK last: it holds for the RUN right after it (docs/impl_sim_only_warnings.md § 7).
       if (synthCheck !== undefined) this.sendSynthCheck(ws, synthCheck);
       ws.send(`${head}\n${body}`);
