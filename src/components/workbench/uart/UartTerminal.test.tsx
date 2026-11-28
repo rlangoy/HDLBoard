@@ -17,6 +17,8 @@ const PROPS: UartTerminalProps = {
   transcript: withReceived(EMPTY_TRANSCRIPT, [{ kind: 'byte', value: 0x48 }, { kind: 'byte', value: 0x69 }]),
   emptyText: 'Nothing received yet.',
   pins: { rx: 'UART_RXD', tx: 'UART_TXD' },
+  selection: undefined,
+  onSelect: () => {},
   sendMode: 'text',
   onSendModeChange: () => {},
   draft: { current: '' },
@@ -38,20 +40,35 @@ describe('the RS232 Serial card', () => {
     expect(html).toContain('Connected');
   });
 
-  it('shows Both as the ASCII pane above the HEX pane, and one pane for each other view', () => {
-    const both = render();
-    expect(both.indexOf('aria-label="ASCII, received from UART_TXD"')).toBeLessThan(both.indexOf('aria-label="HEX, received from UART_TXD"'));
-    expect(both).toContain('<span>Hi</span>');
-    expect(both).toContain('<span class="pb-uart__bytes">48 69 </span>');
-    expect(render({ view: 'ascii' })).not.toContain('aria-label="HEX');
-    expect(render({ view: 'hex' })).not.toContain('aria-label="ASCII');
+  it('shows ASCII as text', () => {
+    expect(render({ view: 'ascii' })).toContain('<span>Hi</span>');
   });
 
-  it('counts framing errors, red and with the baud hint once there is one', () => {
-    expect(render()).toContain('Framing errors: <output>0</output>');
+  it('shows HEX as byte values', () => {
+    expect(render({ view: 'hex' })).toContain('<span class="pb-uart__bytes">48 69 </span>');
+  });
+
+  it('shows Both as one table: Address | Hex bytes (00–07) | ASCII', () => {
+    expect(render()).toMatch(/<table class="pb-uart-table" aria-label="Received bytes">.*Address.*Hex bytes \(00–07\).*ASCII/);
+  });
+
+  it('starts each row of the table with the position of its first byte', () => {
+    expect(render()).toContain('<th scope="row" class="pb-uart-table__address">00000000</th>');
+  });
+
+  it('marks the byte clicked, and lightly the same byte in the other column', () => {
+    const html = render({ selection: { address: 1, side: 'hex' } });
+    expect(html).toContain('data-address="1" data-side="hex" class="pb-uart-table__byte is-selected">69</td>');
+    expect(html).toContain('data-address="1" data-side="ascii" class="pb-uart-table__byte is-partner">i</span>');
+  });
+
+  it('counts framing errors, red and with the baud hint on the same line once there is one', () => {
     const bad = render({ transcript: withReceived(EMPTY_TRANSCRIPT, [{ kind: 'framing', value: 0 }]) });
-    expect(bad).toContain('pb-uart__errors is-bad');
-    expect(bad).toContain('<div class="pb-uart__errors-hint">Check that your design sends at 115200 baud.</div>');
+    expect(bad).toMatch(/pb-uart__errors is-bad.*Framing errors: <output>1<\/output>.*<span class="pb-uart__errors-hint">Check that your design sends at 115200 baud.<\/span><\/div>/);
+  });
+
+  it('keeps the status line in its place while there is nothing to say', () => {
+    expect(render()).toContain('<div class="pb-uart__status-line pb-uart__status-line--info" role="status"></div>');
   });
 
   it('shows what the panes say while empty', () => {
@@ -61,7 +78,7 @@ describe('the RS232 Serial card', () => {
   it('disables Send with the reason, and shows it when there is no other news', () => {
     const html = render({ sendBlocked: 'Start the simulation to send.' });
     expect(html).toMatch(/<button type="submit" class="pb-uart__send-button" disabled="" title="Start the simulation to send.">/);
-    expect(html).toContain('role="status">Start the simulation to send.</div>');
+    expect(html).toContain('role="status" title="Start the simulation to send.">Start the simulation to send.</div>');
     expect(render({ sendBlocked: 'Wait for the last send to go out.', status: { tone: 'info', text: 'Sending "Hi" … 1 of 2 bytes' } })).toContain('Sending &quot;Hi&quot; … 1 of 2 bytes');
   });
 
@@ -75,9 +92,9 @@ describe('the RS232 Serial card', () => {
     expect(render({ draft: { current: 'AT' } })).toContain('value="AT"');
   });
 
-  it('shows the receive limit as a red line in both panes', () => {
-    const html = render({ transcript: withReceived(EMPTY_TRANSCRIPT, [{ kind: 'byte', value: 0x41 }, { kind: 'full' }]) });
-    expect(html.match(/pb-uart__mark--error">Receive limit reached for this run/g)).toHaveLength(2);
+  it.each(['ascii', 'hex', 'both'] as const)('shows the receive limit as a red line in the %s view', (view) => {
+    const html = render({ view, transcript: withReceived(EMPTY_TRANSCRIPT, [{ kind: 'byte', value: 0x41 }, { kind: 'full' }]) });
+    expect(html).toContain('pb-uart__mark--error">Receive limit reached for this run');
   });
 
   it('says the line ending in the field\'s placeholder', () => {

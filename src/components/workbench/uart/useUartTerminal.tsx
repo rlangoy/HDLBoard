@@ -15,10 +15,11 @@ import type { UartDisplaySettings, UartLineEnding, UartSendMode, UartView } from
 import { CollapsedPanelButton, UartPanelMenu } from '../GroupedIoPanel';
 import { encodeSend, LINE_ENDINGS, LINE_ENDING_LABELS, sendLabel } from './uartBytes';
 import type { UartItem } from './uartItems';
-import { DEFAULT_UART_PINS, hasPinProblem, uartPinProblems, type UartPins } from './uartPinNames';
+import { DEFAULT_UART_PINS, hasPinProblem, samePins, uartPinProblems, type UartPins } from './uartPinNames';
 import { UartPinsDialog } from './UartPinsDialog';
 import { connectionOf, emptyTextOf, sendBlockedOf, type TerminalRequest } from './uartRunView';
 import { isSending, needsClock, startSend, statusLine, withProgress, withRefusal, withRunEnded, type SendState } from './uartSends';
+import type { ByteSelection } from './uartTable';
 import { UartTerminal } from './UartTerminal';
 import { EMPTY_TRANSCRIPT, withReceived, withRunStart, type Transcript } from './uartTranscript';
 
@@ -44,6 +45,8 @@ export interface UartTerminal {
   readonly clientHandlers: UartClientHandlers;
   /** The run ended (`DONE`, a run-ending error, the socket gone): a send still going out is over. */
   readonly runEnded: () => void;
+  /** The pins the next Start connects. */
+  readonly pins: UartPins;
 }
 
 /** While a send goes out, or its done line shows, the clock ticks this often. */
@@ -53,7 +56,8 @@ const TICK_MS = 500;
  * that sends without pause brings a frame every output poll (20 ms).
  */
 const RECEIVE_PAINT_MS = 100;
-const DEFAULT_VIEW: UartView = 'ascii';
+// Both: the table shows how each byte value and its character belong together.
+const DEFAULT_VIEW: UartView = 'both';
 const DEFAULT_SEND_MODE: UartSendMode = 'text';
 const DEFAULT_LINE_ENDING: UartLineEnding = 'none';
 
@@ -87,6 +91,7 @@ export function useUartTerminal(options: UartTerminalOptions): UartTerminal {
   const [now, setNow] = useState(() => Date.now());
   const [collapsed, setCollapsed] = useState(false);
   const [mapping, setMapping] = useState(false);
+  const [selection, setSelection] = useState<ByteSelection | undefined>(undefined);
   const nextId = useRef(0);
   const draft = useRef('');
   // What arrived since the panes were last drawn, and the timer that draws it.
@@ -149,7 +154,7 @@ export function useUartTerminal(options: UartTerminalOptions): UartTerminal {
   const change = (next: Partial<UartDisplaySettings>) => onSettingsChange(compact({ ...pins, view, sendMode, lineEnding, ...next }));
   // The mapping in effect: the running run's, else what the next Start uses.
   const runPins = status === 'running' && run.request.kind === 'on' ? run.request.pins : pins;
-  const runView = { status, request: run.request, pins: run.pins, idleSeen: run.idleSeen, full: run.full, pinsChanged: status === 'running' && run.request.kind === 'on' && (runPins.rx !== pins.rx || runPins.tx !== pins.tx) };
+  const runView = { status, request: run.request, pins: run.pins, idleSeen: run.idleSeen, full: run.full, pinsChanged: !samePins(runPins, pins) };
   const notRun = run.request.kind === 'on' ? undefined : problems.rx ?? problems.tx;
 
   const onSend = (text: string): boolean => {
@@ -160,8 +165,16 @@ export function useUartTerminal(options: UartTerminalOptions): UartTerminal {
     const sentAt = Date.now();
     setNow(sentAt);
     const started = startSend({ id, run: runNumber, label: sendLabel(text, sendMode), length: encoded.bytes.length, progressAt: sentAt });
-    setSendState(send(runNumber, id, encoded.bytes) ? started : withRefusal(started, id, 'idle'));
-    return true;
+    // Not sent (the connection is gone): the field keeps the text, to send again.
+    const sent = send(runNumber, id, encoded.bytes);
+    setSendState(sent ? started : withRefusal(started, id, 'idle'));
+    return sent;
+  };
+
+  const clearReceived = () => {
+    received.current.items = [];
+    setTranscript(EMPTY_TRANSCRIPT);
+    setSelection(undefined);
   };
 
   const menu = (
@@ -181,6 +194,8 @@ export function useUartTerminal(options: UartTerminalOptions): UartTerminal {
       transcript={transcript}
       emptyText={emptyTextOf(runView)}
       pins={runPins}
+      selection={selection}
+      onSelect={setSelection}
       sendMode={sendMode}
       onSendModeChange={(next) => change({ sendMode: next })}
       draft={draft}
@@ -188,10 +203,7 @@ export function useUartTerminal(options: UartTerminalOptions): UartTerminal {
       sendBlocked={sendBlockedOf(runView, isSending(sendState))}
       onSend={onSend}
       status={statusLine(sendState, now)}
-      onClear={() => {
-        received.current.items = [];
-        setTranscript(EMPTY_TRANSCRIPT);
-      }}
+      onClear={clearReceived}
       headerAction={menu}
     />;
   const dialog = mapping && <UartPinsDialog pins={pins} boardPorts={boardPorts} onCancel={() => setMapping(false)} onApply={(next) => { change(next); setMapping(false); }} />;
@@ -201,5 +213,6 @@ export function useUartTerminal(options: UartTerminalOptions): UartTerminal {
     runSettings,
     clientHandlers,
     runEnded,
+    pins,
   };
 }

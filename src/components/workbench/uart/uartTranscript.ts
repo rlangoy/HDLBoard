@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Rune Langøy
 
 /**
- * What the RS232 terminal has received, and how its two panes show it
- * (docs/impl_rs232_terminal.md § 4.3). The transcript keeps the last 8192 items across runs,
- * with a separator where a run starts; the counters count framing errors and frames with an
- * unknown bit since the last *Clear receive*. Pure.
+ * What the RS232 terminal has received, and how its ASCII and HEX views show it
+ * (docs/impl_rs232_terminal.md § 4.3; the Both view's table is `uartTable.ts`). The transcript
+ * keeps the last 8192 items across runs, with a separator where a run starts; the counters
+ * count framing errors and frames with an unknown bit since the last *Clear receive*. Pure.
  */
 
 import type { UartItem } from './uartItems';
@@ -19,25 +19,34 @@ export type TranscriptItem = Exclude<UartItem, { kind: 'idle' }> | { readonly ki
 
 export interface Transcript {
   readonly items: readonly TranscriptItem[];
+  /** The receive position of the first item kept: the bytes trimmed away still count. */
+  readonly firstAddress: number;
   readonly framingErrors: number;
   readonly unknownFrames: number;
 }
 
-export const EMPTY_TRANSCRIPT: Transcript = { items: [], framingErrors: 0, unknownFrames: 0 };
+export const EMPTY_TRANSCRIPT: Transcript = { items: [], firstAddress: 0, framingErrors: 0, unknownFrames: 0 };
 
 export const MAX_TRANSCRIPT_ITEMS = 8192;
 const TRIM_STEP = 2048;
 
+/** A received frame: it takes one position in the receive buffer, whether it is good or not. */
+export type ReceivedFrame = Extract<TranscriptItem, { kind: 'byte' | 'framing' | 'unknown' }>;
+
+export const isFrame = (item: TranscriptItem): item is ReceivedFrame =>
+  item.kind === 'byte' || item.kind === 'framing' || item.kind === 'unknown';
+
 /**
- * The items with the oldest dropped in steps of 2048 until at most 8192 are left, one mark in
- * their place; the mark itself takes no place.
+ * The transcript holding `items`, the oldest dropped in steps of 2048 until at most 8192 are
+ * left, one mark in their place; the mark itself takes no place.
  */
-function trimmed(items: readonly TranscriptItem[]): readonly TranscriptItem[] {
+function withItems(transcript: Transcript, items: readonly TranscriptItem[]): Transcript {
   const kept = items.filter((item) => item.kind !== 'trimmed');
-  if (kept.length <= MAX_TRANSCRIPT_ITEMS) return items;
+  if (kept.length <= MAX_TRANSCRIPT_ITEMS) return { ...transcript, items };
   let drop = 0;
   while (kept.length - drop > MAX_TRANSCRIPT_ITEMS) drop += TRIM_STEP;
-  return [{ kind: 'trimmed' }, ...kept.slice(drop)];
+  const droppedFrames = kept.slice(0, drop).filter(isFrame).length;
+  return { ...transcript, items: [{ kind: 'trimmed' }, ...kept.slice(drop)], firstAddress: transcript.firstAddress + droppedFrames };
 }
 
 const isShown = (item: UartItem): item is Exclude<UartItem, { kind: 'idle' }> => item.kind !== 'idle';
@@ -49,18 +58,19 @@ const isShown = (item: UartItem): item is Exclude<UartItem, { kind: 'idle' }> =>
 export function withReceived(transcript: Transcript, items: readonly UartItem[]): Transcript {
   const shown = items.filter(isShown);
   if (shown.length === 0) return transcript;
-  return {
-    items: trimmed([...transcript.items, ...shown]),
+  const counted = {
+    ...transcript,
     framingErrors: transcript.framingErrors + shown.filter((item) => item.kind === 'framing').length,
     unknownFrames: transcript.unknownFrames + shown.filter((item) => item.kind === 'unknown').length,
   };
+  return withItems(counted, [...transcript.items, ...shown]);
 }
 
 /** A new run's data starts below a separator, unless there is nothing above it. */
 export function withRunStart(transcript: Transcript): Transcript {
   const last = transcript.items[transcript.items.length - 1];
   if (last === undefined || last.kind === 'separator') return transcript;
-  return { ...transcript, items: trimmed([...transcript.items, { kind: 'separator' }]) };
+  return withItems(transcript, [...transcript.items, { kind: 'separator' }]);
 }
 
 // --- The ASCII pane ----------------------------------------------------------------------

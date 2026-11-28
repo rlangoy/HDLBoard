@@ -16,9 +16,11 @@ import { foreignBoardNames } from '../../boards/boardMatch';
 import { boardDesignPortNames, boardRunPortNames, portKeysOf } from '../../boards/boardPorts';
 import { encodeStim, type BoardInputs } from '../../boards/boardShape';
 import { loadBoardLayout, saveBoardLayout, subscribeBoardLayout, type BoardLayout } from './boardLayoutPreference';
-import { buttonBounce, defaultIoDisplaySettings, withPanelOrder, withUartSettings } from '../../project/displaySettings';
+import { buttonBounce, defaultIoDisplaySettings, withDefaultUartPins, withPanelOrder, withUartSettings } from '../../project/displaySettings';
 import { useUartOption } from './uart/useUartOption';
 import { useUartTerminal } from './uart/useUartTerminal';
+import { examplePinsHint, TERMINAL_TURNED_ON, USE_EXAMPLE_PINS } from './uart/uartTexts';
+import { DEFAULT_UART_PINS, samePins } from './uart/uartPinNames';
 import { bouncingStims, createButtonRandoms } from './bouncyButtons';
 import { useAppDefaults } from './useAppDefaults';
 import { useBouncyOption } from './useBouncyOption';
@@ -853,6 +855,7 @@ export function Workbench() {
     for (const f of added) appendLog(`Copied ${f.name} from Examples into ${f.folder}/.`);
     for (const name of kept) appendLog(`${name} is already in your files - kept your copy, unchanged.`);
     for (const { name, reasons } of untranslated) appendLog(untranslatedLog(name, activeBoard, reasons), 'error');
+    if (example.usesTerminal) prepareTerminalForExample();
     setFiles((prev) => [...prev, ...added]);
     // Each copied file joins the project with what its example says it is for.
     setProject((p) => added.reduce((next, f) => withEntryEdited(next, f.name, { description: descriptions[f.name] ?? '' }), p));
@@ -860,6 +863,20 @@ export function Workbench() {
     else handleOpenFile(openId);
     makeTop(openId);
   });
+
+  // An example that talks to the RS232 terminal turns it on, and says so; when the project maps
+  // other pins than the examples use, it offers to map them (docs/impl_rs232_terminal.md § 12).
+  const prepareTerminalForExample = () => {
+    if (!rs232Terminal.value) {
+      rs232Terminal.onChange(true);
+      appendLog(TERMINAL_TURNED_ON);
+    }
+    const { pins } = uartTerminal;
+    if (samePins(pins, DEFAULT_UART_PINS)) return;
+    // Applied to the project as it is when clicked: only the pins change.
+    const useExamplePins = () => setProject((current) => ({ ...current, displaySettings: withDefaultUartPins(current.displaySettings) }));
+    logWithLink(examplePinsHint(pins), { label: USE_EXAMPLE_PINS, onClick: useExamplePins });
+  };
 
   // A board of another shape has no examples: the Examples pane offers its generated
   // starter top instead (docs/board_io_v2_spec.md § 5.4), in the first language ticked.

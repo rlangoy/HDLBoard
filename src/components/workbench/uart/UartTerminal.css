@@ -90,11 +90,18 @@
   font-weight: 700;
 }
 
+/* One line whatever it says: the hint is cut short, and the row's tooltip has all of it. */
+.pb-uart__errors {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
 .pb-uart__errors-hint {
-  margin-top: calc(var(--pb-unit) * -0.2);
-  padding: 0 calc(var(--pb-unit) * 0.3);
-  color: var(--pb-uart-error);
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
   font-size: 0.9em;
+  text-overflow: ellipsis;
 }
 
 /* --- the segmented switches (view, send mode) ------------------------ */
@@ -153,8 +160,8 @@
   background: var(--pb-uart-pane-bg);
 }
 
-.pb-uart__pane + .pb-uart__pane {
-  border-top: 1px solid var(--pb-uart-pane-border);
+.pb-uart__pane {
+  position: relative;
 }
 
 .pb-uart__pane-head {
@@ -180,9 +187,10 @@
   font-weight: 400;
 }
 
+/* A fixed height, whatever arrives: the card never grows with the data. */
 .pb-uart__pane-body {
   box-sizing: border-box;
-  height: calc(var(--pb-unit) * 3.4);
+  height: calc(var(--pb-unit) * 5.4);
   overflow-y: auto;
   padding: calc(var(--pb-unit) * 0.2) calc(var(--pb-unit) * 0.3);
   font-family: var(--pb-font-mono);
@@ -191,8 +199,113 @@
   overflow-wrap: anywhere;
 }
 
-.pb-uart__received:has(.pb-uart__pane + .pb-uart__pane) .pb-uart__pane-body {
-  height: calc(var(--pb-unit) * 2.4);
+/* The table scrolls both ways inside its pane: sideways when the card is narrower than it. */
+.pb-uart__pane-body--table {
+  padding: 0;
+  overflow: auto;
+  overflow-wrap: normal;
+}
+
+.pb-uart__new-data {
+  position: absolute;
+  right: calc(var(--pb-unit) * 0.4);
+  bottom: calc(var(--pb-unit) * 0.3);
+  padding: calc(var(--pb-unit) * 0.06) calc(var(--pb-unit) * 0.3);
+  border: 1px solid var(--pb-uart-send-bg);
+  border-radius: calc(var(--pb-unit) * 0.4);
+  background: var(--pb-uart-send-bg);
+  color: var(--pb-uart-send-fg);
+  font: inherit;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.pb-uart__new-data:focus-visible {
+  outline: 2px solid var(--pb-focus);
+  outline-offset: 1px;
+}
+
+/* --- the Both view: Address | Hex | ASCII --------------------------------- */
+
+.pb-uart-table {
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: var(--pb-font-mono);
+  white-space: nowrap;
+}
+
+/* The headings and the byte positions 00-07 stay in sight while the rows scroll. */
+.pb-uart-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.pb-uart-table thead th {
+  padding: calc(var(--pb-unit) * 0.06) calc(var(--pb-unit) * 0.2);
+  border-bottom: 1px solid var(--pb-uart-pane-border);
+  background: var(--pb-uart-pane-head-bg);
+  color: var(--pb-uart-pane-head-fg);
+  font-family: var(--pb-font);
+  text-align: left;
+}
+
+.pb-uart-table thead .pb-uart-table__position {
+  font-family: var(--pb-font-mono);
+  font-weight: 400;
+  text-align: center;
+}
+
+.pb-uart-table tbody td,
+.pb-uart-table tbody th {
+  padding: calc(var(--pb-unit) * 0.04) calc(var(--pb-unit) * 0.2);
+  border-bottom: 1px solid var(--pb-uart-row-bg);
+}
+
+.pb-uart-table__address {
+  border-right: 1px solid var(--pb-uart-pane-border);
+  color: var(--pb-uart-muted);
+  font-weight: 400;
+  text-align: left;
+}
+
+.pb-uart-table td.pb-uart-table__byte {
+  text-align: center;
+}
+
+.pb-uart-table__ascii {
+  border-left: 1px solid var(--pb-uart-pane-border);
+}
+
+.pb-uart-table__ascii .pb-uart-table__byte {
+  display: inline-block;
+  min-width: 1ch;
+  padding: 0 1px;
+  text-align: center;
+}
+
+.pb-uart-table__byte {
+  border-radius: calc(var(--pb-unit) * 0.08);
+  cursor: pointer;
+}
+
+.pb-uart-table__byte.is-error {
+  color: var(--pb-uart-error);
+  font-weight: 700;
+}
+
+.pb-uart-table__byte.is-selected {
+  background: var(--pb-uart-selected-bg);
+  color: var(--pb-uart-selected-fg);
+}
+
+.pb-uart-table__byte.is-partner {
+  background: var(--pb-uart-partner-bg);
+}
+
+.pb-uart-table__mark td {
+  text-align: center;
 }
 
 .pb-uart__text {
@@ -329,7 +442,12 @@
   height: 1.2em;
 }
 
+/* Always one line, empty or not, cut short when long: a send never moves what is below. */
 .pb-uart__status-line {
+  min-height: 1.4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--pb-uart-muted);
 }
 

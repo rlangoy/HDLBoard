@@ -1,9 +1,7 @@
-// Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 115200 baud).
-// The serial line is shown on LEDR0 (idle high, so the LED is lit when
-// nothing is sent) and LEDR1 lights while a frame is being transmitted.
-// Tx drives UART_TXD too: turn on the RS232 terminal (Settings › Board &
-// I/O) and Start to read the characters there. On real hardware, route
-// UART_TXD to a GPIO pin with a USB-UART adapter.
+// Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 115200 baud)
+// on UART_TXD, to the RS232 terminal (Settings > Board & I/O; opening this
+// example turns it on): Start, and read the characters there. On real
+// hardware, route UART_TXD to a GPIO pin with a USB-UART adapter.
 // A key press while a frame is still being sent is ignored.
 module keyUartTx #(
     parameter CLOCK_FREQ = 50_000_000,
@@ -11,7 +9,6 @@ module keyUartTx #(
 ) (
     input  wire       CLOCK_50,
     input  wire [3:0] KEY_N,
-    output wire [9:0] LEDR,
     output wire       UART_TXD
 );
 
@@ -26,7 +23,6 @@ module keyUartTx #(
 
     reg  [7:0] tx_data  = 8'h00;
     reg        tx_start = 1'b0;
-    wire       tx;
     wire       tx_busy;
 
     UART_Tx #(
@@ -37,7 +33,7 @@ module keyUartTx #(
         .Reset(1'b0),
         .Data(tx_data),
         .Start(tx_start),
-        .Tx(tx),
+        .Tx(UART_TXD),
         .Busy(tx_busy),
         .Complete()
     );
@@ -61,10 +57,5 @@ module keyUartTx #(
             end
         end
     end
-
-    assign LEDR[0]   = tx;
-    assign UART_TXD  = tx;
-    assign LEDR[1]   = tx_busy;
-    assign LEDR[9:2] = 8'b0000_0000;
 
 endmodule

@@ -139,18 +139,17 @@ The layout is the project owner's proposal (28 November 2026), a tall card in on
 │ ◉ Connected  │  115200 baud · 8N1                  │
 │ [   ASCII    │     HEX     │    Both    ]          │
 │ ┌──────────────────────────────────────────────┐   │
-│ │ T ASCII                    from UART_TXD      │   │
-│ │ Hello World                                   │   │
-│ ├──────────────────────────────────────────────┤   │
-│ │ ⁘ HEX                      from UART_TXD      │   │
-│ │ 48 65 6C 6C 6F 20 57 6F                       │   │
-│ │ 72 6C 64                                      │   │
+│ │ T Receive                  from UART_TXD      │   │
+│ │ Address  │ Hex bytes (00–07)       │ ASCII    │   │
+│ │          │ 00 01 02 03 04 05 06 07 │          │   │
+│ │ 00000000 │ 48 65 6C 6C 6F 20 46 50 │ Hello FP │   │
+│ │ 00000008 │ 0D 0A 52 53 32 33 32 20 │ ..RS232  │   │
 │ └──────────────────────────────────────────────┘   │
 │ ○ Framing errors: 0                                │
 │ Send  to UART_RXD                                  │
 │ [ Enter data to send…                          ]   │
 │ [  ASCII  │   HEX   ]          [ ➤ Send ]          │
-│ (one status line, only when there is news)         │
+│ (one status line, empty when there is no news)     │
 │ [ 🗑 Clear receive ]                                │
 └────────────────────────────────────────────────────┘
 ```
@@ -176,26 +175,37 @@ The layout is the project owner's proposal (28 November 2026), a tall card in on
   The amber ring's tooltip says how to fix it (§ 4.6). A `READY` without a `UART-PINS` before
   it is a run with the terminal off: the page knows, since it sent the `UART` frame.
 - **View switch**, full width: `ASCII | HEX | Both` (§ 4.3).
-- **Received box**: the ASCII pane, the HEX pane, or both stacked, each with its small header
-  and *from `<tx>`* on the right.
+- **Received box**: one pane for the view chosen, with its small header and *from `<tx>`* on
+  the right; a fixed height that scrolls, so the card never grows with the data (§ 4.3).
 - **Framing errors** row: `Framing errors: n`, the ring red and the hint *Is your design
   sending at 115200 baud — 434 clock cycles per bit at 50 MHz?* as soon as n > 0. Frames
   with an unknown bit add *· unknown bits: m* with their own hint (§ 4.3).
 - **Send** *to `<rx>`*: the field, the `ASCII | HEX` mode switch and the Send button.
-- One **status line** under it, shown only when there is something to say (§ 4.5).
+- One **status line** under it, always there and empty when there is nothing to say (§ 4.5),
+  so a send coming and going never moves the rows below. The framing-error hint shares its
+  row's line, cut short in a narrow card, the row's tooltip holding all of it.
 - **Clear receive** empties the received box and both counters.
 - `<tx>`/`<rx>` are the pin names of the running design.
 
 ### 4.3 Receive views
 
-The view is a three-way switch `ASCII | HEX | Both`, default **ASCII**, saved with the
-project.
+The view is a three-way switch `ASCII | HEX | Both`, default **Both**, saved with the
+project: the table shows how each byte value and its character belong together (the project
+owner's second proposal, `docs/images/RS232_UI_2.png`).
 
 | View | Shows |
 |---|---|
 | ASCII | The ASCII pane alone: the bytes as text. `20`–`7E` as themselves; tab as a tab. `0D 0A`, a lone `0D` and a lone `0A` each end one line — also when the `0D` and the `0A` arrive in different frames. Every other byte is a small grey chip with its hex value (`07`, `C3`). |
 | HEX | The HEX pane alone: every byte as two hex digits, space separated, wrapping at the panel's width. |
-| Both | The ASCII pane above the HEX pane, as in § 4.2, the same bytes in each; each pane scrolls on its own and both follow new data. |
+| Both | A table, as a hex editor shows bytes: *Address* (the receive position of the row's first byte, eight hex digits, from `00000000` at the last *Clear receive* — positions in the receive buffer, not addresses in the design), *Hex bytes (00–07)* (eight bytes to a row) and *ASCII* (the same bytes as characters, `20`–`7E` as themselves, every other byte as `.`). A click on a byte in one column marks it strong blue there and light blue in the other, until another byte is clicked or *Clear receive*. A mark (a new run, lost bytes, the receive limit, older bytes trimmed away) ends a row and has a row of its own. |
+
+Every view is one pane of a fixed height that scrolls vertically, and the table sideways too
+when the card is narrower than it. The table's headings and byte positions stay at the top
+while its rows scroll, and the address, hex and ASCII columns scroll together. New data goes
+at the bottom; the pane follows it while the student is at the bottom, and keeps their place
+when they have scrolled up, offering *New data ↓* to jump back down. A marked byte stays
+marked while scrolling. The panes are drawn at most every 100 ms, and the table draws only
+the rows that changed.
 
 The *Framing errors* row is where errors are counted (§ 4.2). In the panes, too, a byte from
 a frame whose stop bit was low is drawn red (its hex in the HEX pane, a red chip `!41` in the
@@ -374,7 +384,8 @@ saved.
 > panel is hidden and the simulation has no serial port.
 
 Stored as `hdlboard.uart.terminal`; start-up default `rs232Terminal` in `settings.json`
-(built in: `false`); docs/SETTINGS.md gets a row. Turning it on during a run leaves the run
+(built in: `false`); docs/SETTINGS.md gets a row. Opening an example that talks to the
+terminal turns it on (§ 12). Turning it on during a run leaves the run
 as it is (*Stop and Start the simulation to connect the terminal*). Turning it off hides the
 panel; a run in progress keeps its models until it ends.
 
@@ -1000,7 +1011,8 @@ Run on Windows (GHDL 6, the bundled Icarus) and on Linux in the Docker image
   `uart`.
 - `UartTerminal.test.tsx` (`renderToStaticMarkup`, as `BoardIoPanel.test.tsx`): captions name
   the pins; every row of the status table (§ 4.2), Send and panes included; the status line's
-  priority; the framing-error row at 0 and above; Both as two panes; `FULL` still in the
+  priority; the framing-error row at 0 and above; Both as the table, its marked byte and its
+  partner (`uartTable.test.ts` for rows, addresses and characters); `FULL` still in the
   status row after *Clear receive*.
 - `UartPinsDialog.test.tsx`: each pin's direction and the port lines to copy; *Apply*
   disabled with each rule's message. *Use defaults* (the draft only), *Cancel* and *Apply*
@@ -1043,22 +1055,50 @@ board (`files.ts`, `tests/fixtures` — the DE1-SoC gets these, renamed to its p
 
 - `BAUD_RATE`'s default becomes `115_200` in `keyUartTx` and `UART_Tx` (D1). `UART_Tx_tb`
   sets its own baud (5 or 10 Mbaud) and is unchanged.
-- The top gains an output `UART_TXD`, driven by the existing internal `tx` — the terminal's
-  default pin, and what a real board's USB-UART bridge is wired to. The board's first LED
-  (`LEDR0`, `led[0]`, `LED[0]`) keeps showing the line, so the example still shows something
-  with the terminal off. With the terminal off GHDL leaves the new output open with its usual
-  extra-port warning, plus the hint of § 4.8; Icarus leaves it out of the port map silently.
-- The header comment and the catalogue's three descriptions (`examples.ts`, now saying 9600)
-  say the new baud and how to see it, each with that board's own button and LED names: *turn
-  on the RS232 terminal (Settings › Board & I/O), Start, press KEY0.*
+- The transmitter drives an output `UART_TXD` — the terminal's default pin, and what a real
+  board's USB-UART bridge is wired to — and nothing else: the example no longer shows the
+  line on an LED (the project owner's choice, once the terminal existed). With the terminal
+  off GHDL leaves the output open with its usual extra-port warning, plus the hint of § 4.8;
+  Icarus leaves it out of the port map silently.
+- The header comment and the catalogue's three descriptions (`examples.ts`) say the baud and
+  how to see it, each with that board's own button names: *turn on the RS232 terminal
+  (Settings > Board & I/O), Start, press KEY0.* The HDL comments are ASCII, so a file copied
+  into a tool that reads VHDL-93 strictly still compiles.
+
+Opening either RS232 example (`usesTerminal` in the catalogue, `examples.ts`) turns the
+setting on, as if the student had turned it on in Settings, and the console says so: *Turned
+on the RS232 terminal (Settings › Board & I/O): this example talks to it.* A student who
+turns it off again keeps it off until the next such example is opened. The catalogue's
+descriptions and the files' header comments say it too.
+
+`uartRxLeds` with its `UART_Rx` is the other direction, for the same boards and languages:
+what the terminal sends arrives on `UART_RXD` and shows on the LEDs — bits 7..0 the last byte
+(`A` lights `LEDR6` and `LEDR0`), bit 9 toggles at every byte so the same byte twice shows
+too, bit 8 lights after a framing error. `UART_Rx` is the project owner's simple, readable
+receiver, as written for teaching: two flip-flops on the line, the start bit checked in its
+middle, every data bit sampled in its middle, `Valid` or `FrameError` at the middle of the
+stop bit; the Verilog file is its line-by-line twin. Its states are named like `UART_Tx`'s,
+so the waveform shows them by name in both languages. Off the terminal GHDL holds `UART_RXD`
+at 0, which the receiver reads as framing errors (bit 8 lit); Icarus leaves it floating and
+nothing happens. *UART Rx Testbench* (`UART_Rx_tb`, also copied with *UART Rx to LEDs*) sends
+`A` and then `B` with a stop bit of 0 at 5 Mbaud, so both frames fit in a short waveform:
+`Valid` after `A`, `FrameError` after `B`, and `Data` still `A` — it reports a *FAIL* line
+otherwise.
+
+On a Basys 3 or a Nexys A7 the header comments name the board's own USB-UART pin in its master
+XDC (`RsTx`/`RsRx`, `UART_RXD_OUT`/`UART_TXD_IN`); the DE1-SoC and the DE10-Lite route the
+pins to a GPIO header and a USB-UART adapter.
 - This holds for a fresh copy of the example: copying an example into a project keeps a file
   of the same name the project already has (`examples.ts`), so an older copy stays at 9600.
 
 Measured with the prototype models (§ 13): GHDL and Icarus both receive `A` and `B`, at the
 same simulated instants to the picosecond. The integration tests (§ 10.2) run the Default
 board's `keyUartTx` (`tests/fixtures`) through the whole path, at 115200 and, with its baud
-changed to 9600, into framing errors; the browser test pressed KEY0 and KEY1 on the Default
-board: `AB`, `41 42`.
+changed to 9600, into framing errors, and `uartRxLeds`: `A` sent shows `01000001` with bit 9
+lit, the same byte again only toggles bit 9, and three bytes leave the last, `0x55`, with
+bit 9 lit again. The browser test pressed KEY0 and KEY1 on the Default board: `AB`, `41 42`.
+Every board's own copies compile and elaborate in GHDL (VHDL-2008 and -93) and Icarus
+(`-g2001`, `-g2005`, `-g2012`, `-Wall` without a warning).
 
 ---
 
@@ -1276,3 +1316,38 @@ not changed: an extended identifier that itself contains `;` or `--`
 so, the worst outcome is a refused Start or an amber *not in your design*, never a wrong run,
 and covering it needs a full VHDL lexer for the port clause. With that the code review loops
 are closed.
+
+**The examples, and the owner's second proposal** (after the first commit): *Key to UART Tx*
+sends to the terminal only; *UART Rx to LEDs* and *UART Rx Testbench* are new; opening an RS232
+example turns the terminal on (§ 12). The owner asked for a simple, educational receiver and
+gave its VHDL, which `UART_Rx` now is (only start values added on its three outputs, so the
+LEDs read 0, not unknown, before the first byte); asked that the review loops not
+over-engineer the code; and gave the Both view as a table (§ 4.3). The code follows the
+team's clean-code rules: small functions, one job a file, named constants, comments for intent.
+
+**Review of the examples** (Codex, 6 findings; the code-review skill, 6 more; the owner's
+guidance against over-engineering applied):
+
+- Fixed: the per-board header comments name the board's own USB-UART pins; a project whose
+  terminal is mapped to other pins than the examples' gets a console line with a link,
+  *Use UART_RXD and UART_TXD*, when such an example is opened; a send that could not go out
+  keeps its text in the field; a testbench of `UART_Rx` now runs in the integration tests,
+  besides the LEDs example.
+- Not changed, as over-engineering for a teaching receiver the terminal drives cleanly: a
+  break released after a framing error can read as a byte `00` (the terminal never sends a
+  break; the owner's receiver waits for a low level, as textbooks do); clock-to-baud ratios
+  far below 50 MHz / 115200; the queue's rename with the stimulus file's 50 synchronous
+  retries (round 2 chose one attempt per poll; Windows sends complete in the measured times);
+  counting the pins as board ports for a design with no clock (round 2 dropped it); a killed
+  run's files recreated after cleanup (round 1: they go with the session directory); tying an
+  extra `UART_RXD` high with the terminal off (opening the example turns the terminal on).
+- Not changed, older than the terminal: a custom board of the Default shape with another
+  clock gets the examples' 50 MHz constants, as it gets every other example's.
+
+**Review of the table and the receiver** (Codex, 5 findings, told not to over-engineer): fixed
+— the *Use UART_RXD and UART_TXD* link changes only the pins of the project as it is when
+clicked; both `UART_Rx_tb` count the `Valid` and `FrameError` pulses and check one of each;
+a red cell of the table has the same tooltip as in the other views; the status line stays one
+line, cut short, its tooltip holding all of it. Not changed: when trimming cuts through a run,
+the table's rows regroup and are drawn again (the bytes stay; only a reader scrolled far up
+can lose their place).

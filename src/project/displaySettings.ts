@@ -110,6 +110,12 @@ export function withUartSettings(settings: DisplaySettings | undefined, uart: Ua
   return Object.keys(next).length ? next : undefined;
 }
 
+/** The settings with the RS232 terminal on its default pins, its other choices kept. */
+export function withDefaultUartPins(settings: DisplaySettings | undefined): DisplaySettings | undefined {
+  const { rx: _rx, tx: _tx, ...others } = settings?.uart ?? {};
+  return withUartSettings(settings, others);
+}
+
 /** The settings with the Board panels in a new order, or in their own (undefined); no settings left → undefined. */
 export function withPanelOrder(settings: DisplaySettings | undefined, panelOrder: BoardPanel[] | undefined): DisplaySettings | undefined {
   const { panelOrder: _previous, ...others } = settings ?? {};

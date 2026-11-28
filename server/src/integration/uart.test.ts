@@ -38,6 +38,8 @@ interface Language {
   readonly backend: () => Promise<TestBackend>;
   readonly echo: VhdlFileInput[];
   readonly keyUartTx: VhdlFileInput[];
+  readonly uartRxLeds: VhdlFileInput[];
+  readonly uartRxTestbench: VhdlFileInput[];
   /** A design that drives `UART_TXD` low for ever. */
   readonly idleLow: VhdlFileInput;
   /** A design whose transmit pin is declared as an input. */
@@ -56,6 +58,14 @@ const VHDL: Language = {
   keyUartTx: [
     { name: 'UART_Tx.vhdl', content: readFixture('vhdl', 'UART_Tx.vhdl') },
     { name: 'keyUartTx.vhdl', content: readFixture('vhdl', 'keyUartTx.vhdl') },
+  ],
+  uartRxLeds: [
+    { name: 'UART_Rx.vhdl', content: readFixture('vhdl', 'UART_Rx.vhdl') },
+    { name: 'uartRxLeds.vhdl', content: readFixture('vhdl', 'uartRxLeds.vhdl') },
+  ],
+  uartRxTestbench: [
+    { name: 'UART_Rx.vhdl', content: readFixture('vhdl', 'UART_Rx.vhdl') },
+    { name: 'UART_Rx_tb.vhd', content: readFixture('vhdl', 'UART_Rx_tb.vhd') },
   ],
   idleLow: {
     name: 'idle_low.vhd',
@@ -141,6 +151,14 @@ const VERILOG: Language = {
   keyUartTx: [
     { name: 'UART_Tx.v', content: readFixture('verilog', 'UART_Tx.v') },
     { name: 'keyUartTx.v', content: readFixture('verilog', 'keyUartTx.v') },
+  ],
+  uartRxLeds: [
+    { name: 'UART_Rx.v', content: readFixture('verilog', 'UART_Rx.v') },
+    { name: 'uartRxLeds.v', content: readFixture('verilog', 'uartRxLeds.v') },
+  ],
+  uartRxTestbench: [
+    { name: 'UART_Rx.v', content: readFixture('verilog', 'UART_Rx.v') },
+    { name: 'UART_Rx_tb.v', content: readFixture('verilog', 'UART_Rx_tb.v') },
   ],
   idleLow: { name: 'idle_low.v', content: 'module idle_low(input CLOCK_50, output UART_TXD);\n  assign UART_TXD = 1\'b0;\nendmodule\n' },
   wrongDirection: { name: 'wrong_dir.v', content: 'module wrong_dir(input CLOCK_50, input UART_TXD);\nendmodule\n' },
@@ -260,6 +278,31 @@ for (const language of [VHDL, VERILOG]) {
           await untilFrames(client, () => receivedBytes(client).includes(expected));
         }
         assert.deepEqual(receivedBytes(client), [0x41, 0x42]);
+      }));
+
+    test('the shipped uartRxLeds example shows each byte sent on LEDR7..0, LEDR9 toggling at every byte', () =>
+      withSession(async (client) => {
+        const pins = await startWithTerminal(client, language.uartRxLeds, topOf(language.uartRxLeds));
+        assert.deepEqual([pins.rx, pins.tx], ['on', 'absent']);
+        client.sendFrame({ verb: 'UART-SEND', run: pins.run, id: 1, bytes: [0x41] });
+        await client.untilState((state) => state.ledr === '1001000001', RUN_WAIT_MS);
+        await client.until((frame) => frame.verb === 'UART-SENT' && frame.id === 1 && frame.count === 1, RUN_WAIT_MS);
+        // The same byte again: only LEDR9 tells it came.
+        client.sendFrame({ verb: 'UART-SEND', run: pins.run, id: 2, bytes: [0x41] });
+        await client.untilState((state) => state.ledr === '0001000001', RUN_WAIT_MS);
+        await client.until((frame) => frame.verb === 'UART-SENT' && frame.id === 2 && frame.count === 1, RUN_WAIT_MS);
+        client.sendFrame({ verb: 'UART-SEND', run: pins.run, id: 3, bytes: [0x48, 0x69, 0x55] });
+        await client.untilState((state) => state.ledr === '1001010101', RUN_WAIT_MS);
+      }));
+
+    test('the shipped UART_Rx testbench runs to its end without a FAIL', () =>
+      withSession(async (client) => {
+        client.run(language.uartRxTestbench, topOf(language.uartRxTestbench));
+        const done = await client.until((frame) => frame.verb === 'DONE' || frame.verb === 'ERROR', RUN_WAIT_MS);
+        assert.deepEqual(done, { verb: 'DONE', reason: 'completed' });
+        const output = client.frames.flatMap((frame) => (frame.verb === 'LOG' ? [frame.text] : [])).join('\n');
+        assert.match(output, /Done: Data still holds 'A'/);
+        assert.doesNotMatch(output, /FAIL/);
       }));
 
     test('the example at 9600 baud gives framing errors, never a byte', () =>

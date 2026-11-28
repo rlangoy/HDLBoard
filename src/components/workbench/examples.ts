@@ -40,6 +40,8 @@ export interface Example {
   fileIds: readonly string[];
   /** An example SIM-only on purpose: what it teaches, shown on its card. */
   lesson?: string;
+  /** The design talks to the RS232 terminal: opening it turns the terminal on (docs/impl_rs232_terminal.md § 12). */
+  usesTerminal: boolean;
 }
 
 /** One catalogue entry, written once for both languages. */
@@ -48,6 +50,7 @@ interface ExampleEntry {
   title: string;
   description: string;
   usesHex?: boolean;
+  usesTerminal?: boolean;
   role: Example['role'];
   lesson?: string;
   /** EXAMPLE_FILES ids in each language, the file to open first. */
@@ -95,7 +98,8 @@ const CATALOGUE: readonly ExampleEntry[] = [
   {
     key: 'key_uart_tx',
     title: 'Key to UART Tx',
-    description: "Press KEY0 to send 'A' and KEY1 to send 'B' over RS-232 (8N1, 115200 baud) on UART_TXD: turn on the RS232 terminal in Settings to read them. Tx is also shown on LEDR0, Busy on LEDR1.",
+    description: "Press KEY0 to send 'A' and KEY1 to send 'B' over RS-232 (8N1, 115200 baud) on UART_TXD; they appear in the RS232 terminal, which opening this example turns on.",
+    usesTerminal: true,
     role: 'design',
     files: {
       vhdl: ['key_uart_tx', 'uart_tx', 'uart_tx_tb'],
@@ -108,6 +112,24 @@ const CATALOGUE: readonly ExampleEntry[] = [
     description: "Sends 'A' once and shows the RS-232 frame and the transmitter's states in the waveform. Copies UART_Tx too.",
     role: 'testbench',
     files: { vhdl: ['uart_tx_tb', 'uart_tx'], verilog: ['uart_tx_tb_v', 'uart_tx_v'] },
+  },
+  {
+    key: 'uart_rx_leds',
+    title: 'UART Rx to LEDs',
+    description: 'Each byte sent from the RS232 terminal (opening this example turns it on) arrives on UART_RXD and shows on LEDR7..LEDR0; LEDR9 toggles at every byte, LEDR8 lights on a framing error. Copies UART_Rx too.',
+    usesTerminal: true,
+    role: 'design',
+    files: {
+      vhdl: ['uart_rx_leds', 'uart_rx', 'uart_rx_tb'],
+      verilog: ['uart_rx_leds_v', 'uart_rx_v', 'uart_rx_tb_v'],
+    },
+  },
+  {
+    key: 'uart_rx_tb',
+    title: 'UART Rx Testbench',
+    description: "Sends 'A', then a frame with a stop bit of 0, and shows the receiver's states, Valid and FrameError in the waveform. Copies UART_Rx too.",
+    role: 'testbench',
+    files: { vhdl: ['uart_rx_tb', 'uart_rx'], verilog: ['uart_rx_tb_v', 'uart_rx_v'] },
   },
   {
     key: 'and_gate',
@@ -136,8 +158,8 @@ const CATALOGUE: readonly ExampleEntry[] = [
 ];
 
 /** One card per catalogue entry and language. */
-export const EXAMPLES: readonly Example[] = CATALOGUE.flatMap(({ key, files, usesHex = false, ...text }) =>
-  EXAMPLE_LANGUAGES.map((language) => ({ ...text, key, usesHex, id: `${key}_${language}`, language, fileIds: files[language] })),
+export const EXAMPLES: readonly Example[] = CATALOGUE.flatMap(({ key, files, usesHex = false, usesTerminal = false, ...text }) =>
+  EXAMPLE_LANGUAGES.map((language) => ({ ...text, key, usesHex, usesTerminal, id: `${key}_${language}`, language, fileIds: files[language] })),
 );
 
 /**
@@ -172,12 +194,14 @@ const BOARD_DESCRIPTIONS: Readonly<Record<string, Readonly<Record<string, string
   basys3: {
     key_counter_7seg: 'Press btnC to count up on the 7-segment displays (00-99); btnU resets.',
     key_counter_two_clocks: 'btnU counts up, btnD counts down, with two clock edges in one process.',
-    key_uart_tx: "Press btnC to send 'A' and btnU to send 'B' over RS-232 (8N1, 115200 baud) on UART_TXD: turn on the RS232 terminal in Settings to read them. Tx is also shown on led[0], Busy on led[1].",
+    key_uart_tx: "Press btnC to send 'A' and btnU to send 'B' over RS-232 (8N1, 115200 baud) on UART_TXD; they appear in the RS232 terminal, which opening this example turns on.",
+    uart_rx_leds: 'Each byte sent from the RS232 terminal (opening this example turns it on) arrives on UART_RXD and shows on led7..led0; led9 toggles at every byte, led8 lights on a framing error. Copies UART_Rx too.',
   },
   'nexys-a7': {
     key_counter_7seg: 'Press BTNC to count up on the 7-segment displays (00-99); BTNU resets.',
     key_counter_two_clocks: 'BTNU counts up, BTND counts down, with two clock edges in one process.',
-    key_uart_tx: "Press BTNC to send 'A' and BTNU to send 'B' over RS-232 (8N1, 115200 baud) on UART_TXD: turn on the RS232 terminal in Settings to read them. Tx is also shown on LED[0], Busy on LED[1].",
+    key_uart_tx: "Press BTNC to send 'A' and BTNU to send 'B' over RS-232 (8N1, 115200 baud) on UART_TXD; they appear in the RS232 terminal, which opening this example turns on.",
+    uart_rx_leds: 'Each byte sent from the RS232 terminal (opening this example turns it on) arrives on UART_RXD and shows on LED7..LED0; LED9 toggles at every byte, LED8 lights on a framing error. Copies UART_Rx too.',
   },
 };
 

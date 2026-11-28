@@ -41,6 +41,8 @@ export function uartPinProblems(pins: UartPins, boardPorts: ReadonlySet<string>)
 
 export const hasPinProblem = (problems: UartPinProblems): boolean => problems.rx !== undefined || problems.tx !== undefined;
 
+export const samePins = (a: UartPins, b: UartPins): boolean => a.rx === b.rx && a.tx === b.tx;
+
 /** The VHDL port lines the dialog shows for the names typed, ready to copy into an entity. */
 export function vhdlPortLines(pins: UartPins): string[] {
   return [`${pins.rx} : in  std_logic;  -- Rx: from the terminal`, `${pins.tx} : out std_logic   -- Tx: to the terminal`];

@@ -736,6 +736,8 @@
   --pb-uart-control-fg: #c7dcff;
   --pb-uart-selected-bg: #2f6fd8;
   --pb-uart-selected-fg: #ffffff;
+  /* The byte in the other column of the Both table: the same byte, marked more lightly. */
+  --pb-uart-partner-bg: #2a4166;
   --pb-uart-send-bg: #2f6fd8;
   --pb-uart-send-fg: #ffffff;
   --pb-uart-send-disabled-bg: #34465f;
