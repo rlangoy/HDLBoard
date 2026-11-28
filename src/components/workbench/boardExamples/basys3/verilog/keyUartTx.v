@@ -4,6 +4,8 @@
 // Basys 3, give UART_TXD the pin the master XDC calls RsTx: the board's own
 // USB-UART.
 // A button press while a frame is still being sent is ignored.
+// On a busy server the simulation runs slowly, so quick button presses can
+// reach the design while a frame is still being sent: they are ignored too.
 module keyUartTx #(
     parameter CLOCK_FREQ = 100_000_000,
     parameter BAUD_RATE  = 115_200

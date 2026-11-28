@@ -3,6 +3,8 @@
 // example turns it on): Start, and read the characters there. On real
 // hardware, route UART_TXD to a GPIO pin with a USB-UART adapter.
 // A key press while a frame is still being sent is ignored.
+// On a busy server the simulation runs slowly, so quick key presses can
+// reach the design while a frame is still being sent: they are ignored too.
 module keyUartTx #(
     parameter CLOCK_FREQ = 50_000_000,
     parameter BAUD_RATE  = 115_200
