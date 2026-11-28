@@ -33,6 +33,11 @@ export interface AppDefaults {
    * the file sets it — built in, it is on.
    */
   readonly topFileHint?: boolean;
+  /**
+   * Settings › Board & I/O › *Show the RS232 terminal* (docs/impl_rs232_terminal.md § 4.8);
+   * only when the file sets it — built in, it is off.
+   */
+  readonly rs232Terminal?: boolean;
 }
 
 export const BUILT_IN_DEFAULTS: AppDefaults = { bouncyButtons: true };
@@ -53,6 +58,7 @@ const SETTING_TYPES: { readonly [K in keyof AppDefaults]-?: SettingType } = {
   designCheck: 'designCheck',
   synthesisToolCheck: 'boolean',
   topFileHint: 'boolean',
+  rs232Terminal: 'boolean',
 };
 const TYPE_TEXT: Readonly<Record<SettingType, string>> = { boolean: 'true or false', designCheck: '"synthesis" or "simulation"' };
 const IS_TYPE: Readonly<Record<SettingType, (value: unknown) => boolean>> = {

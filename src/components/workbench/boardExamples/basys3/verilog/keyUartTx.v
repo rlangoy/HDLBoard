@@ -1,16 +1,17 @@
-// Press btnC to send 'A', btnU to send 'B' over RS-232 (8N1, 9600 baud).
-// The serial line is shown on led0 (idle high, so the LED is lit when
-// nothing is sent) and led1 lights while a frame is being transmitted.
-// On real hardware, route Tx to a GPIO pin with a USB-UART adapter.
+// Press btnC to send 'A', btnU to send 'B' over RS-232 (8N1, 115200 baud)
+// on UART_TXD, to the RS232 terminal (Settings > Board & I/O; opening this
+// example turns it on): Start, and read the characters there. On a real
+// Basys 3, give UART_TXD the pin the master XDC calls RsTx: the board's own
+// USB-UART.
 // A button press while a frame is still being sent is ignored.
 module keyUartTx #(
     parameter CLOCK_FREQ = 100_000_000,
-    parameter BAUD_RATE  = 9_600
+    parameter BAUD_RATE  = 115_200
 ) (
     input  wire       clk,
     input  wire       btnC,
     input  wire       btnU,
-    output wire [15:0] led
+    output wire       UART_TXD
 );
 
     localparam [7:0] CHAR_A = 8'h41;  // ASCII 'A'
@@ -24,7 +25,6 @@ module keyUartTx #(
 
     reg  [7:0] tx_data  = 8'h00;
     reg        tx_start = 1'b0;
-    wire       tx;
     wire       tx_busy;
 
     UART_Tx #(
@@ -35,7 +35,7 @@ module keyUartTx #(
         .Reset(1'b0),
         .Data(tx_data),
         .Start(tx_start),
-        .Tx(tx),
+        .Tx(UART_TXD),
         .Busy(tx_busy),
         .Complete()
     );
@@ -59,9 +59,5 @@ module keyUartTx #(
             end
         end
     end
-
-    assign led[0]   = tx;
-    assign led[1]   = tx_busy;
-    assign led[15:2] = 0;
 
 endmodule

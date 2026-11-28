@@ -1,20 +1,20 @@
 library ieee;
 use ieee.std_logic_1164.all;
 
--- Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 9600 baud).
--- The serial line is shown on LEDR0 (idle high, so the LED is lit when
--- nothing is sent) and LEDR1 lights while a frame is being transmitted.
--- On real hardware, route Tx to a GPIO pin with a USB-UART adapter.
+-- Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 115200 baud)
+-- on UART_TXD, to the RS232 terminal (Settings > Board & I/O; opening this
+-- example turns it on): Start, and read the characters there. On real
+-- hardware, route UART_TXD to a GPIO pin with a USB-UART adapter.
 -- A key press while a frame is still being sent is ignored.
 entity keyUartTx is
     generic (
         CLOCK_FREQ : positive := 50_000_000;
-        BAUD_RATE  : positive := 9_600
+        BAUD_RATE  : positive := 115_200
     );
     port (
         CLOCK_50 : in  std_logic;
         KEY_N    : in  std_logic_vector(3 downto 0);
-        LEDR     : out std_logic_vector(9 downto 0)
+        UART_TXD : out std_logic
     );
 end entity keyUartTx;
 
@@ -31,7 +31,6 @@ architecture rtl of keyUartTx is
 
     signal tx_data  : std_logic_vector(7 downto 0) := (others => '0');
     signal tx_start : std_logic := '0';
-    signal tx       : std_logic;
     signal tx_busy  : std_logic;
 
 begin
@@ -46,7 +45,7 @@ begin
             Reset    => '0',
             Data     => tx_data,
             Start    => tx_start,
-            Tx       => tx,
+            Tx       => UART_TXD,
             Busy     => tx_busy,
             Complete => open
         );
@@ -73,9 +72,5 @@ begin
             end if;
         end if;
     end process CharacterSelector;
-
-    LEDR(0)          <= tx;
-    LEDR(1)          <= tx_busy;
-    LEDR(9 downto 2) <= (others => '0');
 
 end architecture rtl;

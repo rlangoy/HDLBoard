@@ -21,6 +21,9 @@
 import { decodeBoardBody, encodeBoardBody, type DecodedBoard } from './boardFrame.js';
 import { decodeCompilerOptions, encodeCompilerOptions, type DecodedCompilerOptions } from './compilerOptions.js';
 import { MAX_STATE_BITS, MAX_STIM_BITS, MAX_STIM_HOLD_NS, MAX_STIM_STEPS } from './engines/boardLimits.js';
+import { decodeUartBody, encodeUartBody, type DecodedUart } from './uart/uartFrame.js';
+import { decodeUartItem, encodeUartItem, type UartItem } from './uart/uartItems.js';
+import { MAX_UART_RECV_ITEMS, MAX_UART_SEND_BYTES } from './uart/uartLimits.js';
 
 export interface VhdlFileInput {
   name: string;
@@ -84,6 +87,19 @@ export const MAX_SYNTH_FILES = 256;
 const SYNTH_TOP = /^[A-Za-z][A-Za-z0-9_]{0,254}$/;
 const MAX_SYNTH_FILE_NAME = 255;
 
+/**
+ * A terminal pin at the start of a run (docs/impl_rs232_terminal.md § 6.2): `on` has a model,
+ * `absent` is not a port of the design, `unused` is a batch (testbench) run's.
+ */
+export const UART_PIN_STATES = ['on', 'absent', 'unused'] as const;
+export type UartPinState = (typeof UART_PIN_STATES)[number];
+const isUartPinState = (word: string): word is UartPinState => (UART_PIN_STATES as readonly string[]).includes(word);
+
+/** Why a `UART-SEND` was not taken: no run with the rx pin, or the last send still going out. */
+export const UART_REFUSALS = ['idle', 'busy'] as const;
+export type UartRefusal = (typeof UART_REFUSALS)[number];
+const isUartRefusal = (word: string): word is UartRefusal => (UART_REFUSALS as readonly string[]).includes(word);
+
 export type ClientFrame =
   | { verb: 'HELLO'; version: string }
   // `topFile`: the submitted file whose declared entity should be
@@ -108,6 +124,10 @@ export type ClientFrame =
   | { verb: 'WAVE-GET'; run: number }
   // A synthesis check of the next RUN's hardware top (protocol 8); it holds for that RUN only.
   | ({ verb: 'SYNTH-CHECK' } & SynthCheckRequest)
+  // The RS232 terminal of the next runs (protocol 9); decoded valid or not, like BOARD.
+  | { verb: 'UART'; uart: DecodedUart }
+  // Bytes for the design's rx pin, during run `run` (the number its UART-PINS named).
+  | { verb: 'UART-SEND'; run: number; id: number; bytes: readonly number[] }
   | { verb: 'RESET' }
   | { verb: 'STOP' }
   | { verb: 'PING' };
@@ -128,6 +148,13 @@ export type ServerFrame =
   | { verb: 'WAVE-NONE'; run: number }
   // How check `id` ended, and what GHDL printed (protocol 8). One per SYNTH-CHECK of a RUN that compiled or was refused.
   | { verb: 'SYNTH-RESULT'; id: number; outcome: SynthOutcome; text: string }
+  // The terminal's pins for run `run`, just before its READY (protocol 9).
+  | { verb: 'UART-PINS'; run: number; rx: UartPinState; tx: UartPinState }
+  // `count` bytes of send `id` are on the wire.
+  | { verb: 'UART-SENT'; id: number; count: number }
+  | { verb: 'UART-REFUSED'; id: number; reason: UartRefusal }
+  // What the terminal received, oldest first.
+  | { verb: 'UART-RECV'; items: readonly UartItem[] }
   | { verb: 'PONG' };
 
 export interface ProtocolError {
@@ -145,6 +172,23 @@ const STIM_STEP = new RegExp(`^(?<bits>[01]{1,${MAX_STIM_BITS}})(?:/(?<hold>[1-9
 const STATE_PAYLOAD = new RegExp(`^[01X]{1,${MAX_STATE_BITS}}$`);
 
 const FILE_MARKER = /^@@FILE (.+)@@$/;
+
+/** `UART-SEND <run> <id> <hex>`: two numbers, then 1 to MAX_UART_SEND_BYTES bytes as hex pairs. */
+const UART_SEND = new RegExp(`^(\\d{1,15}) (\\d{1,15}) ((?:[0-9A-Fa-f]{2}){1,${MAX_UART_SEND_BYTES}})$`);
+const HEX_PAIR = /[0-9A-Fa-f]{2}/g;
+const HEX_RADIX = 16;
+
+function decodeUartSend(inline: string): ClientFrame | ProtocolError {
+  const match = UART_SEND.exec(inline);
+  const [, run = '', id = '', hex = ''] = match ?? [];
+  if (match === null || Number(run) === 0 || Number(id) === 0) {
+    return { message: `UART-SEND requires a run number, a send number and 1 to ${MAX_UART_SEND_BYTES} bytes as hex digits, got: ${JSON.stringify(inline.slice(0, 80))}` };
+  }
+  const bytes = (hex.match(HEX_PAIR) ?? []).map((pair) => parseInt(pair, HEX_RADIX));
+  return { verb: 'UART-SEND', run: Number(run), id: Number(id), bytes };
+}
+
+const encodeHexBytes = (bytes: readonly number[]): string => bytes.map((byte) => byte.toString(HEX_RADIX).toUpperCase().padStart(2, '0')).join('');
 
 /**
  * `STIM`'s inline args: `<bits>`, or timed steps `<bits>/<holdNs> <bits>/<holdNs> … <bits>`
@@ -317,6 +361,12 @@ export function decodeClientFrame(text: string): ClientFrame | ProtocolError {
     }
     case 'SYNTH-CHECK':
       return decodeSynthCheck(inline, body);
+    case 'UART': {
+      const uart: DecodedUart = inline === '' ? decodeUartBody(body) : { ok: false, reason: 'UART takes no inline arguments' };
+      return { verb: 'UART', uart };
+    }
+    case 'UART-SEND':
+      return decodeUartSend(inline);
     case 'RESET':
       return { verb: 'RESET' };
     case 'STOP':
@@ -371,6 +421,11 @@ export function encodeClientFrame(frame: ClientFrame): string {
       return `WAVE-GET ${frame.run}`;
     case 'SYNTH-CHECK':
       return `SYNTH-CHECK ${frame.id}\n${JSON.stringify({ top: frame.top, files: frame.files })}`;
+    case 'UART':
+      if (!frame.uart.ok) throw new Error(`Invalid terminal settings cannot be encoded: ${frame.uart.reason}`);
+      return `UART\n${encodeUartBody(frame.uart.settings)}`;
+    case 'UART-SEND':
+      return `UART-SEND ${frame.run} ${frame.id} ${encodeHexBytes(frame.bytes)}`;
     case 'RESET':
       return 'RESET';
     case 'STOP':
@@ -434,11 +489,42 @@ export function decodeServerFrame(text: string): ServerFrame | ProtocolError {
     }
     case 'SYNTH-RESULT':
       return decodeSynthResult(inline, body);
+    case 'UART-PINS':
+      return decodeUartPins(inline);
+    case 'UART-SENT': {
+      const [id, count, ...rest] = inline.split(' ').map(runNumber);
+      if (id === undefined || count === undefined || rest.length > 0) return { message: `UART-SENT has a bad send number or count: ${JSON.stringify(inline)}` };
+      return { verb: 'UART-SENT', id, count };
+    }
+    case 'UART-REFUSED': {
+      const [idText = '', reason = '', ...rest] = inline.split(' ');
+      const id = runNumber(idText);
+      if (id === undefined || !isUartRefusal(reason) || rest.length > 0) return { message: `UART-REFUSED has a bad send number or reason: ${JSON.stringify(inline)}` };
+      return { verb: 'UART-REFUSED', id, reason };
+    }
+    case 'UART-RECV':
+      return decodeUartRecv(inline);
     case 'PONG':
       return { verb: 'PONG' };
     default:
       return { message: `Unknown verb: ${JSON.stringify(verb)}` };
   }
+}
+
+function decodeUartPins(inline: string): ServerFrame | ProtocolError {
+  const [runText = '', rx = '', tx = '', ...rest] = inline.split(' ');
+  const run = runNumber(runText);
+  if (run === undefined || !isUartPinState(rx) || !isUartPinState(tx) || rest.length > 0) return { message: `UART-PINS has a bad run or pin state: ${JSON.stringify(inline)}` };
+  return { verb: 'UART-PINS', run, rx, tx };
+}
+
+function decodeUartRecv(inline: string): ServerFrame | ProtocolError {
+  const words = inline.split(' ');
+  const items = words.map(decodeUartItem);
+  if (words.length > MAX_UART_RECV_ITEMS || !items.every((item): item is UartItem => item !== undefined)) {
+    return { message: `UART-RECV has a bad item or too many: ${JSON.stringify(inline.slice(0, 80))}` };
+  }
+  return { verb: 'UART-RECV', items };
 }
 
 export function encodeServerFrame(frame: ServerFrame): string {
@@ -465,6 +551,14 @@ export function encodeServerFrame(frame: ServerFrame): string {
       return `WAVE-NONE ${frame.run}`;
     case 'SYNTH-RESULT':
       return `SYNTH-RESULT ${frame.id} ${encodeSynthOutcome(frame.outcome)}\n${frame.text}`;
+    case 'UART-PINS':
+      return `UART-PINS ${frame.run} ${frame.rx} ${frame.tx}`;
+    case 'UART-SENT':
+      return `UART-SENT ${frame.id} ${frame.count}`;
+    case 'UART-REFUSED':
+      return `UART-REFUSED ${frame.id} ${frame.reason}`;
+    case 'UART-RECV':
+      return `UART-RECV ${frame.items.map(encodeUartItem).join(' ')}`;
     case 'PONG':
       return 'PONG';
   }

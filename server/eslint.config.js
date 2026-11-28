@@ -70,6 +70,10 @@ const NEW_CODE = [
   'src/synthCheck.test.ts',
   'src/session.synth.test.ts',
   'src/integration/synthCheck.test.ts',
+  // The RS232 terminal (docs/impl_rs232_terminal.md).
+  'src/uart/**/*.ts',
+  'src/session.uart.test.ts',
+  'src/integration/uart.test.ts',
 ];
 
 const MAX_FUNCTION_LINES = 40;

@@ -31,6 +31,8 @@ import { sameNameNotes, type SameNameDeclarations } from './sameNameNotes.js';
 import type { BoardIo } from './boardPorts.js';
 import { checkBoardPortShapes, shapeNotes, type DeclaredPort } from './boardShapeCheck.js';
 import type { PlannedWave, PrepareRequest, PrepareResult, RunPlan, SimEngine } from './types.js';
+import { resolveUartPins, withUartModels, type UartPortCandidate } from './uartPins.js';
+import type { UartPinNames } from '../uart/uartFrame.js';
 
 /** Every platform paces through stdin: Verilog can block in `$fgets` on it, and there is no `mkfifo` on Windows. */
 const PACING: RunPlan['pacing'] = 'stdin';
@@ -51,6 +53,8 @@ interface Build {
   /** The project's Icarus options as flags, for every compile step (optionFlags.ts). */
   readonly optionFlags: readonly string[];
   readonly signal?: AbortSignal;
+  /** The RS232 terminal's pins, when the run has it on (docs/impl_rs232_terminal.md § 7.1). */
+  readonly uart?: UartPinNames;
 }
 
 type Checked =
@@ -151,6 +155,13 @@ function boardPlan(build: Build, ports: readonly Port[], messages: readonly stri
   return { mode: 'board', dir: build.dir, runTarget: SIMULATION_FILE_NAME, timing, pacing: PACING, messages };
 }
 
+const DIRECTIONS: Readonly<Record<Port['direction'], UartPortCandidate['direction']>> = { input: 'in', output: 'out', inout: 'inout' };
+
+/** The top's ports as the terminal's pins are matched against them; Icarus gives no location. */
+function uartCandidates(ports: readonly Port[]): UartPortCandidate[] {
+  return ports.map(({ name, direction, width }) => ({ name, direction: DIRECTIONS[direction], width, logicType: true }));
+}
+
 /**
  * A standalone testbench supplies its own stimuli: compile the student's top directly and
  * run it. With a waveform asked for, HDLBoard's helper module is compiled beside it as a
@@ -185,9 +196,14 @@ function declaredPort({ name, direction, width }: Port): DeclaredPort {
 async function prepareBoard(build: Build, ports: readonly Port[]): Promise<PrepareResult> {
   // A board port of another width is said plainly; Icarus connects the low bits and runs it.
   const widthNotes = shapeNotes(checkBoardPortShapes(ports.map(declaredPort), build.board, 'verilog'));
-  writeFileSync(join(build.dir, TESTBENCH_FILE_NAME), buildBoardTestbench(build.top, boardPortSpellings(ports, build.board), build.board));
+  // The RS232 terminal's pins, connected to its models in the wrapper.
+  const resolved = build.uart === undefined ? undefined : resolveUartPins(build.uart, { name: build.top, language: 'verilog', ports: uartCandidates(ports) });
+  if (resolved !== undefined && !resolved.ok) return failure('elaborate', resolved.text);
+  const uart = resolved?.connection;
+  const design = { top: build.top, spellings: boardPortSpellings(ports, build.board), uart };
+  writeFileSync(join(build.dir, TESTBENCH_FILE_NAME), buildBoardTestbench(design, build.board));
   const compiled = await compileVerilog(build.tools, compileRequest(build, TESTBENCH_MODULE_NAME, { files: [TESTBENCH_FILE_NAME] }));
-  if (compiled.ok) return { ok: true, plan: boardPlan(build, ports, [...build.notes, ...widthNotes, ...compiled.messages]) };
+  if (compiled.ok) return { ok: true, plan: withUartModels(boardPlan(build, ports, [...build.notes, ...widthNotes, ...compiled.messages]), uart) };
   const { stage, text } = compiled.failure;
   return stage === 'analyze' ? failure('internal', `Internal testbench build error:\n${text}`) : failure(stage, text);
 }
@@ -205,7 +221,7 @@ async function versionNotes(tools: ToolPaths, dir: string): Promise<string[]> {
 }
 
 async function prepare(request: PrepareRequest): Promise<PrepareResult> {
-  const { dir, files, topFile, runTarget, wave, board, compilerOptions = DEFAULT_COMPILER_OPTIONS, signal } = request;
+  const { dir, files, topFile, runTarget, wave, board, compilerOptions = DEFAULT_COMPILER_OPTIONS, signal, uart } = request;
   const checked = checkProject(files, topFile, runTarget);
   if (!checked.ok) return failure(checked.stage, checked.text);
   writeProject(dir, files);
@@ -218,7 +234,7 @@ async function prepare(request: PrepareRequest): Promise<PrepareResult> {
   if (includeLoop !== undefined) return failure('analyze', describeIncludeLoop(includeLoop));
   const notes = [...(await versionNotes(tools, dir)), ...sameNameNotes(sameNamed)];
   const optionFlags = iverilogFlags(compilerOptions.iverilog);
-  const build: Build = { tools, dir, top: checked.top, sources, notes, board, optionFlags, signal };
+  const build: Build = { tools, dir, top: checked.top, sources, notes, board, optionFlags, signal, uart };
   const ports = await readTopPorts(tools, compileRequest(build, build.top));
   if (!ports.ok) return failure(ports.failure.stage, explainMissingInclude(ports.failure.text, files));
   if (isBoardDesign(ports.ports, board)) return prepareBoard(build, ports.ports);
@@ -233,7 +249,7 @@ function usesHelper(wave: PlannedWave | undefined): boolean {
 export const verilogEngine: SimEngine = {
   language: 'verilog',
   prepare,
-  startBoardRun: (plan, files) => startVerilogBoardRun(getToolPaths(), { dir: plan.dir, files, timing: plan.timing }),
+  startBoardRun: (plan, files) => startVerilogBoardRun(getToolPaths(), { dir: plan.dir, files, timing: plan.timing, uart: plan.uart }),
   startBatchRun: (plan, { onOutput, timeoutMs, waveFile }) => {
     const plusargs = usesHelper(plan.wave) && waveFile !== undefined ? [wavePlusarg(waveFile)] : [];
     return startVerilogBatchRun(getToolPaths(), { dir: plan.dir, timeoutMs, plusargs }, onOutput);

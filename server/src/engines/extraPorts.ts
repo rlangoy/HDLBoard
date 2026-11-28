@@ -21,6 +21,7 @@ import type { TiedInput } from '../tbTemplate.js';
 import { boardInputNames, boardPortKeys, type BoardIo } from './boardPorts.js';
 import { suggestBoardInput, suggestBoardOutput } from './boardPortSuggestions.js';
 import { ghdlPosition, portDeclarations, type PortDeclaration } from './vhdlPorts.js';
+import type { UartPinNames } from '../uart/uartFrame.js';
 
 export interface TopSource {
   readonly fileName: string;
@@ -30,6 +31,10 @@ export interface TopSource {
   readonly ports: ReadonlySet<string>;
   /** The board the run is for: which ports are board ports, and what a typo was meant to be. */
   readonly board: BoardIo;
+  /** Ports the RS232 terminal connects (lower case): not extra (docs/impl_rs232_terminal.md § 7.1). */
+  readonly uartPorts?: ReadonlySet<string>;
+  /** With the terminal off, its pins' names: a port named so gets a hint to turn it on (§ 4.8). */
+  readonly uartHint?: UartPinNames;
 }
 
 /** What the run does with the top entity's extra ports. */
@@ -78,10 +83,18 @@ const OTHER_PORT_WORDING: ExtraPortWording = { kind: 'port', effect: 'the board 
 const inBackticks = (text: string): string => `\`${text}\``;
 const capitalized = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** The entity's ports that are neither the board's nor the legacy `rst` the testbench wires itself. */
+/** The entity's ports that are neither the board's, the terminal's, nor the legacy `rst` the testbench wires itself. */
 function extraPortsOf(top: TopSource): PortDeclaration[] {
   const boardPorts = boardPortKeys(top.board, { legacyReset: true });
-  return portDeclarations(top.content, top.entityName).filter((port) => !boardPorts.has(port.name.toLowerCase()));
+  const uartPorts = top.uartPorts ?? new Set<string>();
+  return portDeclarations(top.content, top.entityName).filter((port) => !boardPorts.has(port.name.toLowerCase()) && !uartPorts.has(port.name.toLowerCase()));
+}
+
+const UART_HINT = '  To use it with the RS232 terminal, turn the terminal on in Settings › Board & I/O.';
+
+/** Whether `name` is one of the terminal's pins while the terminal is off. */
+function isTerminalPin(name: string, hint: UartPinNames | undefined): boolean {
+  return hint !== undefined && [hint.rx, hint.tx].some((pin) => pin.toLowerCase() === name.toLowerCase());
 }
 
 /** The constant 0 of the port's type, or `undefined` when it is not a bit or a constrained vector of bits. */
@@ -114,7 +127,7 @@ function extraPortWarning(top: TopSource, port: PortDeclaration, wording: ExtraP
   const advice =
     `  Not a syntax error: a port like this is normal in a design meant for a testbench. ` +
     `To ${wording.verb} it, simulate a testbench that instantiates ${top.entityName}.`;
-  return [headline, advice].join('\n');
+  return [headline, advice, ...(isTerminalPin(port.name, top.uartHint) ? [UART_HINT] : [])].join('\n');
 }
 
 /** The extra ports' values for the testbench, and a warning for each the run goes on without. */

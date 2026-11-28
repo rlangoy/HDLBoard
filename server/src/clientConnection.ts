@@ -35,7 +35,9 @@ import {
 // STIM) and the run goes on, while a refused RUN ends with `DONE refused` after it.
 // 8: `SYNTH-CHECK <id>` before a RUN asks for a synthesis check of its hardware top beside
 // the simulation; `SYNTH-RESULT <id> <outcome>` answers it (docs/impl_sim_only_warnings.md § 7).
-const PROTOCOL_VERSION = '8';
+// 9: the RS232 terminal — `UART` before RUN, `UART-SEND`; `UART-PINS`, `UART-SENT`,
+// `UART-REFUSED` and `UART-RECV` back (docs/impl_rs232_terminal.md § 6).
+const PROTOCOL_VERSION = '9';
 /**
  * How long a socket told to go gets to close before it is cut. A proxy may hold the close
  * frame back (Render's did: the tab kept a dead socket open), and cutting the connection
@@ -138,6 +140,9 @@ export class ClientConnection implements OpenSession, Peer {
     // Invalid options too: the RUN that follows says why.
     OPTIONS: (frame) => this.session.handleOptions(frame.options),
     'SYNTH-CHECK': (frame) => this.session.handleSynthCheck(frame),
+    // The RS232 terminal (protocol 9, docs/impl_rs232_terminal.md § 6.1): an invalid UART frame is reported by the next RUN.
+    UART: (frame) => this.session.handleUart(frame.uart),
+    'UART-SEND': (frame) => this.session.handleUartSend(frame.run, frame.id, frame.bytes),
     'WAVE-GET': (frame) => this.waveGet(frame.run),
     RESET: () => this.reset(),
     STOP: () => this.session.handleStop(),

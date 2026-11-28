@@ -1,21 +1,22 @@
 library ieee;
 use ieee.std_logic_1164.all;
 
--- Press btnC to send 'A', btnU to send 'B' over RS-232 (8N1, 9600 baud).
--- The serial line is shown on led0 (idle high, so the LED is lit when
--- nothing is sent) and led1 lights while a frame is being transmitted.
--- On real hardware, route Tx to a GPIO pin with a USB-UART adapter.
+-- Press btnC to send 'A', btnU to send 'B' over RS-232 (8N1, 115200 baud)
+-- on UART_TXD, to the RS232 terminal (Settings > Board & I/O; opening this
+-- example turns it on): Start, and read the characters there. On a real
+-- Basys 3, give UART_TXD the pin the master XDC calls RsTx: the board's own
+-- USB-UART.
 -- A button press while a frame is still being sent is ignored.
 entity keyUartTx is
     generic (
         CLOCK_FREQ : positive := 100_000_000;
-        BAUD_RATE  : positive := 9_600
+        BAUD_RATE  : positive := 115_200
     );
     port (
-        clk : in  std_logic;
-        btnC    : in  std_logic;
-        btnU    : in  std_logic;
-        led : out std_logic_vector(15 downto 0)
+        clk      : in  std_logic;
+        btnC     : in  std_logic;
+        btnU     : in  std_logic;
+        UART_TXD : out std_logic
     );
 end entity keyUartTx;
 
@@ -32,7 +33,6 @@ architecture rtl of keyUartTx is
 
     signal tx_data  : std_logic_vector(7 downto 0) := (others => '0');
     signal tx_start : std_logic := '0';
-    signal tx       : std_logic;
     signal tx_busy  : std_logic;
 
 begin
@@ -47,7 +47,7 @@ begin
             Reset    => '0',
             Data     => tx_data,
             Start    => tx_start,
-            Tx       => tx,
+            Tx       => UART_TXD,
             Busy     => tx_busy,
             Complete => open
         );
@@ -74,9 +74,5 @@ begin
             end if;
         end if;
     end process CharacterSelector;
-
-    led(0)          <= tx;
-    led(1)          <= tx_busy;
-    led(15 downto 2) <= (others => '0');
 
 end architecture rtl;

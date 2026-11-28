@@ -39,6 +39,21 @@ describe('the examples catalogue', () => {
   });
 });
 
+describe('the RS232 examples', () => {
+  test('turn the terminal on when opened, in both languages: the others leave it as it is', () => {
+    const keys = new Set(EXAMPLES.filter((e) => e.usesTerminal).map((e) => e.key));
+    expect([...keys]).toEqual(['key_uart_tx', 'uart_rx_leds']);
+    expect(EXAMPLES.filter((e) => e.usesTerminal)).toHaveLength(4);
+    expect(EXAMPLES.find((e) => e.key === 'uart_tx_tb')?.usesTerminal).toBe(false);
+  });
+
+  test('say so on their cards, on every board', () => {
+    for (const board of [DEFAULT_BOARD, ...['basys3', 'nexys-a7', 'de10-lite'].map((id) => builtInBoard(id))]) {
+      for (const e of examplesFor(board).filter((entry) => entry.usesTerminal)) expect(e.description, `${board.name}: ${e.id}`).toContain('opening this example turns');
+    }
+  });
+});
+
 describe('filterExamples', () => {
   test('an empty query keeps everything', () => {
     expect(filterExamples(EXAMPLES, '  ')).toEqual(EXAMPLES);

@@ -25,6 +25,8 @@ import {
   stimSlices,
   verilogActual,
 } from './boardText.js';
+import type { UartConnection } from '../engines/uartPins.js';
+import { uartConnections, uartDeclarations, uartProcesses } from './uartText.js';
 
 /** `lower-case board name -> the spelling the design declared`, from `boardPortSpellings`. */
 type Spellings = ReadonlyMap<string, string>;
@@ -35,12 +37,18 @@ type Spellings = ReadonlyMap<string, string>;
  * Verilog names are case-sensitive.
  */
 export function instantiation(top: string, spellings: Spellings, board: BoardIo): string {
-  const connections = boardBindings(board).flatMap((binding) => {
+  return instanceLine(top, boardConnections(spellings, board));
+}
+
+/** `.SW(sw_sig)` for each board port the design declares. */
+function boardConnections(spellings: Spellings, board: BoardIo): string[] {
+  return boardBindings(board).flatMap((binding) => {
     const declared = spellings.get(binding.key);
     return declared === undefined ? [] : [`.${declared}(${verilogActual(binding)})`];
   });
-  return `  ${top} uut (${connections.join(', ')});`;
 }
+
+const instanceLine = (top: string, connections: readonly string[]): string => `  ${top} uut (${connections.join(', ')});`;
 
 /**
  * Assignments that hold every board *output* the design does not declare at its off
@@ -187,20 +195,33 @@ function clockProcesses(spellings: Spellings, board: BoardIo): string {
 }
 
 /**
- * The complete `hdl_board_tb` module for a design whose top module is `top` and which
- * declares the board ports in `spellings` (from `boardPortSpellings`), on `board`.
+ * The design a wrapper is for: its top module, the board ports it declares (from
+ * `boardPortSpellings`), and the ports the RS232 terminal connects to, if any
+ * (docs/impl_rs232_terminal.md § 5.2).
  */
-export function buildBoardTestbench(top: string, spellings: Spellings, board: BoardIo): string {
+export interface WrapperDesign {
+  readonly top: string;
+  readonly spellings: Spellings;
+  readonly uart?: UartConnection;
+}
+
+/**
+ * The complete `hdl_board_tb` module for `design` on `board`. Without the terminal it is
+ * exactly the module it was before the terminal.
+ */
+export function buildBoardTestbench({ top, spellings, uart }: WrapperDesign, board: BoardIo): string {
   const sections = [
     TIMESCALE,
     declarations(board, TESTBENCH_MODULE_NAME),
+    uartDeclarations(uart),
     tieOffSection(spellings, board),
-    instantiation(top, spellings, board),
+    instanceLine(top, [...boardConnections(spellings, board), ...uartConnections(uart)]),
     decoderSection(board),
     clockProcesses(spellings, board),
     RUNTIME_SETTINGS,
     PACING,
     boardIo(board),
+    uartProcesses(uart),
   ];
   return `${sections.filter((section) => section !== '').join('\n\n')}\nendmodule\n`;
 }
