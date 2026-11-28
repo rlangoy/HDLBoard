@@ -67,7 +67,7 @@ const PROJECT: VhdlFile[] = [
 ];
 
 /** What a backend of this release answers HELLO with; a run waits for it. */
-const WELCOME_CURRENT = 'WELCOME 8';
+const WELCOME_CURRENT = 'WELCOME 9';
 
 const lastFrame = (): string => {
   const sent = FakeSocket.last?.sent ?? [];

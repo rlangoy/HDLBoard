@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { ghdlPosition, portDeclarations } from './vhdlPorts.js';
+import { blankCommentsAndStrings, ghdlPosition, inExtendedIdentifier, portDeclarations } from './vhdlPorts.js';
 
 const TOP = `entity top is
   port (
@@ -74,5 +74,26 @@ describe('ghdlPosition', () => {
   test('counts the UTF-8 bytes of a character, as GHDL does', () => {
     assert.deepEqual(ghdlPosition('-- ø\nx', 5), { line: 2, column: 1 });
     assert.deepEqual(ghdlPosition('ø x', 2), { line: 1, column: 4 });
+  });
+});
+
+describe('inExtendedIdentifier', () => {
+  const entity = [
+    'entity t is port (',
+    '  tx : in std_logic; -- a comment with a \\ in it',
+    '  \\TX\\, rx : out std_logic;',
+    '  \\Other UART_TXD\\ : in std_logic;',
+    '  UART_TXD : out std_logic);',
+    'end entity;',
+  ].join('\n');
+  const inside = (name: string, from = 0) => inExtendedIdentifier(blankCommentsAndStrings(entity), entity.indexOf(name, from));
+
+  test('tells a plain name from one inside backslashes', () => {
+    assert.equal(inside('tx'), false);
+    assert.equal(inside('TX'), true);
+    assert.equal(inside('rx'), false);
+    assert.equal(inside('Other'), true);
+    assert.equal(inside('UART_TXD'), true);
+    assert.equal(inside('UART_TXD', entity.indexOf('UART_TXD') + 1), false);
   });
 });

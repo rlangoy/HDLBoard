@@ -22,8 +22,10 @@ import { planGhdlFlags } from './ghdlFlags.js';
 import { boardInputNames, boardOutputNames, declaresPort, type BoardIo } from './boardPorts.js';
 import { checkBoardPortShapes, shapeErrors, shapeNotes, type DeclaredPort } from './boardShapeCheck.js';
 import { explainUnconnectedPorts, planExtraPorts, type TopSource } from './extraPorts.js';
-import { ghdlPosition, portDeclarations } from './vhdlPorts.js';
+import { blankCommentsAndStrings, ghdlPosition, inExtendedIdentifier, portDeclarations } from './vhdlPorts.js';
 import { sameNameNotes } from './sameNameNotes.js';
+import { resolveUartPins, withUartModels, type UartConnection, type UartPortCandidate } from './uartPins.js';
+import type { UartPinNames } from '../uart/uartFrame.js';
 import type {
   BoardFiles, BoardTiming, PlannedWave, PrepareRequest, PrepareResult, RunPlan, SimEngine, SynthCommand, SynthInputs, SynthTarget, WaveRequest,
 } from './types.js';
@@ -154,6 +156,40 @@ interface BoardTop {
   readonly top: TopEntity;
   readonly topContent: string;
   readonly board: BoardIo;
+  /** The RS232 terminal's pins when the run has it on; its names alone when it is off (`uartHint`). */
+  readonly uart?: UartPinNames;
+  readonly uartHint?: UartPinNames;
+}
+
+const LOGIC_TYPES: ReadonlySet<string> = new Set(['std_logic', 'std_ulogic']);
+
+/** The direction of a VHDL port mode, as the terminal's pins are checked against it. */
+function directionOf(mode: string): UartPortCandidate['direction'] {
+  if (mode === 'in') return 'in';
+  if (mode === 'out' || mode === 'buffer') return 'out';
+  return mode === 'inout' ? 'inout' : 'other';
+}
+
+/**
+ * The top's ports as the terminal's pins are matched against them (docs/impl_rs232_terminal.md
+ * § 7.1). A port's position is worked out only when a message names it: finding it scans the
+ * text before it, too slow to do for every port of a large entity. Names inside an extended
+ * identifier are left out.
+ */
+function uartCandidates(source: TopSource): UartPortCandidate[] {
+  const code = blankCommentsAndStrings(source.content);
+  const ports = portDeclarations(source.content, source.entityName).filter((port) => !inExtendedIdentifier(code, port.offset));
+  return ports.map((port) => ({
+    name: port.name,
+    direction: directionOf(port.mode),
+    width: port.width,
+    logicType: LOGIC_TYPES.has(port.type) && !port.constrained,
+    type: port.type,
+    get location() {
+      const { line, column } = ghdlPosition(source.content, port.offset);
+      return `${source.fileName}:${line}:${column}:`;
+    },
+  }));
 }
 
 /** The top's ports with their widths and where they are declared, for the width check (§ 8). */
@@ -166,18 +202,24 @@ function declaredPorts(source: TopSource): DeclaredPort[] {
 }
 
 /** A design with board ports: wrap it in the generated testbench, then elaborate that. */
-async function prepareBoard({ workspace, top, topContent, board }: BoardTop, notes: readonly string[]): Promise<PrepareResult> {
+async function prepareBoard({ workspace, top, topContent, board, uart, uartHint }: BoardTop, notes: readonly string[]): Promise<PrepareResult> {
   // Ports the board does not have: the testbench holds an extra input at 0 or leaves it
   // open (`extraPorts.ts`), and GHDL's error about an open one is moved onto its declaration.
-  const source: TopSource = { fileName: top.fileName, content: topContent, entityName: top.name, ports: top.ports, board };
+  const plain: TopSource = { fileName: top.fileName, content: topContent, entityName: top.name, ports: top.ports, board, uartHint };
   // A board port of the wrong width is said plainly, before GHDL would fail on the testbench.
-  const shapes = checkBoardPortShapes(declaredPorts(source), board, 'vhdl');
+  const shapes = checkBoardPortShapes(declaredPorts(plain), board, 'vhdl');
   const widthErrors = shapeErrors(shapes);
   if (widthErrors !== undefined) return failure('elaborate', widthErrors);
+  // The RS232 terminal's pins: connected to its models, so no longer extra ports.
+  const resolved = resolveTopUart(uart, plain);
+  if (!resolved.ok) return failure('elaborate', resolved.text);
+  const connection = resolved.connection;
+  const source: TopSource = { ...plain, uartPorts: lowerCaseNames(connection) };
   const extraPorts = planExtraPorts(source);
   const testbench = generateTestbench(top.name, top.ports, board, {
     pacingFromStdin: PACING === 'stdin',
     tiedInputs: extraPorts.tiedInputs,
+    uart: connection,
   });
   writeFileSync(join(workspace.dir, `${TB_ENTITY}.vhdl`), testbench);
 
@@ -202,7 +244,18 @@ async function prepareBoard({ workspace, top, topContent, board }: BoardTop, not
   const timing = boardTimingFor(declaresPort(top.ports, board.clock.port));
   const banner = await ghdlBanner(workspace.dir);
   const messages = [...(banner === undefined ? [] : [banner]), ...notes, ...shapeNotes(shapes), ...extraPorts.warnings];
-  return { ok: true, plan: boardPlan(workspace, timing, messages) };
+  return { ok: true, plan: withUartModels(boardPlan(workspace, timing, messages), connection) };
+}
+
+/** The terminal's connection for the top, none when the run has the terminal off. */
+function resolveTopUart(uart: UartPinNames | undefined, source: TopSource): { ok: true; connection?: UartConnection } | { ok: false; text: string } {
+  if (uart === undefined) return { ok: true };
+  return resolveUartPins(uart, { name: source.entityName, language: 'vhdl', ports: uartCandidates(source) });
+}
+
+/** The connected pins' names, lower case, as the extra-port plan compares them. */
+function lowerCaseNames(connection: UartConnection | undefined): ReadonlySet<string> {
+  return new Set([connection?.rx, connection?.tx].flatMap((name) => (name === undefined ? [] : [name.toLowerCase()])));
 }
 
 /**
@@ -252,7 +305,7 @@ function planWorkspace({ dir, files, compilerOptions = DEFAULT_COMPILER_OPTIONS,
 
 /** Analyses the student's files, then decides how the top runs. */
 async function prepareAnalysed(request: PrepareRequest): Promise<PrepareResult> {
-  const { files, topFile, runTarget, wave, board } = request;
+  const { files, topFile, runTarget, wave, board, uart, uartHint } = request;
   const { workspace, warnings } = planWorkspace(request);
   // Every file is analysed before our own port scan, so a genuine syntax error gets
   // GHDL's real diagnosis under `analyze` instead of being intercepted early by
@@ -273,7 +326,7 @@ async function prepareAnalysed(request: PrepareRequest): Promise<PrepareResult> 
 
   if (top.ports.size === 0) return withSynth(withWave(await prepareBatch(workspace, top.name, notes), wave), synth);
   const topContent = files.find((file) => file.name === top.fileName)?.content ?? '';
-  return withSynth(await prepareBoard({ workspace, top, topContent, board }, notes), synth);
+  return withSynth(await prepareBoard({ workspace, top, topContent, board, uart, uartHint }, notes), synth);
 }
 
 /** The order the synthesis check reads the files in: as they analysed, the top's last when it was analysed again. */
@@ -312,7 +365,15 @@ function startBoardRun(plan: RunPlan, files: BoardFiles) {
     heartbeatFile: absolute(files.heartbeat),
     // Empty when there is no FIFO (stdin pacing): see `startPersistentRun`.
     pacingFile: files.pacing === undefined ? '' : absolute(files.pacing),
+    uart: uartGenerics(plan, files, absolute),
   });
+}
+
+/** The terminal's files for the models the testbench has (docs/impl_rs232_terminal.md § 7.1). */
+function uartGenerics(plan: RunPlan, files: BoardFiles, absolute: (name: string) => string) {
+  if (plan.uart === undefined || files.uart === undefined) return undefined;
+  const { queue, ack, log } = files.uart;
+  return { ...(plan.uart.rx ? { inFile: absolute(queue), ackFile: absolute(ack) } : {}), ...(plan.uart.tx ? { rxFile: absolute(log) } : {}) };
 }
 
 export const ghdlEngine: SimEngine = {

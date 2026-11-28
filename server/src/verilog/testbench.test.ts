@@ -75,8 +75,8 @@ describe('tieOffs', () => {
 });
 
 describe('buildBoardTestbench', () => {
-  const wrapperFor = (...names: string[]) => buildBoardTestbench('DE1_SoC', spelled(...names), DEFAULT_BOARD_IO);
-  const fullBoard = () => buildBoardTestbench('DE1_SoC', FULL_BOARD, DEFAULT_BOARD_IO);
+  const wrapperFor = (...names: string[]) => buildBoardTestbench({ top: 'DE1_SoC', spellings: spelled(...names) }, DEFAULT_BOARD_IO);
+  const fullBoard = () => buildBoardTestbench({ top: 'DE1_SoC', spellings: FULL_BOARD }, DEFAULT_BOARD_IO);
 
   test('for the full board equals the verified golden wrapper', () => {
     assert.equal(fullBoard(), readFixture('verilog', 'golden/hdl_board_tb.DE1_SoC.v'));
@@ -84,7 +84,7 @@ describe('buildBoardTestbench', () => {
 
   test('on the DE1-SoC connects KEY and HEX0…HEX5 by their own names', () => {
     const names = spelled('CLOCK_50', 'SW', 'KEY', 'LEDR', 'HEX0', 'HEX1', 'HEX2', 'HEX3', 'HEX4', 'HEX5');
-    assert.equal(buildBoardTestbench('DE1_SoC', names, DE1_SOC_BOARD_IO), readFixture('verilog', 'golden/hdl_board_tb.de1-soc.v'));
+    assert.equal(buildBoardTestbench({ top: 'DE1_SoC', spellings: names }, DE1_SOC_BOARD_IO), readFixture('verilog', 'golden/hdl_board_tb.de1-soc.v'));
   });
 
   test('generates the 50 MHz clock when CLOCK_50 is declared', () => {
@@ -114,7 +114,7 @@ describe('buildBoardTestbench', () => {
   });
 
   test('instantiates the top module by the name it was given', () => {
-    assert.match(buildBoardTestbench('Blink_Top', spelled('SW'), DEFAULT_BOARD_IO), /^ {2}Blink_Top uut \(\.SW\(sw_sig\)\);$/m);
+    assert.match(buildBoardTestbench({ top: 'Blink_Top', spellings: spelled('SW') }, DEFAULT_BOARD_IO), /^ {2}Blink_Top uut \(\.SW\(sw_sig\)\);$/m);
   });
 
   test('reads its file settings from plusargs, so nothing is recompiled per run', () => {
@@ -168,7 +168,7 @@ describe('buildBoardTestbench on boards of other shapes (docs/board_io_v2_spec.m
   ];
   for (const [id, top, board] of tops) {
     test(`on the ${id} is its golden wrapper`, () => {
-      assert.equal(buildBoardTestbench(top, everyPort(board), board), readFixture('verilog', `golden/hdl_board_tb.${id}.v`));
+      assert.equal(buildBoardTestbench({ top, spellings: everyPort(board) }, board), readFixture('verilog', `golden/hdl_board_tb.${id}.v`));
     });
   }
 
@@ -182,10 +182,10 @@ describe('buildBoardTestbench on boards of other shapes (docs/board_io_v2_spec.m
   });
 
   test('clocks a 74.25 MHz board to the picosecond', () => {
-    assert.match(buildBoardTestbench('top', spelled('PIXEL_CLK'), VIDEO_CLOCK_BOARD_IO), /always #6\.734 clk_sig = ~clk_sig;/);
+    assert.match(buildBoardTestbench({ top: 'top', spellings: spelled('PIXEL_CLK') }, VIDEO_CLOCK_BOARD_IO), /always #6\.734 clk_sig = ~clk_sig;/);
   });
 
   test('slices the reset button out of STIM last', () => {
-    assert.match(buildBoardTestbench('top', spelled('SW'), NEXYS_A7_BOARD_IO), /sw_sig = rec\[21:6\];\n\s+key_sig = rec\[5:1\];\n\s+rstbtn_sig = rec\[0\];/);
+    assert.match(buildBoardTestbench({ top: 'top', spellings: spelled('SW') }, NEXYS_A7_BOARD_IO), /sw_sig = rec\[21:6\];\n\s+key_sig = rec\[5:1\];\n\s+rstbtn_sig = rec\[0\];/);
   });
 });

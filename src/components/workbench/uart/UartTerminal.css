@@ -1,0 +1,430 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Copyright (C) 2026 Rune Langøy */
+
+/* ------------------------------------------------------------------ *
+ * RS232 Serial (docs/impl_rs232_terminal.md § 4.2): one board cell,
+ * about as wide as the LED panel, every length in board units so it
+ * scales with the board like every other panel. Colours are the
+ * pb-accent-uart tokens of the theme profiles.
+ * ------------------------------------------------------------------ */
+
+/* The expanded card only: the collapsed button (CollapsedPanelButton) has the pb-uart class too. */
+.pb-uart.pb-io-panel {
+  min-width: calc(var(--pb-unit) * 15);
+}
+
+.pb-board > .pb-uart.pb-io-panel {
+  justify-self: stretch;
+}
+
+/* What arrives decides nothing about the card's width: a long line without a line break, or a
+   status line, would otherwise widen its board column, and the board would scale itself down to
+   fit (BoardFit). The card is as wide as its min-width, its header or its column. */
+.pb-uart .pb-panel__body {
+  contain: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--pb-unit) * 0.3);
+  padding: calc(var(--pb-unit) * 0.4) var(--pb-card-pad) calc(var(--pb-unit) * 0.5);
+  font-size: calc(var(--pb-unit) * 0.5);
+  color: var(--pb-uart-text);
+}
+
+/* --- the status row and the framing-error row ------------------------ */
+
+.pb-uart__status,
+.pb-uart__errors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--pb-unit) * 0.25);
+  padding: calc(var(--pb-unit) * 0.18) calc(var(--pb-unit) * 0.3);
+  border: 1px solid var(--pb-uart-pane-border);
+  border-radius: calc(var(--pb-unit) * 0.2);
+  background: var(--pb-uart-row-bg);
+}
+
+.pb-uart__connection {
+  font-weight: 600;
+}
+
+.pb-uart__line {
+  margin-left: auto;
+  padding-left: calc(var(--pb-unit) * 0.3);
+  border-left: 1px solid var(--pb-uart-pane-border);
+  color: var(--pb-uart-pane-head-fg);
+}
+
+.pb-uart__ring {
+  flex: none;
+  box-sizing: border-box;
+  width: calc(var(--pb-unit) * 0.48);
+  height: calc(var(--pb-unit) * 0.48);
+  border: calc(var(--pb-unit) * 0.09) solid currentColor;
+  border-radius: 50%;
+  color: var(--pb-uart-ring-idle);
+}
+
+.pb-uart__ring--connected {
+  color: var(--pb-uart-ring-connected);
+  background: radial-gradient(circle, currentColor 38%, transparent 42%);
+}
+
+.pb-uart__ring--warning {
+  color: var(--pb-uart-ring-warning);
+  background: radial-gradient(circle, currentColor 38%, transparent 42%);
+}
+
+.pb-uart__ring--error {
+  color: var(--pb-uart-error);
+}
+
+.pb-uart__errors.is-bad {
+  border-color: var(--pb-uart-error);
+  background: var(--pb-uart-error-bg);
+  color: var(--pb-uart-error);
+}
+
+.pb-uart__errors output {
+  font-family: var(--pb-font-mono);
+  font-weight: 700;
+}
+
+.pb-uart__errors-hint {
+  margin-top: calc(var(--pb-unit) * -0.2);
+  padding: 0 calc(var(--pb-unit) * 0.3);
+  color: var(--pb-uart-error);
+  font-size: 0.9em;
+}
+
+/* --- the segmented switches (view, send mode) ------------------------ */
+
+.pb-uart__segmented {
+  display: flex;
+}
+
+.pb-uart__segmented button {
+  flex: 1;
+  min-width: 0;
+  padding: calc(var(--pb-unit) * 0.14) calc(var(--pb-unit) * 0.2);
+  border: 1px solid var(--pb-uart-control-border);
+  background: var(--pb-uart-control-bg);
+  color: var(--pb-uart-control-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pb-uart__segmented button + button {
+  border-left: 0;
+}
+
+.pb-uart__segmented button:first-child {
+  border-radius: calc(var(--pb-unit) * 0.2) 0 0 calc(var(--pb-unit) * 0.2);
+}
+
+.pb-uart__segmented button:last-child {
+  border-radius: 0 calc(var(--pb-unit) * 0.2) calc(var(--pb-unit) * 0.2) 0;
+}
+
+.pb-uart__segmented button[aria-checked='true'] {
+  border-color: var(--pb-uart-selected-bg);
+  background: var(--pb-uart-selected-bg);
+  color: var(--pb-uart-selected-fg);
+  font-weight: 700;
+}
+
+.pb-uart__segmented button:focus-visible,
+.pb-uart__send-button:focus-visible,
+.pb-uart__clear:focus-visible,
+.pb-uart__field:focus-visible {
+  position: relative;
+  outline: 2px solid var(--pb-focus);
+  outline-offset: 1px;
+}
+
+/* --- the received panes ------------------------------------------------ */
+
+.pb-uart__received {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--pb-uart-pane-border);
+  border-radius: calc(var(--pb-unit) * 0.2);
+  background: var(--pb-uart-pane-bg);
+}
+
+.pb-uart__pane + .pb-uart__pane {
+  border-top: 1px solid var(--pb-uart-pane-border);
+}
+
+.pb-uart__pane-head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--pb-unit) * 0.2);
+  padding: calc(var(--pb-unit) * 0.1) calc(var(--pb-unit) * 0.3);
+  background: var(--pb-uart-pane-head-bg);
+  color: var(--pb-uart-pane-head-fg);
+  font-weight: 600;
+}
+
+.pb-uart__pane-icon {
+  width: 1em;
+  text-align: center;
+  font-family: Georgia, serif;
+}
+
+.pb-uart__pane-pin {
+  margin-left: auto;
+  color: var(--pb-uart-muted);
+  font-family: var(--pb-font-mono);
+  font-weight: 400;
+}
+
+.pb-uart__pane-body {
+  box-sizing: border-box;
+  height: calc(var(--pb-unit) * 3.4);
+  overflow-y: auto;
+  padding: calc(var(--pb-unit) * 0.2) calc(var(--pb-unit) * 0.3);
+  font-family: var(--pb-font-mono);
+  font-size: calc(var(--pb-unit) * 0.56);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.pb-uart__received:has(.pb-uart__pane + .pb-uart__pane) .pb-uart__pane-body {
+  height: calc(var(--pb-unit) * 2.4);
+}
+
+.pb-uart__text {
+  white-space: pre-wrap;
+  tab-size: 4;
+}
+
+.pb-uart__empty {
+  color: var(--pb-uart-muted);
+  font-family: var(--pb-font);
+  font-style: italic;
+}
+
+.pb-uart__chip {
+  display: inline-block;
+  margin: 0 1px;
+  padding: 0 calc(var(--pb-unit) * 0.06);
+  border-radius: calc(var(--pb-unit) * 0.1);
+  background: var(--pb-uart-chip-bg);
+  color: var(--pb-uart-chip-fg);
+  font-size: 0.8em;
+  vertical-align: 0.1em;
+}
+
+.pb-uart__chip--error,
+.pb-uart__bytes--error {
+  background: var(--pb-uart-error-bg);
+  color: var(--pb-uart-error);
+  font-weight: 700;
+}
+
+/* Bytes break only between them, at the spaces: a byte's two digits never part at a line end. */
+.pb-uart__hex {
+  overflow-wrap: normal;
+  word-spacing: 0.25em;
+}
+
+.pb-uart__mark {
+  display: block;
+  margin: calc(var(--pb-unit) * 0.08) 0;
+  color: var(--pb-uart-muted);
+  font-family: var(--pb-font);
+  font-size: 0.85em;
+  text-align: center;
+}
+
+.pb-uart__mark--error {
+  color: var(--pb-uart-error);
+}
+
+/* --- sending ------------------------------------------------------------ */
+
+.pb-uart__send {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--pb-unit) * 0.2);
+  margin: 0;
+}
+
+.pb-uart__send-label {
+  color: var(--pb-uart-pane-head-fg);
+  font-weight: 700;
+}
+
+.pb-uart__send-pin {
+  margin-left: calc(var(--pb-unit) * 0.15);
+  color: var(--pb-uart-muted);
+  font-family: var(--pb-font-mono);
+  font-weight: 400;
+}
+
+.pb-uart__field {
+  box-sizing: border-box;
+  width: 100%;
+  padding: calc(var(--pb-unit) * 0.16) calc(var(--pb-unit) * 0.25);
+  border: 1px solid var(--pb-uart-control-border);
+  border-radius: calc(var(--pb-unit) * 0.2);
+  background: var(--pb-uart-pane-bg);
+  color: var(--pb-uart-text);
+  font: inherit;
+  font-family: var(--pb-font-mono);
+}
+
+.pb-uart__field::placeholder {
+  color: var(--pb-uart-muted);
+}
+
+.pb-uart__field-error {
+  color: var(--pb-uart-error);
+}
+
+.pb-uart__field-note {
+  color: var(--pb-uart-muted);
+}
+
+.pb-uart__send-actions {
+  display: flex;
+  gap: calc(var(--pb-unit) * 0.3);
+}
+
+.pb-uart__modes {
+  flex: 1;
+}
+
+.pb-uart__send-button,
+.pb-uart__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--pb-unit) * 0.15);
+  padding: calc(var(--pb-unit) * 0.14) calc(var(--pb-unit) * 0.4);
+  border-radius: calc(var(--pb-unit) * 0.2);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pb-uart__send-button {
+  flex: 1;
+  border: 1px solid var(--pb-uart-send-bg);
+  background: var(--pb-uart-send-bg);
+  color: var(--pb-uart-send-fg);
+}
+
+.pb-uart__send-button:disabled {
+  border-color: var(--pb-uart-send-disabled-bg);
+  background: var(--pb-uart-send-disabled-bg);
+  cursor: not-allowed;
+}
+
+.pb-uart__send-button svg,
+.pb-uart__clear svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+
+.pb-uart__status-line {
+  color: var(--pb-uart-muted);
+}
+
+.pb-uart__status-line--ok {
+  color: var(--pb-uart-ok);
+}
+
+.pb-uart__status-line--warn {
+  color: var(--pb-uart-warn);
+}
+
+.pb-uart__status-line--error {
+  color: var(--pb-uart-error);
+}
+
+.pb-uart__clear {
+  align-self: flex-start;
+  border: 1px solid var(--pb-uart-control-border);
+  background: var(--pb-uart-control-bg);
+  color: var(--pb-uart-control-fg);
+}
+
+/* --- the menu's mapping line (GroupedIoPanel.tsx's UartPanelMenu) ------ */
+
+.pb-uart-menu__pins {
+  display: block;
+  overflow: hidden;
+  color: var(--pb-menu-muted);
+  font: 12px/1.4 Consolas, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- the Rx/Tx signals dialog (UartPinsDialog.tsx), on the board's dialog shell --- */
+
+.pb-uart-dialog {
+  width: 560px;
+}
+
+.pb-uart-dialog__fields {
+  display: grid;
+  gap: 16px;
+  padding: 24px 28px 8px;
+}
+
+.pb-uart-dialog__field {
+  display: grid;
+  gap: 6px;
+  font-size: 15px;
+}
+
+.pb-uart-dialog__field input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 12px;
+  border: 2px solid var(--wb-io-dialog-actions-button-border);
+  border-radius: 8px;
+  background: var(--wb-io-dialog-bg);
+  color: var(--wb-io-dialog-fg);
+  font: 16px/1.3 Consolas, monospace;
+}
+
+.pb-uart-dialog__field input[aria-invalid='true'] {
+  border-color: var(--pb-uart-error);
+}
+
+.pb-uart-dialog__problem {
+  color: var(--pb-uart-error);
+  font-size: 14px;
+}
+
+.pb-uart-dialog__code {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 8px 28px 20px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--pb-uart-row-bg);
+  color: var(--pb-uart-text);
+  font-size: 13px;
+}
+
+.pb-uart-dialog__code pre {
+  margin: 0;
+  overflow-x: auto;
+  font: 13px/1.5 Consolas, monospace;
+}
+
+.pb-uart-dialog__language {
+  color: var(--pb-uart-muted);
+  font-weight: 700;
+}
+
+.pb-io-dialog__actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}

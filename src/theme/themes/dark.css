@@ -711,6 +711,39 @@
   --pb-accent-title: #a9c7ff;
 }
 
+:root[data-theme='dark'] .pb-ui.pb-accent-uart {
+  /* RS232 Serial (docs/impl_rs232_terminal.md § 4.2), the owner's proposal: a mint frame, blue controls. */
+  --pb-accent-head: #17302c;
+  --pb-accent-border: #2a4d47;
+  --pb-accent-title: #93ddd0;
+  --pb-collapsed-bg: #1a2b28;
+  --pb-collapsed-hover: #213a35;
+  --pb-uart-pane-bg: #15181c;
+  --pb-uart-pane-border: #3b414a;
+  --pb-uart-pane-head-bg: #1f2733;
+  --pb-uart-pane-head-fg: #a9c7ff;
+  --pb-uart-text: #e6ebf2;
+  --pb-uart-muted: #a3adba;
+  --pb-uart-chip-bg: #2c333d;
+  --pb-uart-chip-fg: #d5dce6;
+  --pb-uart-error: #ff8a80;
+  --pb-uart-error-bg: #3a1f1d;
+  --pb-uart-ring-connected: #4ade80;
+  --pb-uart-ring-warning: #fbbf24;
+  --pb-uart-ring-idle: #6b7685;
+  --pb-uart-control-border: #4a5a70;
+  --pb-uart-control-bg: #20252c;
+  --pb-uart-control-fg: #c7dcff;
+  --pb-uart-selected-bg: #2f6fd8;
+  --pb-uart-selected-fg: #ffffff;
+  --pb-uart-send-bg: #2f6fd8;
+  --pb-uart-send-fg: #ffffff;
+  --pb-uart-send-disabled-bg: #34465f;
+  --pb-uart-row-bg: #20252c;
+  --pb-uart-ok: #6ee7a0;
+  --pb-uart-warn: #fcd34d;
+}
+
 :root[data-theme='dark'] .pb-led--green {
   --pb-led-rim-on: #3b6b45;
   --pb-led-core: #f0fff2;

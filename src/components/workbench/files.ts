@@ -794,20 +794,23 @@ endmodule
 const KEY_UART_TX_VHD = `library ieee;
 use ieee.std_logic_1164.all;
 
--- Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 9600 baud).
+-- Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 115200 baud).
 -- The serial line is shown on LEDR0 (idle high, so the LED is lit when
 -- nothing is sent) and LEDR1 lights while a frame is being transmitted.
--- On real hardware, route Tx to a GPIO pin with a USB-UART adapter.
+-- Tx drives UART_TXD too: turn on the RS232 terminal (Settings › Board &
+-- I/O) and Start to read the characters there. On real hardware, route
+-- UART_TXD to a GPIO pin with a USB-UART adapter.
 -- A key press while a frame is still being sent is ignored.
 entity keyUartTx is
     generic (
         CLOCK_FREQ : positive := 50_000_000;
-        BAUD_RATE  : positive := 9_600
+        BAUD_RATE  : positive := 115_200
     );
     port (
         CLOCK_50 : in  std_logic;
         KEY_N    : in  std_logic_vector(3 downto 0);
-        LEDR     : out std_logic_vector(9 downto 0)
+        LEDR     : out std_logic_vector(9 downto 0);
+        UART_TXD : out std_logic
     );
 end entity keyUartTx;
 
@@ -868,6 +871,7 @@ begin
     end process CharacterSelector;
 
     LEDR(0)          <= tx;
+    UART_TXD         <= tx;
     LEDR(1)          <= tx_busy;
     LEDR(9 downto 2) <= (others => '0');
 
@@ -904,7 +908,7 @@ use work.UART_Tx_pkg.all;
 entity UART_Tx is
     generic (
         CLOCK_FREQ : positive := 50_000_000;
-        BAUD_RATE  : positive := 9_600
+        BAUD_RATE  : positive := 115_200
     );
     port (
         Clk      : in  std_logic;
@@ -1114,18 +1118,21 @@ begin
 end architecture sim;
 `;
 
-const KEY_UART_TX_V = `// Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 9600 baud).
+const KEY_UART_TX_V = `// Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 115200 baud).
 // The serial line is shown on LEDR0 (idle high, so the LED is lit when
 // nothing is sent) and LEDR1 lights while a frame is being transmitted.
-// On real hardware, route Tx to a GPIO pin with a USB-UART adapter.
+// Tx drives UART_TXD too: turn on the RS232 terminal (Settings › Board &
+// I/O) and Start to read the characters there. On real hardware, route
+// UART_TXD to a GPIO pin with a USB-UART adapter.
 // A key press while a frame is still being sent is ignored.
 module keyUartTx #(
     parameter CLOCK_FREQ = 50_000_000,
-    parameter BAUD_RATE  = 9_600
+    parameter BAUD_RATE  = 115_200
 ) (
     input  wire       CLOCK_50,
     input  wire [3:0] KEY_N,
-    output wire [9:0] LEDR
+    output wire [9:0] LEDR,
+    output wire       UART_TXD
 );
 
     localparam [7:0] CHAR_A = 8'h41;  // ASCII 'A'
@@ -1176,6 +1183,7 @@ module keyUartTx #(
     end
 
     assign LEDR[0]   = tx;
+    assign UART_TXD  = tx;
     assign LEDR[1]   = tx_busy;
     assign LEDR[9:2] = 8'b0000_0000;
 
@@ -1197,7 +1205,7 @@ const UART_TX_V = `// Transmits one byte as RS-232 8N1: a frame of 10 bits on th
 //   Complete : one-clock pulse at the end of the stop bit.
 module UART_Tx #(
     parameter CLOCK_FREQ = 50_000_000,
-    parameter BAUD_RATE  = 9_600
+    parameter BAUD_RATE  = 115_200
 ) (
     input  wire       Clk,
     input  wire       Reset,

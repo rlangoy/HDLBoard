@@ -1,21 +1,24 @@
 library ieee;
 use ieee.std_logic_1164.all;
 
--- Press BTNC to send 'A', BTNU to send 'B' over RS-232 (8N1, 9600 baud).
+-- Press BTNC to send 'A', BTNU to send 'B' over RS-232 (8N1, 115200 baud).
 -- The serial line is shown on LED0 (idle high, so the LED is lit when
 -- nothing is sent) and LED1 lights while a frame is being transmitted.
--- On real hardware, route Tx to a GPIO pin with a USB-UART adapter.
+-- Tx drives UART_TXD too: turn on the RS232 terminal (Settings › Board &
+-- I/O) and Start to read the characters there. On real hardware, route
+-- UART_TXD to a GPIO pin with a USB-UART adapter.
 -- A button press while a frame is still being sent is ignored.
 entity keyUartTx is
     generic (
         CLOCK_FREQ : positive := 100_000_000;
-        BAUD_RATE  : positive := 9_600
+        BAUD_RATE  : positive := 115_200
     );
     port (
         CLK100MHZ : in  std_logic;
         BTNC    : in  std_logic;
         BTNU    : in  std_logic;
-        LED : out std_logic_vector(15 downto 0)
+        LED : out std_logic_vector(15 downto 0);
+        UART_TXD : out std_logic
     );
 end entity keyUartTx;
 
@@ -76,6 +79,7 @@ begin
     end process CharacterSelector;
 
     LED(0)          <= tx;
+    UART_TXD        <= tx;
     LED(1)          <= tx_busy;
     LED(15 downto 2) <= (others => '0');
 

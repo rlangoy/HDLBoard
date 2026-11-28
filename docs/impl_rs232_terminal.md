@@ -2,8 +2,8 @@
 
 > Licensed under the [GNU General Public License v2.0](../LICENSE).
 
-**Status:** plan, branch `impl_rs232`, 28 November 2026. Reviewed in rounds before any code
-is written (§ 15).
+**Status:** implemented on branch `impl_rs232`, 28 November 2026. The plan was reviewed in
+five rounds before any code was written; the code had review rounds of its own (§ 15).
 **Scope:** one optional Board I/O panel, *RS232 Serial*, that talks to a board design over
 two pins while it runs under GHDL or Icarus Verilog. Hidden until switched on in Settings.
 
@@ -158,11 +158,23 @@ The layout is the project owner's proposal (28 November 2026), a tall card in on
 - **Header**: title *RS232 Serial*, the grip like every panel, the `•••` menu: *Rx/Tx
   signals…* (the mapping, § 4.6),
   *Line ending* (`None | CR | LF | CR+LF`, § 4.4), *Collapse to icon*.
-- **Status row**: a ring that is green when connected, then the fixed line
-  `115200 baud · 8N1` (a label, not a control). The words say the connection (§ 4.6):
-  *Connected*; *Not running*; *Connected — `UART_TXD` is not in your design*; *Not connected:
-  a testbench is running*; *Restart to connect* (the run began with the terminal off);
-  *Older server* (protocol < 9).
+- **Status row**: a ring, then the fixed line `115200 baud · 8N1` (a label, not a control).
+  The words say the connection, always with the pin names of the running run (the names its
+  Start sent, not names changed since):
+
+  | Run state | Ring | Words | Send | Received panes |
+  |---|---|---|---|---|
+  | not running | grey | *Not running* | disabled | *Start the simulation to connect the terminal.* |
+  | `UART-PINS on on` | green | *Connected* | enabled | as § 4.3 |
+  | `on absent` | amber | *Connected — `UART_TXD` is not in your design* | enabled | *`UART_TXD` is not in your design, so nothing can be received.* |
+  | `absent on` | amber | *Connected — `UART_RXD` is not in your design* | disabled (that reason) | as § 4.3 |
+  | `absent absent` | amber | *Not connected — neither `UART_RXD` nor `UART_TXD` is in your design* | disabled | the tx message |
+  | `unused unused` | grey | *Not connected: a testbench is running* | disabled | the same words |
+  | running, no `UART-PINS` (started with the terminal off) | grey | *Restart to connect* | disabled | *Stop and Start the simulation to connect the terminal.* |
+  | backend before protocol 9 | grey | *Older server* | disabled | *This server's simulator has no RS232 terminal yet.* |
+
+  The amber ring's tooltip says how to fix it (§ 4.6). A `READY` without a `UART-PINS` before
+  it is a run with the terminal off: the page knows, since it sent the `UART` frame.
 - **View switch**, full width: `ASCII | HEX | Both` (§ 4.3).
 - **Received box**: the ASCII pane, the HEX pane, or both stacked, each with its small header
   and *from `<tx>`* on the right.
@@ -193,23 +205,32 @@ red `?` (*A bit of this frame was not 0 or 1. Is `UART_TXD` driven, and out of r
 below a dim separator `── new run ──` when a pane is not empty, rather than clearing what the
 student may still be reading; *Clear receive* empties both panes and resets both counters.
 
+`FULL` (the receive limit) is a red line in the panes, *Receive limit reached for this run
+(1 000 000 bytes). Stop and Start the simulation to receive again.*, and the status row adds
+*receive limit reached*. *Clear receive* empties the panes but not the status row: nothing
+more will arrive in this run, and the student must still be able to see why.
+
 Before the first byte of a run the area says what to expect:
 
 - not running: *Start the simulation to connect the terminal.*
-- running, the line not yet high (`I` not seen): *Waiting for `UART_TXD` to go high — a UART
-  line idles at '1'.*
+- running, the line not yet high (no `IDLE` item yet): *Waiting for `UART_TXD` to go high —
+  a UART line idles at '1'.*
 - running, line idle: *Nothing received yet.*
 - running, the tx pin absent: *`UART_TXD` is not in your design, so nothing can be received.*
 - a testbench running: *Not connected: a testbench is running.*
 
-An *item* is one received byte or one error mark (`!41`, `?`, a lost-count line); the
-framing-error counter counts `F` items, the unknown-bits counter `X`. The panel keeps the
+An *item* is one received byte or one mark: a framing error (`F41` on the wire, `!41` on
+screen), a frame with an unknown bit (`X`, `?` on screen), a count of lost events (`L3`). The
+framing-error counter counts `F` items, the unknown-bits counter `X` items; `L` items count
+events the simulator could not write down (frames, or the `IDLE`/`FULL` marks). The panel keeps the
 last **8192** items; whenever more
 are held, the oldest go in steps of 2048 until they fit, and one dim line *Earlier bytes are
 not shown* takes their place; the counter keeps counting. A `CR` at the end of one run never
-pairs with an `LF` after the next run's separator. The rendering is measured in the browser
-test (§ 10.4) with a design that sends without pause; only if it is too slow there is it
-split into memoised chunks.
+pairs with an `LF` after the next run's separator. The panes draw runs, not bytes: neighbouring
+text, neighbouring chips and neighbouring hex bytes are one element each, so a design that sends
+zeros without pause is one element per pane, however many arrive. What arrives never widens the
+card (`contain: inline-size`): a long line without a break wraps inside the card instead of
+widening the board's column, which the board would answer by scaling every panel down.
 
 All of the terminal's page state lives in one hook, `useUartTerminal`, owned by
 `Workbench.tsx`, not in the panel: per run, the run number and pins of the last `UART-PINS`
@@ -244,12 +265,14 @@ it is.
 ### 4.5 Send status and the slow-simulation warning
 
 One line under the send row, about the send going out, or else the last one; it fades after
-5 s once a send is done, so an idle panel looks like the proposal:
+5 s once a send is done, so an idle panel looks like the proposal. Of the rows below, the
+first that applies is shown: a refusal or a run that ended, then the no-progress warning,
+then *sending*, then *done*:
 
 | State | Line |
 |---|---|
 | sending | `Sending "Hello" … 3 of 7 bytes` |
-| done | `✓ Sent "Hello" on UART_RXD (7 bytes)` |
+| done | `✓ Sent "Hello" (7 bytes)` — the pin is in the label above the field |
 | no progress for 3 s while bytes wait | `⚠ No progress for 3 s — the simulation runs slower than real time, or the connection to the server is slow.` (the seconds count up) |
 | refused, `idle` | `✗ "Hello" was not sent: the simulation was not connected.` |
 | refused, `busy` | `✗ "Hello" was not sent: the last send was still going out, or this run has sent all it may.` (only a race, or 2 147 483 647 bytes in one run, can cause it from this page) |
@@ -275,6 +298,11 @@ mapping in effect and opens the dialog:
  └──────────────────────────────────────┘
 ```
 
+The menu is the board panels' own (`DisplayMenu`'s pattern in `GroupedIoPanel.tsx`): arrow
+keys, Home and End move between items, Escape closes it and returns to the `•••` button.
+*Line ending* is a labelled group of four `menuitemradio` items, as the pushbuttons' *Button
+contacts* are; choosing one saves it and closes the menu.
+
 *Rx/Tx signals…* opens a small dialog (the panel's own, like `VisibilityDialog`). Rx and Tx
 are always the **design's**: Rx is what the design receives, Tx what it transmits — each
 labelled with its direction, so the terminal's own point of view never comes into it (D9):
@@ -293,6 +321,8 @@ labelled with its direction, so the terminal's own point of view never comes int
 ```
 
 The code lines follow the names typed, so the student can copy them into the entity.
+*Use defaults* puts `UART_RXD`/`UART_TXD` into the fields only; nothing changes until
+*Apply*. *Cancel*, Escape and a click outside leave the mapping as it was.
 
 A name is accepted when it is a plain identifier of at most 32 characters
 (`^[A-Za-z](?:_?[A-Za-z0-9])*$`, the board names' rule, `src/boards/boardNames.ts`), is not a
@@ -327,8 +357,13 @@ default:
 }
 ```
 
-Each field is read on its own (`parseDisplaySettings`): an invalid one is dropped with a
-warning and takes its default, the others stay. Nothing received or sent is saved.
+Each field is read on its own (`parseDisplaySettings`): a missing one takes its default; an
+invalid one — a pin that is not a plain identifier of at most 32 characters, an unknown view
+— is dropped with a warning and takes its default; the others stay. A pin that is a valid
+identifier but breaks a rule that depends on the board or the other pin (§ 4.6: a board port's
+name, a reserved word, the same as the other pin) is kept as saved: the panel shows the error,
+and Start sends a bare `{"enabled":false}` until it is fixed. Nothing received or sent is
+saved.
 
 ### 4.8 The setting
 
@@ -911,7 +946,8 @@ flag.
   `UART-SENT`; a rename that fails and succeeds a poll later; 64 KiB per poll; `UART-RECV`
   split at 4096 items; the log read
   while the board state does not change; the final read before `DONE`; `UART-PINS` before
-  `READY` on both start paths; `UART-REFUSED` idle/busy and for another run's number; a
+  `READY` on both start paths, and the old run's last read before the new
+  `UART-PINS`; a start with the terminal off sends none; `UART-REFUSED` idle/busy and for another run's number; a
   decreasing id; the 256 KiB cut at a run's end and its `LOG` line; a run refused for an
   invalid `UART` frame and for a pin named like a board port; `RESET` and a second `RUN`
   never send a byte of the run before; no read after the socket closed.
@@ -950,17 +986,25 @@ Run on Windows (GHDL 6, the bundled Icarus) and on Linux in the Docker image
 
 - `uartBytes.test.ts`: hex parsing (every accepted form, each error), UTF-8 and its note, line
   endings, the 1024-byte limit with the line ending counted.
-- `uartView.test.ts`: ASCII (CR, LF, CR LF, lone CR, a CR LF split across two frames, tab,
-  chips), HEX, Both, error marks, `L`, the counters, trimming at 8192, separators — the same
-  result however the items were split into `UART-RECV` frames.
+- `uartTranscript.test.ts`: ASCII (CR, LF, CR LF, lone CR, a CR LF split across two frames,
+  tab, chips), HEX, error marks, `L`, the counters, trimming at 8192, separators — the same
+  result however the items were split into `UART-RECV` frames; a flood is one piece per pane.
+- `uartRunView.test.ts`: the status table (§ 4.2) for each pin state and run state, with the
+  running run's names; why Send is disabled; the pin rules of § 4.6.
+- `uartClient.test.ts`: the `UART` frame before `RUN`, and the server's terminal frames
+  parsed into the handlers.
 - `uartSends.test.ts`: progress, completion by count, `UART-REFUSED`, resolution at run end
   and at an unexpected `UART-PINS`, Send disabled while one goes out, the no-progress warning
   with a fake clock.
 - `displaySettings.test.ts`: `displaySettings.uart` parse and defaults; `panelOrder` with
   `uart`.
 - `UartTerminal.test.tsx` (`renderToStaticMarkup`, as `BoardIoPanel.test.tsx`): captions name
-  the pins; disabled Send with each reason; the status row for each `UART-PINS`; the
-  framing-error row at 0 and above; Both as two panes.
+  the pins; every row of the status table (§ 4.2), Send and panes included; the status line's
+  priority; the framing-error row at 0 and above; Both as two panes; `FULL` still in the
+  status row after *Clear receive*.
+- `UartPinsDialog.test.tsx`: each pin's direction and the port lines to copy; *Apply*
+  disabled with each rule's message. *Use defaults* (the draft only), *Cancel* and *Apply*
+  are clicked in the browser test.
 - `hdlClient.test.ts`: `UART` before `SYNTH-CHECK`/`RUN`, only to a backend ≥ 9; parsing of
   the new frames.
 
@@ -981,10 +1025,12 @@ send; turn the setting off. Both themes; GHDL and Icarus.
    engine.
 4. The examples (§ 12); integration fixtures and tests on GHDL and Icarus; § 13 updated with
    the measurements of the complete path.
-5. Frontend: protocol in `hdlClient.ts`; pure modules (`uartBytes.ts`, `uartView.ts`,
-   `uartSends.ts`, `uartPinNames.ts`); `displaySettings.uart`; the setting.
-6. The panel (`src/components/Uart/` for the part; wiring in `BoardIoPanel.tsx`; a
-   `useUartTerminal` hook so `Workbench.tsx` only passes it through); theme tokens.
+5. Frontend: protocol in `hdlClient.ts`; pure modules in `src/components/workbench/uart/`
+   (`uartBytes.ts`, `uartTranscript.ts`, `uartRunView.ts`, `uartSends.ts`, `uartPinNames.ts`);
+   `displaySettings.uart`; the setting.
+6. The panel (`UartTerminal.tsx` and `UartPinsDialog.tsx` in the same folder; wiring in
+   `BoardIoPanel.tsx` and the `•••` menu in `GroupedIoPanel.tsx`; a `useUartTerminal` hook so
+   `Workbench.tsx` only passes it through); theme tokens.
 7. Browser test (§ 10.4); docs/SETTINGS.md, docs/changelog.txt; this document's status.
 
 ---
@@ -1009,11 +1055,14 @@ board (`files.ts`, `tests/fixtures` — the DE1-SoC gets these, renamed to its p
   of the same name the project already has (`examples.ts`), so an older copy stays at 9600.
 
 Measured with the prototype models (§ 13): GHDL and Icarus both receive `A` and `B`, at the
-same simulated instants to the picosecond.
+same simulated instants to the picosecond. The integration tests (§ 10.2) run the Default
+board's `keyUartTx` (`tests/fixtures`) through the whole path, at 115200 and, with its baud
+changed to 9600, into framing errors; the browser test pressed KEY0 and KEY1 on the Default
+board: `AB`, `41 42`.
 
 ---
 
-## 13. Measured before writing this plan
+## 13. Measured
 
 Prototype models of § 5 in a standalone testbench, GHDL 6.0.0 (mcode) and the bundled Icarus
 Verilog, Windows 11.
@@ -1046,8 +1095,14 @@ receive limit of 3: GHDL 6 (`--std=08`) and Icarus 13 (`-g2001`, `-g2005`, `-g20
 frame, then `O`, then nothing.
 
 GHDL and Icarus on Windows both end their text lines with CRLF (text mode); the parser
-accepts both. The full board testbench adds its own polling; the integration tests (§ 10.2)
-measure the complete path, and their numbers replace these.
+accepts both.
+
+**The complete path**, measured by the integration tests (§ 10.2) after the code was written:
+the page's `UART-SEND` through the session, the queue file, the model, the textbook echo,
+the log and back as `UART-RECV`, on the full board testbench with its own polling. Eleven
+bytes (`Hello`, CR LF, `00 FF 55 AA`) come back in 160–434 ms with GHDL and 184–319 ms with
+Icarus, over several runs on Windows 11 — well inside the 3 s before the no-progress warning
+(§ 4.5).
 
 ---
 
@@ -1164,3 +1219,60 @@ shows the mapping in effect. Rx and Tx are always the design's (D9).
 - Corrected: the runtime detaches a killed simulator's output listeners (`runtime.ts`), so
   none of its last lines reach the console; that note is gone. Tests: run numbers, items
   independent of how frames split them, the 4096-item split, current labels.
+
+**Round 5** (Codex, a short final check of the UI section and round 4; no design change):
+the status table for every pin combination and run state, with the running run's names; the
+status line's priority; wire names (`IDLE`, `F`, `X`, `L`) beside the screen's; where `FULL`
+shows and that *Clear receive* keeps it in the status row; saved pins — defaults for missing
+or malformed ones, board-dependent errors kept and shown; the menu's keyboard and *Line
+ending* as radio items; *Use defaults* changes the draft only. With that the plan is final;
+the code gets its own review rounds.
+
+**Browser test** (Chrome, the Default board, `keyUartTx` and the textbook echo, both themes):
+a design that sends zeros without pause made the card as wide as one line of them, and the
+board scaled every panel down to fit; the card's width is now contained, and the panes draw a
+run of bytes as one element. The menu shows Rx and Tx on separate lines, so it never needs a
+horizontal scrollbar. The framing-error hint has a line of its own under the row.
+
+**Code review, round 1** (Codex, 15 findings; the author's dispositions):
+
+- Fixed: the terminal's files are opened non-blocking and without following a link where
+  the system has the flags, and only a regular file is read; a `UART` body over 512
+  characters is refused unread, so no refusal quotes megabytes; a VHDL port's position is
+  worked out only when a message names it; received bytes are drawn at most every 100 ms and
+  the panes are memoised, so a flood does not render the Workbench at every poll; the text
+  being typed survives collapsing the card; `FULL` is a red line in both panes, as § 4.3
+  says, besides the status row; the view and send-mode switches are one Tab stop each, the
+  arrow keys choosing; the dialog gives the focus back to `•••`; trimming no longer counts its
+  own notice; the panes follow every change of the items, not their count; the page clock
+  stops once the done line has gone.
+- Not changed: a retired run's file recreated by its dying simulator goes with the session
+  directory (§ 7.2 already says so); a superseded socket's close handler is older than the
+  terminal and affects the whole board run, a fix of its own; disk-full errors in Icarus's
+  `$fwrite` are not checked (the board's own output file is not either); VHDL extended
+  identifiers and selected type names are the existing port parser's, and a wrong match ends
+  in a GHDL error, not a wrong run; other inline verbs ignore a body too, and the page trusts
+  its server's frame sizes.
+
+**Code review, round 2** (Codex, 5 findings, all fixed): a VHDL extended identifier
+(`\TX\`) is no candidate for a pin, since the port parser reads it as `TX`, which names
+another port (this corrects round 1's reason: it could connect the wrong port, not only fail);
+a run's files are only those of the pins with a model, so a testbench run reads and removes no
+file a testbench may write under such a name; every start counts toward the run number, the
+terminal on or not, as § 3 says; the panes follow the bottom when *Both* halves their height;
+the menu shows the mapping in effect — the running run's, else the next Start's — and the
+status row already says when they differ.
+
+**Code review, round 3** (Codex, 4 findings, all fixed): the queue's temporary file is removed
+and created new (`wx`) at each write, so nothing left at its path is opened for writing; a
+word anywhere inside an extended identifier (`\Other UART_TXD\`) is no candidate either
+(`inExtendedIdentifier`, `vhdlPorts.ts`); a testbench run removes the retired runs' files
+before its simulator is spawned, as a board run does; the card's width rules apply to the
+expanded card only, not to its collapsed button.
+
+**Code review, round 4** (Codex, verification of round 3): the fixes hold. Its two findings,
+not changed: an extended identifier that itself contains `;` or `--`
+(`\Other; UART_TXD\`) can still mislead the backward scan. No student design names a port
+so, the worst outcome is a refused Start or an amber *not in your design*, never a wrong run,
+and covering it needs a full VHDL lexer for the port clause. With that the code review loops
+are closed.

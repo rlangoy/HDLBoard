@@ -1,16 +1,19 @@
-// Press BTNC to send 'A', BTNU to send 'B' over RS-232 (8N1, 9600 baud).
+// Press BTNC to send 'A', BTNU to send 'B' over RS-232 (8N1, 115200 baud).
 // The serial line is shown on LED0 (idle high, so the LED is lit when
 // nothing is sent) and LED1 lights while a frame is being transmitted.
-// On real hardware, route Tx to a GPIO pin with a USB-UART adapter.
+// Tx drives UART_TXD too: turn on the RS232 terminal (Settings › Board &
+// I/O) and Start to read the characters there. On real hardware, route
+// UART_TXD to a GPIO pin with a USB-UART adapter.
 // A button press while a frame is still being sent is ignored.
 module keyUartTx #(
     parameter CLOCK_FREQ = 100_000_000,
-    parameter BAUD_RATE  = 9_600
+    parameter BAUD_RATE  = 115_200
 ) (
     input  wire       CLK100MHZ,
     input  wire       BTNC,
     input  wire       BTNU,
-    output wire [15:0] LED
+    output wire [15:0] LED,
+    output wire        UART_TXD
 );
 
     localparam [7:0] CHAR_A = 8'h41;  // ASCII 'A'
@@ -61,6 +64,7 @@ module keyUartTx #(
     end
 
     assign LED[0]   = tx;
+    assign UART_TXD = tx;
     assign LED[1]   = tx_busy;
     assign LED[15:2] = 0;
 

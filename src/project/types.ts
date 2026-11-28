@@ -82,10 +82,31 @@ export type ButtonBounce = 'none' | 'bouncy';
 
 export const BUTTON_BOUNCES: readonly ButtonBounce[] = ['none', 'bouncy'];
 
-/** The panels of the Board pane, by the name their settings have in `DisplaySettings`. */
-export type BoardPanel = 'leds' | 'sevenSegment' | 'switches' | 'pushbuttons';
+/** The panels of the Board pane, by the name their settings have in `DisplaySettings`. `uart`: the RS232 terminal. */
+export type BoardPanel = 'leds' | 'sevenSegment' | 'switches' | 'pushbuttons' | 'uart';
 
-export const BOARD_PANELS: readonly BoardPanel[] = ['leds', 'sevenSegment', 'switches', 'pushbuttons'];
+export const BOARD_PANELS: readonly BoardPanel[] = ['leds', 'sevenSegment', 'switches', 'pushbuttons', 'uart'];
+
+/** How the RS232 terminal's received panes are shown (docs/impl_rs232_terminal.md § 4.3). */
+export type UartView = 'ascii' | 'hex' | 'both';
+export const UART_VIEWS: readonly UartView[] = ['ascii', 'hex', 'both'];
+/** What the send field holds: text (sent as UTF-8) or hex bytes. */
+export type UartSendMode = 'text' | 'hex';
+export const UART_SEND_MODES: readonly UartSendMode[] = ['text', 'hex'];
+/** What ASCII mode adds to each send. */
+export type UartLineEnding = 'none' | 'cr' | 'lf' | 'crlf';
+export const UART_LINE_ENDINGS: readonly UartLineEnding[] = ['none', 'cr', 'lf', 'crlf'];
+
+/** The RS232 terminal's settings saved with the project (§ 4.7); a field left out is at its default. */
+export interface UartDisplaySettings {
+  /** The design's receive pin (Rx). */
+  rx?: string;
+  /** The design's transmit pin (Tx). */
+  tx?: string;
+  view?: UartView;
+  sendMode?: UartSendMode;
+  lineEnding?: UartLineEnding;
+}
 
 export interface DisplaySettings {
   leds?: IoDisplaySettings;
@@ -95,6 +116,8 @@ export interface DisplaySettings {
   pushbuttons?: { bounce: ButtonBounce };
   /** The panels in the order the student dragged them into, every panel once; absent: the layout's own order. */
   panelOrder?: BoardPanel[];
+  /** The RS232 terminal (docs/impl_rs232_terminal.md § 4.7); absent: every default. */
+  uart?: UartDisplaySettings;
 }
 
 /** One signal of a saved waveform view. Among the shown, its order in the list is its place in the view. */

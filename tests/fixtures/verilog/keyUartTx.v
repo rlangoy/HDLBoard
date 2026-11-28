@@ -1,15 +1,18 @@
-// Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 9600 baud).
+// Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 115200 baud).
 // The serial line is shown on LEDR0 (idle high, so the LED is lit when
 // nothing is sent) and LEDR1 lights while a frame is being transmitted.
-// On real hardware, route Tx to a GPIO pin with a USB-UART adapter.
+// Tx drives UART_TXD too: turn on the RS232 terminal (Settings › Board &
+// I/O) and Start to read the characters there. On real hardware, route
+// UART_TXD to a GPIO pin with a USB-UART adapter.
 // A key press while a frame is still being sent is ignored.
 module keyUartTx #(
     parameter CLOCK_FREQ = 50_000_000,
-    parameter BAUD_RATE  = 9_600
+    parameter BAUD_RATE  = 115_200
 ) (
     input  wire       CLOCK_50,
     input  wire [3:0] KEY_N,
-    output wire [9:0] LEDR
+    output wire [9:0] LEDR,
+    output wire       UART_TXD
 );
 
     localparam [7:0] CHAR_A = 8'h41;  // ASCII 'A'
@@ -60,6 +63,7 @@ module keyUartTx #(
     end
 
     assign LEDR[0]   = tx;
+    assign UART_TXD  = tx;
     assign LEDR[1]   = tx_busy;
     assign LEDR[9:2] = 8'b0000_0000;
 

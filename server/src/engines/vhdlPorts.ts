@@ -130,6 +130,20 @@ function ghdlColumnAfter(column: number, char: string): number {
   return Math.floor((column - 1) / GHDL_TAB_STOP) * GHDL_TAB_STOP + GHDL_TAB_STOP + 1;
 }
 
+/**
+ * Whether the name `portDeclarations` found at `offset` is part of an extended identifier
+ * (`\TX\`, `\Other UART_TXD\`): an odd number of `\` before it in its declaration, in
+ * `code` with its comments and strings blanked. `portDeclarations` reads such a name as a plain
+ * word, which names another port in VHDL.
+ */
+export function inExtendedIdentifier(code: string, offset: number): boolean {
+  let backslashes = 0;
+  for (let at = offset - 1; at >= 0 && code[at] !== ';' && code[at] !== '('; at--) {
+    if (code[at] === '\\') backslashes++;
+  }
+  return backslashes % 2 === 1;
+}
+
 /** GHDL's 1-based line and column of `offset`; GHDL counts a character's UTF-8 bytes. */
 export function ghdlPosition(src: string, offset: number): { line: number; column: number } {
   const before = src.slice(0, offset);

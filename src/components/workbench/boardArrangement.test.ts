@@ -15,8 +15,8 @@ describe('arrangedPanels', () => {
   });
 
   it('falls back to each layout\'s own order', () => {
-    expect(arrangedPanels(undefined, 'two-columns')).toEqual(['leds', 'sevenSegment', 'switches', 'pushbuttons']);
-    expect(arrangedPanels(undefined, 'single-column')).toEqual(['leds', 'switches', 'sevenSegment', 'pushbuttons']);
+    expect(arrangedPanels(undefined, 'two-columns')).toEqual(['leds', 'sevenSegment', 'switches', 'pushbuttons', 'uart']);
+    expect(arrangedPanels(undefined, 'single-column')).toEqual(['leds', 'switches', 'sevenSegment', 'pushbuttons', 'uart']);
   });
 });
 

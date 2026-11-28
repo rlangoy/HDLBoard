@@ -13,7 +13,7 @@
 //   Complete : one-clock pulse at the end of the stop bit.
 module UART_Tx #(
     parameter CLOCK_FREQ = 50_000_000,
-    parameter BAUD_RATE  = 9_600
+    parameter BAUD_RATE  = 115_200
 ) (
     input  wire       Clk,
     input  wire       Reset,

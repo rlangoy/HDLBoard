@@ -28,7 +28,7 @@ use work.UART_Tx_pkg.all;
 entity UART_Tx is
     generic (
         CLOCK_FREQ : positive := 50_000_000;
-        BAUD_RATE  : positive := 9_600
+        BAUD_RATE  : positive := 115_200
     );
     port (
         Clk      : in  std_logic;
