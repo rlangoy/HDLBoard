@@ -33,8 +33,18 @@ export const rejectReservedCharacters: NameRule = (name) =>
 export const rejectLeadingDash: NameRule = (name) =>
   name.startsWith('-') ? `${name}: file names cannot start with "-", which the compiler would read as an option.` : undefined;
 
+/**
+ * The RS232 terminal's own files in the session directory (docs/impl_rs232_terminal.md § 7.2):
+ * a submitted file of the same name would be written over, or removed with them. The page only
+ * ever sends `.vhd`/`.v` files; a raw client could send one of these.
+ */
+const UART_FILE_NAME = /^uart-(?:in-\d+\.txt(?:\.tmp)?|ack-\d+\.txt|rx-\d+\.txt)$/i;
+
+export const rejectUartFileNames: NameRule = (name) =>
+  UART_FILE_NAME.test(name) ? `${name} is a name the simulator uses for the RS232 terminal; rename the file.` : undefined;
+
 /** Structural problems only, in the order their reasons are most useful. */
-export const PLAIN_NAME_RULES: readonly NameRule[] = [rejectEmpty, rejectControlCharacters, rejectPaths, rejectReservedCharacters, rejectLeadingDash];
+export const PLAIN_NAME_RULES: readonly NameRule[] = [rejectEmpty, rejectControlCharacters, rejectPaths, rejectReservedCharacters, rejectLeadingDash, rejectUartFileNames];
 
 /** The first reason `rules` give against `name`, or `undefined` when none objects. */
 export function firstProblem(name: string, rules: readonly NameRule[]): string | undefined {

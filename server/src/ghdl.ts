@@ -51,6 +51,15 @@ export interface BoardGenerics {
   readonly heartbeatFile: string;
   /** Empty when there is no FIFO (stdin pacing). */
   readonly pacingFile: string;
+  /** The RS232 terminal's files, absolute; only those of a model the testbench has (docs/impl_rs232_terminal.md § 7.1). */
+  readonly uart?: { readonly inFile?: string; readonly ackFile?: string; readonly rxFile?: string };
+}
+
+/** `-guart_in_file=…` and its kin, for each file given: GHDL rejects a generic passed empty. */
+function uartGenericArgs(uart: BoardGenerics['uart']): string[] {
+  if (uart === undefined) return [];
+  const pairs: Array<[string, string | undefined]> = [['uart_in_file', uart.inFile], ['uart_ack_file', uart.ackFile], ['uart_rx_file', uart.rxFile]];
+  return pairs.flatMap(([name, path]) => (path === undefined ? [] : [`-g${name}=${path}`]));
 }
 
 /**
@@ -78,6 +87,7 @@ export function startPersistentRun({ cwd, entityName, flags }: GhdlRunTarget, ge
       // declared default in tbTemplate.ts is already `""`, which is exactly
       // the "no FIFO" state.
       ...(generics.pacingFile ? [`-gpacing_file=${generics.pacingFile}`] : []),
+      ...uartGenericArgs(generics.uart),
     ],
     { cwd, env: childEnv() },
   );

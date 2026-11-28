@@ -19,6 +19,7 @@ const PROPS: SettingsPageProps = {
     board: { boards: BUILT_IN_CATALOG, boardId: 'de1-soc', locked: false, onChange: ignore, onViewSettings: ignore },
     layout: setting('two-columns' as const),
     bouncyButtons: setting(true),
+    rs232Terminal: setting(false),
   },
   editor: { split: setting('auto' as const) },
   simulation: { recordWaves: setting(false) },
@@ -81,7 +82,7 @@ describe('the header', () => {
 describe('each section', () => {
   test.each<[SettingsSectionId, string[]]>([
     ['general', ['Appearance', 'Languages']],
-    ['board', ['Board', 'Board simulator layout', 'Pushbuttons']],
+    ['board', ['Board', 'Board simulator layout', 'Pushbuttons', 'RS232 terminal']],
     ['editor', ['Testbench split view']],
     ['simulation', ['Waveforms']],
     ['updates', ['Updates']],

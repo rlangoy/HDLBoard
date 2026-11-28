@@ -16,7 +16,11 @@ import { foreignBoardNames } from '../../boards/boardMatch';
 import { boardDesignPortNames, boardRunPortNames, portKeysOf } from '../../boards/boardPorts';
 import { encodeStim, type BoardInputs } from '../../boards/boardShape';
 import { loadBoardLayout, saveBoardLayout, subscribeBoardLayout, type BoardLayout } from './boardLayoutPreference';
-import { buttonBounce, defaultIoDisplaySettings, withPanelOrder } from '../../project/displaySettings';
+import { buttonBounce, defaultIoDisplaySettings, withDefaultUartPins, withPanelOrder, withUartSettings } from '../../project/displaySettings';
+import { useUartOption } from './uart/useUartOption';
+import { useUartTerminal } from './uart/useUartTerminal';
+import { examplePinsHint, TERMINAL_TURNED_ON, USE_EXAMPLE_PINS } from './uart/uartTexts';
+import { DEFAULT_UART_PINS, samePins } from './uart/uartPinNames';
 import { bouncingStims, createButtonRandoms } from './bouncyButtons';
 import { useAppDefaults } from './useAppDefaults';
 import { useBouncyOption } from './useBouncyOption';
@@ -379,6 +383,8 @@ export function Workbench() {
   const appDefaults = useAppDefaults();
   // With bouncy pushbuttons switched off in Settings the project's choice is kept but not used.
   const bouncyButtons = useBouncyOption(appDefaults);
+  // Settings › Board & I/O › RS232 terminal: off until the student turns it on (docs/impl_rs232_terminal.md § 4.8).
+  const rs232Terminal = useUartOption(appDefaults);
   const designCheckMode = useDesignCheckMode(appDefaults);
   // Settings › Simulation › Design check › Synthesis: the quick check alone, or GHDL's too at Start (VHDL).
   const synthesisToolCheck = useSynthesisToolCheck(appDefaults);
@@ -577,6 +583,17 @@ export function Workbench() {
   const drivingOutputs = useRef<ReadonlySet<string>>(new Set());
 
   const clientRef = useRef<HdlClient | null>(null);
+  // The RS232 terminal (docs/impl_rs232_terminal.md § 4): its state outlives the card; the client gets its handlers.
+  const uartBoardPorts = useMemo(() => portKeysOf(activeBoard), [activeBoard]);
+  const uartTerminal = useUartTerminal({
+    enabled: rs232Terminal.value,
+    settings: project.displaySettings?.uart,
+    onSettingsChange: (uart) => setProject((current) => ({ ...current, displaySettings: withUartSettings(current.displaySettings, uart) })),
+    boardPorts: uartBoardPorts,
+    status,
+    send: (run, id, bytes) => clientRef.current?.uartSend(run, id, bytes) ?? false,
+  });
+  const { clientHandlers: uartHandlers, runEnded: endRunUart } = uartTerminal;
   // The synthesis check's answers reach the check of this render (the client's handlers are made once).
   const synthResultRef = useRef<(result: SynthResult) => void>(() => {});
   // The waveform viewer (docs/waveform_viewer_spec.md): recorded for testbench runs, fetched when opened.
@@ -645,6 +662,7 @@ export function Workbench() {
           setStatus('stopped');
           blankBoard();
           endRunWaveform();
+          endRunUart();
         },
         // A RESET or a download over the server's limits, a bad STIM: said, while the run goes on.
         onRefused: (text) => appendLog(withBoardName(text, activeBoardName.current), 'error'),
@@ -664,19 +682,22 @@ export function Workbench() {
           if (!endedForExample && !refused) appendLog(completed ? 'Simulation complete.' : 'Simulation stopped.', completed ? 'success' : undefined);
           blankBoard();
           endRunWaveform();
+          endRunUart();
         },
         onClosed: () => {
           stopElapsedTimer();
           setStatus('stopped');
           blankBoard();
+          endRunUart();
         },
         onOldBackend: () => appendLog(BOARD_TEXT.oldBackend, 'error'),
         onSynthResult: (result) => synthResultRef.current(result),
         wave: waveHandlers,
+        uart: uartHandlers,
       });
     }
     return clientRef.current;
-  }, [appendLog, logWithLink, blankBoard, boardIo.stimBits, boardIo.showState, recordDiagnostics, recordErrorDiagnostics, revealFirstError, waveHandlers, endRunWaveform, boardStateSeen]);
+  }, [appendLog, logWithLink, blankBoard, boardIo.stimBits, boardIo.showState, recordDiagnostics, recordErrorDiagnostics, revealFirstError, waveHandlers, endRunWaveform, boardStateSeen, uartHandlers, endRunUart]);
 
   useEffect(
     () => () => {
@@ -834,6 +855,7 @@ export function Workbench() {
     for (const f of added) appendLog(`Copied ${f.name} from Examples into ${f.folder}/.`);
     for (const name of kept) appendLog(`${name} is already in your files - kept your copy, unchanged.`);
     for (const { name, reasons } of untranslated) appendLog(untranslatedLog(name, activeBoard, reasons), 'error');
+    if (example.usesTerminal) prepareTerminalForExample();
     setFiles((prev) => [...prev, ...added]);
     // Each copied file joins the project with what its example says it is for.
     setProject((p) => added.reduce((next, f) => withEntryEdited(next, f.name, { description: descriptions[f.name] ?? '' }), p));
@@ -841,6 +863,20 @@ export function Workbench() {
     else handleOpenFile(openId);
     makeTop(openId);
   });
+
+  // An example that talks to the RS232 terminal turns it on, and says so; when the project maps
+  // other pins than the examples use, it offers to map them (docs/impl_rs232_terminal.md § 12).
+  const prepareTerminalForExample = () => {
+    if (!rs232Terminal.value) {
+      rs232Terminal.onChange(true);
+      appendLog(TERMINAL_TURNED_ON);
+    }
+    const { pins } = uartTerminal;
+    if (samePins(pins, DEFAULT_UART_PINS)) return;
+    // Applied to the project as it is when clicked: only the pins change.
+    const useExamplePins = () => setProject((current) => ({ ...current, displaySettings: withDefaultUartPins(current.displaySettings) }));
+    logWithLink(examplePinsHint(pins), { label: USE_EXAMPLE_PINS, onClick: useExamplePins });
+  };
 
   // A board of another shape has no examples: the Examples pane offers its generated
   // starter top instead (docs/board_io_v2_spec.md § 5.4), in the first language ticked.
@@ -1656,6 +1692,7 @@ export function Workbench() {
       board: activeBoard.ports,
       compilerOptions: project.compilerOptions,
       ...(synthCheck && { synthCheck }),
+      uart: uartTerminal.captureRunSettings(),
     });
   };
 
@@ -2311,6 +2348,7 @@ export function Workbench() {
                   },
                   layout: { value: boardLayout, onChange: changeBoardLayout },
                   bouncyButtons,
+                  rs232Terminal,
                 }}
                 editor={{ split: { value: tb.split.prefs.preference, onChange: tb.split.setPreference } }}
                 simulation={{ designCheck: designCheckMode, toolCheck: synthesisToolCheck, recordWaves: { value: waveView.waveform.recording, onChange: waveView.waveform.setRecording } }}
@@ -2434,6 +2472,7 @@ export function Workbench() {
                   : undefined}
                 panelOrder={project.displaySettings?.panelOrder}
                 onPanelOrderChange={(panelOrder) => setProject((current) => ({ ...current, displaySettings: withPanelOrder(current.displaySettings, panelOrder) }))}
+                uart={uartTerminal.panel}
               />}
             </BoardFit>
           </SidePanel>

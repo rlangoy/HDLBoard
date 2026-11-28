@@ -28,6 +28,8 @@ export interface BoardRunRequest {
   readonly dir: string;
   readonly files: BoardFiles;
   readonly timing: BoardTiming;
+  /** The RS232 terminal's models the wrapper has; absent, none. */
+  readonly uart?: { readonly rx: boolean; readonly tx: boolean };
 }
 
 export interface BatchRunRequest {
@@ -55,6 +57,15 @@ export function boardRunArguments(tools: ToolPaths, files: BoardFiles, timing: B
   ];
 }
 
+/** The RS232 terminal's files, for the models the wrapper has (docs/impl_rs232_terminal.md § 7.1). */
+export function uartPlusargs({ files, uart }: Pick<BoardRunRequest, 'files' | 'uart'>): string[] {
+  if (files.uart === undefined || uart === undefined) return [];
+  return [
+    ...(uart.rx ? [`+uart_in_file=${files.uart.queue}`, `+uart_ack_file=${files.uart.ack}`] : []),
+    ...(uart.tx ? [`+uart_rx_file=${files.uart.log}`] : []),
+  ];
+}
+
 export function batchRunArguments(tools: ToolPaths, plusargs: readonly string[] = []): string[] {
   return [...runtimeFlags(tools), ...NON_INTERACTIVE_UNBUFFERED, SIMULATION_FILE_NAME, ...plusargs];
 }
@@ -65,7 +76,7 @@ export function batchRunArguments(tools: ToolPaths, plusargs: readonly string[] 
  * `$finish`, which the handle reports through `onExit`.
  */
 export function startVerilogBoardRun(tools: ToolPaths, request: BoardRunRequest): RunHandle {
-  const args = boardRunArguments(tools, request.files, request.timing);
+  const args = [...boardRunArguments(tools, request.files, request.timing), ...uartPlusargs(request)];
   return createRunHandle(spawn(tools.vvp, args, { cwd: request.dir, env: childEnv() }));
 }
 

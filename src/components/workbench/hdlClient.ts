@@ -22,6 +22,7 @@ import type { CompilerOptions } from '../../project/types';
 import { BOARD_TEXT } from './boardText';
 import type { TimedStim } from './bouncyButtons';
 import { WaveRunNumbers } from './waveRunNumbers';
+import { decodeUartItems, type UartItem } from './uart/uartItems';
 
 /** `<bits>`, or `<bits>/<holdNs>` for a step that holds a set time. */
 function stimStepText({ bits, holdNs }: TimedStim): string {
@@ -35,7 +36,9 @@ function stimStepText({ bits, holdNs }: TimedStim): string {
 // 7: an `ERROR protocol` only refuses a request and the run goes on; a refused RUN ends with `DONE refused`.
 // 8: `SYNTH-CHECK <id>` before a RUN asks for a synthesis check of its hardware top beside the
 // simulation; `SYNTH-RESULT <id> <outcome>` answers it (docs/impl_sim_only_warnings.md § 7).
-const PROTOCOL_VERSION = '8';
+// 9: the RS232 terminal — `UART` before RUN, `UART-SEND`; `UART-PINS`, `UART-SENT`,
+// `UART-REFUSED` and `UART-RECV` back (docs/impl_rs232_terminal.md § 6).
+const PROTOCOL_VERSION = '9';
 /**
  * The `ERROR` stage of a full server (server/src/sessionLimit.ts): this connection was
  * refused, or closed to make room for another student. The server closes the socket next.
@@ -61,6 +64,16 @@ const REFUSAL_PROTOCOL = 7;
 const RUN_ENDING_STAGES: readonly string[] = ['analyze', 'elaborate', 'runtime', 'internal'];
 /** The first protocol that takes SYNTH-CHECK; an older backend runs the design unchecked. */
 const SYNTH_PROTOCOL = 8;
+/** The first protocol with the RS232 terminal; an older backend gets no UART frame. */
+const UART_PROTOCOL = 9;
+/** How much of a malformed terminal frame the developer console shows. */
+const MALFORMED_PREVIEW_CHARS = 80;
+
+/** The `UART` frame: the terminal of the next run (docs/impl_rs232_terminal.md § 6.1). */
+function uartFrame(uart: UartRunSettings): string {
+  const pins = uart.pins === undefined ? {} : { rx: uart.pins.rx, tx: uart.pins.tx };
+  return `UART\n${JSON.stringify({ enabled: uart.enabled, ...pins })}`;
+}
 /**
  * How long a finished run's socket stays open for its synthesis check's answer: longer than
  * the server's own limit (HDL_SYNTH_TIMEOUT_MS, 4 s), so a check that ends there is still heard.
@@ -107,6 +120,45 @@ export function parseSynthResult(inline: string, body: string): SynthResult | un
   return code === undefined && isSynthStop(kind) ? { id, outcome: { kind }, text: body } : undefined;
 }
 
+/** The RS232 terminal's settings for a run (`UART`, docs/impl_rs232_terminal.md § 6.1). */
+export interface UartRunSettings {
+  readonly enabled: boolean;
+  /** The design's Rx and Tx ports; with the terminal off only sent for the extra-port hint. */
+  readonly pins?: { readonly rx: string; readonly tx: string };
+}
+
+/** How a terminal pin stands at a run's start: `on` has a model, `absent` is not a port, `unused` a testbench run's. */
+export type UartPinState = 'on' | 'absent' | 'unused';
+/** Why the server did not take a send. */
+export type UartRefusal = 'idle' | 'busy';
+
+/** `UART-PINS <run> <rx> <tx>`: the run boundary (§ 6.3). */
+export interface UartPinsFrame {
+  readonly run: number;
+  readonly rx: UartPinState;
+  readonly tx: UartPinState;
+}
+
+/** The terminal's frames (protocol 9). */
+export interface UartClientHandlers {
+  onPins(pins: UartPinsFrame): void;
+  onSent(id: number, count: number): void;
+  onRefused(id: number, reason: UartRefusal): void;
+  onReceived(items: readonly UartItem[]): void;
+  /** The run was started with the terminal on, but the backend predates protocol 9. */
+  onUnsupported(): void;
+}
+
+const UART_PIN_STATES: readonly string[] = ['on', 'absent', 'unused'];
+const UART_REFUSALS: readonly string[] = ['idle', 'busy'];
+
+/** `UART-PINS`' inline arguments, or undefined when they are malformed. */
+export function parseUartPins(inline: string): UartPinsFrame | undefined {
+  const [run = '', rx = '', tx = '', ...rest] = inline.split(' ');
+  if (!RUN_NUMBER.test(run) || !UART_PIN_STATES.includes(rx) || !UART_PIN_STATES.includes(tx) || rest.length > 0) return undefined;
+  return { run: Number(run), rx: rx as UartPinState, tx: tx as UartPinState };
+}
+
 /** What the frames sent before a RUN set for it. They go with every RUN, so a reconnect needs no state. */
 export interface RunSettings {
   /** Whether a batch run records a waveform (WAVE). */
@@ -117,6 +169,8 @@ export interface RunSettings {
   readonly synthCheck?: SynthCheckRequest;
   /** The project file's compilerOptions (OPTIONS); omitted, every option at its default. */
   readonly compilerOptions?: CompilerOptions;
+  /** The RS232 terminal (UART); omitted, no UART frame — an older page's behaviour. */
+  readonly uart?: UartRunSettings;
 }
 
 export interface HdlClientHandlers {
@@ -139,6 +193,8 @@ export interface HdlClientHandlers {
   onOldBackend?(): void;
   /** The waveform frames (docs/waveform_viewer_spec.md § 7.4); omitted, they are ignored. */
   wave?: WaveClientHandlers;
+  /** The RS232 terminal's frames (docs/impl_rs232_terminal.md § 6.2); omitted, they are ignored. */
+  uart?: UartClientHandlers;
 }
 
 /** `WAVE-READY <run> <format> <bytes> <status>`: a run wrote a waveform. */
@@ -323,6 +379,12 @@ export class HdlClient {
       case 'WAVE-END':
       case 'WAVE-NONE':
         this.handleWaveFrame(verb, inline);
+        break;
+      case 'UART-PINS':
+      case 'UART-SENT':
+      case 'UART-REFUSED':
+      case 'UART-RECV':
+        this.handleUartFrame(verb, inline);
         break;
       case 'PONG':
         break;
@@ -522,6 +584,34 @@ export class HdlClient {
     else wave?.onNone(run);
   }
 
+  /** The terminal's frames; a malformed one is dropped, as a malformed waveform frame is. */
+  private handleUartFrame(verb: string, inline: string): void {
+    const uart = this.handlers.uart;
+    if (uart === undefined) return;
+    if (verb === 'UART-RECV') {
+      const items = decodeUartItems(inline);
+      const preview = JSON.stringify(inline.slice(0, MALFORMED_PREVIEW_CHARS));
+      if (items === undefined) console.warn(`HdlClient: dropped a malformed UART-RECV: ${preview}`);
+      else uart.onReceived(items);
+      return;
+    }
+    if (verb === 'UART-PINS') {
+      const pins = parseUartPins(inline);
+      if (pins !== undefined) uart.onPins(pins);
+      return;
+    }
+    const [idText = '', second = '', ...rest] = inline.split(' ');
+    if (!RUN_NUMBER.test(idText) || rest.length > 0) return;
+    if (verb === 'UART-SENT' && RUN_NUMBER.test(second)) uart.onSent(Number(idText), Number(second));
+    else if (verb === 'UART-REFUSED' && UART_REFUSALS.includes(second)) uart.onRefused(Number(idText), second as UartRefusal);
+  }
+
+  /** Sends the run's terminal settings (`UART`), or tells the page this backend has no terminal. */
+  private sendUartSettings(ws: WebSocket, uart: UartRunSettings): void {
+    if (this.backendSpeaks(UART_PROTOCOL)) ws.send(uartFrame(uart));
+    else if (uart.enabled) this.handlers.uart?.onUnsupported();
+  }
+
   /** The OPTIONS frame for this backend: undefined for one that predates it. */
   private optionsFrameFor(compilerOptions: CompilerOptions | undefined): string | undefined {
     if (!this.backendSpeaks(OPTIONS_PROTOCOL)) return undefined;
@@ -539,7 +629,7 @@ export class HdlClient {
    * `findTopEntity`. `settings` go in the WAVE, BOARD, OPTIONS and SYNTH-CHECK frames just before the RUN.
    */
   run(files: VhdlFile[], topFileName: string | undefined, runTarget: string | null, settings: RunSettings): void {
-    const { recordWave, board, compilerOptions, synthCheck } = settings;
+    const { recordWave, board, compilerOptions, synthCheck, uart } = settings;
     // The last run's waveform goes when this run starts (W10), on the server too.
     this.waveOffered = false;
     // This run uses the socket, and the last run's check will never be answered.
@@ -562,6 +652,8 @@ export class HdlClient {
       // OPTIONS too, always: a project without options must not keep the last project's.
       const optionsFrame = this.optionsFrameFor(compilerOptions);
       if (optionsFrame !== undefined) ws.send(optionsFrame);
+      // UART too, always when known: a run with the terminal off must not keep the last run's (§ 6.1).
+      if (uart !== undefined) this.sendUartSettings(ws, uart);
       // SYNTH-CHECK last: it holds for the RUN right after it (docs/impl_sim_only_warnings.md § 7).
       if (synthCheck !== undefined) this.sendSynthCheck(ws, synthCheck);
       ws.send(`${head}\n${body}`);
@@ -590,6 +682,17 @@ export class HdlClient {
     }
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(`STIM ${steps.map(stimStepText).join(' ')}`);
+  }
+
+  /**
+   * Sends bytes to the design's Rx pin during run `run` (`UART-SEND`); false when there is no
+   * open socket to a backend that knows the verb, and nothing was sent.
+   */
+  uartSend(run: number, id: number, bytes: readonly number[]): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.backendSpeaks(UART_PROTOCOL)) return false;
+    const hex = bytes.map((byte) => byte.toString(16).toUpperCase().padStart(2, '0')).join('');
+    this.ws.send(`UART-SEND ${run} ${id} ${hex}`);
+    return true;
   }
 
   /**

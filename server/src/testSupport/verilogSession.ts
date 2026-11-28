@@ -57,7 +57,7 @@ export async function compiledBoardSession(t: TestContext, { tools, files, top }
   const names = Object.keys(files);
   const ports = await readTopPorts(tools, { dir, target: top, files: names });
   assert.ok(ports.ok, ports.ok ? '' : ports.failure.text);
-  writeFileSync(join(dir, TESTBENCH_FILE_NAME), buildBoardTestbench(top, boardPortSpellings(ports.ports, DEFAULT_BOARD_IO), DEFAULT_BOARD_IO));
+  writeFileSync(join(dir, TESTBENCH_FILE_NAME), buildBoardTestbench({ top, spellings: boardPortSpellings(ports.ports, DEFAULT_BOARD_IO) }, DEFAULT_BOARD_IO));
   const compiled = await compileVerilog(tools, { dir, target: TESTBENCH_MODULE_NAME, files: [TESTBENCH_FILE_NAME, ...names] });
   assert.ok(compiled.ok, compiled.ok ? '' : compiled.failure.text);
   return dir;

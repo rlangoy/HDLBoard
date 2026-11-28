@@ -54,6 +54,19 @@ export function boardTimingFor(hasBoardClock: boolean): BoardTiming {
  */
 export const DISPLAY_PERSIST_MS = 75;
 
+/**
+ * The RS232 terminal's line, fixed (docs/impl_rs232_terminal.md D1): 115200 baud, 8N1. One bit
+ * is 8 680 555.6 ps, rounded to 8 680 556 ps — both simulators resolve 1 ps, and each frame
+ * re-synchronises on its own start edge, so the 0.4 ps never adds up.
+ */
+export const UART_BAUD = 115_200;
+const PS_PER_SECOND = 1e12;
+export const UART_BIT_PS = Math.round(PS_PER_SECOND / UART_BAUD);
+/** Received frames a run logs before its log stops (§ 8): about 87 s of simulated time at full speed. */
+export const UART_MAX_EVENTS = 1_000_000;
+/** Times a model tries to open its log at once before it counts an event as lost (§ 5.1). */
+export const UART_OPEN_RETRIES = 20;
+
 const PS_PER_NS = 1000;
 /** Half a period in picoseconds is 500 000 / MHz. */
 const PS_PER_HALF_PERIOD_AT_1_MHZ = 500_000;

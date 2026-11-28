@@ -794,20 +794,20 @@ endmodule
 const KEY_UART_TX_VHD = `library ieee;
 use ieee.std_logic_1164.all;
 
--- Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 9600 baud).
--- The serial line is shown on LEDR0 (idle high, so the LED is lit when
--- nothing is sent) and LEDR1 lights while a frame is being transmitted.
--- On real hardware, route Tx to a GPIO pin with a USB-UART adapter.
+-- Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 115200 baud)
+-- on UART_TXD, to the RS232 terminal (Settings > Board & I/O; opening this
+-- example turns it on): Start, and read the characters there. On real
+-- hardware, route UART_TXD to a GPIO pin with a USB-UART adapter.
 -- A key press while a frame is still being sent is ignored.
 entity keyUartTx is
     generic (
         CLOCK_FREQ : positive := 50_000_000;
-        BAUD_RATE  : positive := 9_600
+        BAUD_RATE  : positive := 115_200
     );
     port (
         CLOCK_50 : in  std_logic;
         KEY_N    : in  std_logic_vector(3 downto 0);
-        LEDR     : out std_logic_vector(9 downto 0)
+        UART_TXD : out std_logic
     );
 end entity keyUartTx;
 
@@ -824,7 +824,6 @@ architecture rtl of keyUartTx is
 
     signal tx_data  : std_logic_vector(7 downto 0) := (others => '0');
     signal tx_start : std_logic := '0';
-    signal tx       : std_logic;
     signal tx_busy  : std_logic;
 
 begin
@@ -839,7 +838,7 @@ begin
             Reset    => '0',
             Data     => tx_data,
             Start    => tx_start,
-            Tx       => tx,
+            Tx       => UART_TXD,
             Busy     => tx_busy,
             Complete => open
         );
@@ -866,10 +865,6 @@ begin
             end if;
         end if;
     end process CharacterSelector;
-
-    LEDR(0)          <= tx;
-    LEDR(1)          <= tx_busy;
-    LEDR(9 downto 2) <= (others => '0');
 
 end architecture rtl;
 `;
@@ -904,7 +899,7 @@ use work.UART_Tx_pkg.all;
 entity UART_Tx is
     generic (
         CLOCK_FREQ : positive := 50_000_000;
-        BAUD_RATE  : positive := 9_600
+        BAUD_RATE  : positive := 115_200
     );
     port (
         Clk      : in  std_logic;
@@ -1114,18 +1109,18 @@ begin
 end architecture sim;
 `;
 
-const KEY_UART_TX_V = `// Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 9600 baud).
-// The serial line is shown on LEDR0 (idle high, so the LED is lit when
-// nothing is sent) and LEDR1 lights while a frame is being transmitted.
-// On real hardware, route Tx to a GPIO pin with a USB-UART adapter.
+const KEY_UART_TX_V = `// Press KEY0 to send 'A', KEY1 to send 'B' over RS-232 (8N1, 115200 baud)
+// on UART_TXD, to the RS232 terminal (Settings > Board & I/O; opening this
+// example turns it on): Start, and read the characters there. On real
+// hardware, route UART_TXD to a GPIO pin with a USB-UART adapter.
 // A key press while a frame is still being sent is ignored.
 module keyUartTx #(
     parameter CLOCK_FREQ = 50_000_000,
-    parameter BAUD_RATE  = 9_600
+    parameter BAUD_RATE  = 115_200
 ) (
     input  wire       CLOCK_50,
     input  wire [3:0] KEY_N,
-    output wire [9:0] LEDR
+    output wire       UART_TXD
 );
 
     localparam [7:0] CHAR_A = 8'h41;  // ASCII 'A'
@@ -1139,7 +1134,6 @@ module keyUartTx #(
 
     reg  [7:0] tx_data  = 8'h00;
     reg        tx_start = 1'b0;
-    wire       tx;
     wire       tx_busy;
 
     UART_Tx #(
@@ -1150,7 +1144,7 @@ module keyUartTx #(
         .Reset(1'b0),
         .Data(tx_data),
         .Start(tx_start),
-        .Tx(tx),
+        .Tx(UART_TXD),
         .Busy(tx_busy),
         .Complete()
     );
@@ -1175,10 +1169,6 @@ module keyUartTx #(
         end
     end
 
-    assign LEDR[0]   = tx;
-    assign LEDR[1]   = tx_busy;
-    assign LEDR[9:2] = 8'b0000_0000;
-
 endmodule
 `;
 
@@ -1197,7 +1187,7 @@ const UART_TX_V = `// Transmits one byte as RS-232 8N1: a frame of 10 bits on th
 //   Complete : one-clock pulse at the end of the stop bit.
 module UART_Tx #(
     parameter CLOCK_FREQ = 50_000_000,
-    parameter BAUD_RATE  = 9_600
+    parameter BAUD_RATE  = 115_200
 ) (
     input  wire       Clk,
     input  wire       Reset,
@@ -1390,6 +1380,573 @@ module UART_Tx_tb;
 endmodule
 `;
 
+// UART Rx to LEDs: a board design that shows each byte the RS232 terminal sends on the
+// LEDs, through an RS-232 receiver.
+const UART_RX_LEDS_VHD = `library ieee;
+use ieee.std_logic_1164.all;
+
+-- Shows each byte the RS232 terminal (Settings > Board & I/O; opening this
+-- example turns it on) sends on the LEDs. Start, and send from the
+-- terminal's Send field: every character arrives on UART_RXD as one RS-232
+-- frame (8N1, 115200 baud), and UART_Rx hands it over as a byte. On real
+-- hardware, route UART_RXD from a USB-UART adapter to a GPIO pin.
+--   LEDR7..LEDR0 : the last byte received, LEDR0 its least significant
+--                  bit: 'A' (x"41") lights LEDR6 and LEDR0
+--   LEDR8        : lit after a frame whose stop bit was 0 (a framing
+--                  error: the sender uses another baud rate)
+--   LEDR9        : toggles at every byte, so the same byte twice shows too
+entity uartRxLeds is
+    generic (
+        CLOCK_FREQ : positive := 50_000_000;
+        BAUD_RATE  : positive := 115_200
+    );
+    port (
+        CLOCK_50 : in  std_logic;
+        UART_RXD : in  std_logic;
+        LEDR     : out std_logic_vector(9 downto 0)
+    );
+end entity uartRxLeds;
+
+architecture rtl of uartRxLeds is
+
+    signal rx_data   : std_logic_vector(7 downto 0);
+    signal rx_valid  : std_logic;
+    signal rx_error  : std_logic;
+
+    signal byte_seen : std_logic := '0';  -- toggles at every byte received
+    signal bad_frame : std_logic := '0';  -- the last frame had a framing error
+
+begin
+
+    Receiver : entity work.UART_Rx
+        generic map (
+            CLOCK_FREQ => CLOCK_FREQ,
+            BAUD_RATE  => BAUD_RATE
+        )
+        port map (
+            Clk        => CLOCK_50,
+            Reset      => '0',
+            Rx         => UART_RXD,
+            Data       => rx_data,
+            Valid      => rx_valid,
+            FrameError => rx_error
+        );
+
+    -- How the last frame went: a good byte toggles byte_seen and clears
+    -- the error; a framing error sets it.
+    FrameStatus : process (CLOCK_50)
+    begin
+        if rising_edge(CLOCK_50) then
+            if rx_valid = '1' then
+                byte_seen <= not byte_seen;
+                bad_frame <= '0';
+            elsif rx_error = '1' then
+                bad_frame <= '1';
+            end if;
+        end if;
+    end process FrameStatus;
+
+    LEDR(7 downto 0) <= rx_data;
+    LEDR(8)          <= bad_frame;
+    LEDR(9)          <= byte_seen;
+
+end architecture rtl;
+`;
+
+const UART_RX_VHD = `-- Receives one byte at a time as RS-232 8N1: a start bit ('0'), 8 data
+-- bits (LSB first) and a stop bit ('1'). The line is high when idle.
+--   Valid      : one-clock pulse when Data holds a new byte
+--   FrameError : one-clock pulse when the stop bit was '0'
+library ieee;
+use ieee.std_logic_1164.all;
+
+entity UART_Rx is
+    generic (
+        CLOCK_FREQ : positive := 50_000_000;
+        BAUD_RATE  : positive := 115_200
+    );
+    port (
+        Clk        : in  std_logic;
+        Reset      : in  std_logic;
+        Rx         : in  std_logic;
+
+        Data       : out std_logic_vector(7 downto 0) := (others => '0');
+        Valid      : out std_logic := '0';
+        FrameError : out std_logic := '0'
+    );
+end entity UART_Rx;
+
+
+architecture RTL of UART_Rx is
+
+    -- Number of clock cycles in one UART bit
+    constant CLKS_PER_BIT  : positive := CLOCK_FREQ / BAUD_RATE;
+    constant CLKS_HALF_BIT : positive := CLKS_PER_BIT / 2;
+
+    type StateType is (IDLE, START_BIT, DATA_BITS, STOP_BIT);
+    signal State : StateType := IDLE;
+
+    -- Synchronize the asynchronous Rx input to Clk
+    signal RxMeta : std_logic := '1';
+    signal RxSync : std_logic := '1';
+
+    signal ClkCnt   : natural range 0 to CLKS_PER_BIT - 1 := 0;
+    signal BitIndex : natural range 0 to 7 := 0;
+
+    signal ReceivedByte : std_logic_vector(7 downto 0) := (others => '0');
+
+begin
+
+    -- Two flip-flops reduce the risk of metastability affecting the receiver.
+    Synchronizer : process (Clk)
+    begin
+        if rising_edge(Clk) then
+            RxMeta <= Rx;
+            RxSync <= RxMeta;
+        end if;
+    end process Synchronizer;
+
+
+    Receiver : process (Clk)
+    begin
+        if rising_edge(Clk) then
+
+            -- Valid and FrameError are pulses lasting one clock cycle.
+            Valid      <= '0';
+            FrameError <= '0';
+
+            if Reset = '1' then
+                State <= IDLE;
+                ClkCnt <= 0;
+
+            else
+                case State is
+
+                    -- Wait for the start bit.
+                    when IDLE =>
+                        ClkCnt <= 0;
+
+                        if RxSync = '0' then
+                            State <= START_BIT;
+                        end if;
+
+
+                    -- Check the middle of the start bit.
+                    when START_BIT =>
+                        if ClkCnt = CLKS_HALF_BIT - 1 then
+                            ClkCnt <= 0;
+
+                            if RxSync = '0' then
+                                BitIndex <= 0;
+                                State <= DATA_BITS;
+                            else
+                                State <= IDLE;  -- False start
+                            end if;
+                        else
+                            ClkCnt <= ClkCnt + 1;
+                        end if;
+
+
+                    -- Read one data bit every bit period, LSB first.
+                    when DATA_BITS =>
+                        if ClkCnt = CLKS_PER_BIT - 1 then
+                            ClkCnt <= 0;
+
+                            ReceivedByte(BitIndex) <= RxSync;
+
+                            if BitIndex = 7 then
+                                State <= STOP_BIT;
+                            else
+                                BitIndex <= BitIndex + 1;
+                            end if;
+
+                        else
+                            ClkCnt <= ClkCnt + 1;
+                        end if;
+
+
+                    -- A high stop bit means that the byte is complete.
+                    when STOP_BIT =>
+                        if ClkCnt = CLKS_PER_BIT - 1 then
+                            ClkCnt <= 0;
+                            State <= IDLE;
+
+                            if RxSync = '1' then
+                                Data  <= ReceivedByte;
+                                Valid <= '1';
+                            else
+                                FrameError <= '1';
+                            end if;
+
+                        else
+                            ClkCnt <= ClkCnt + 1;
+                        end if;
+
+                end case;
+            end if;
+        end if;
+    end process Receiver;
+
+end architecture RTL;
+`;
+
+const UART_RX_LEDS_V = `// Shows each byte the RS232 terminal (Settings > Board & I/O; opening this
+// example turns it on) sends on the LEDs. Start, and send from the
+// terminal's Send field: every character arrives on UART_RXD as one RS-232
+// frame (8N1, 115200 baud), and UART_Rx hands it over as a byte. On real
+// hardware, route UART_RXD from a USB-UART adapter to a GPIO pin.
+//   LEDR7..LEDR0 : the last byte received, LEDR0 its least significant
+//                  bit: 'A' (8'h41) lights LEDR6 and LEDR0
+//   LEDR8        : lit after a frame whose stop bit was 0 (a framing
+//                  error: the sender uses another baud rate)
+//   LEDR9        : toggles at every byte, so the same byte twice shows too
+module uartRxLeds #(
+    parameter CLOCK_FREQ = 50_000_000,
+    parameter BAUD_RATE  = 115_200
+) (
+    input  wire       CLOCK_50,
+    input  wire       UART_RXD,
+    output wire [9:0] LEDR
+);
+
+    wire [7:0] rx_data;
+    wire       rx_valid;
+    wire       rx_error;
+
+    reg        byte_seen = 1'b0;  // toggles at every byte received
+    reg        bad_frame = 1'b0;  // the last frame had a framing error
+
+    UART_Rx #(
+        .CLOCK_FREQ(CLOCK_FREQ),
+        .BAUD_RATE(BAUD_RATE)
+    ) Receiver (
+        .Clk(CLOCK_50),
+        .Reset(1'b0),
+        .Rx(UART_RXD),
+        .Data(rx_data),
+        .Valid(rx_valid),
+        .FrameError(rx_error)
+    );
+
+    // How the last frame went: a good byte toggles byte_seen and clears
+    // the error; a framing error sets it.
+    always @(posedge CLOCK_50) begin : FrameStatus
+        if (rx_valid == 1'b1) begin
+            byte_seen <= ~byte_seen;
+            bad_frame <= 1'b0;
+        end else if (rx_error == 1'b1) begin
+            bad_frame <= 1'b1;
+        end
+    end
+
+    assign LEDR[7:0] = rx_data;
+    assign LEDR[8]   = bad_frame;
+    assign LEDR[9]   = byte_seen;
+
+endmodule
+`;
+
+const UART_RX_V = `// Receives one byte at a time as RS-232 8N1: a start bit (0), 8 data
+// bits (LSB first) and a stop bit (1). The line is high when idle.
+//   Valid      : one-clock pulse when Data holds a new byte
+//   FrameError : one-clock pulse when the stop bit was 0
+module UART_Rx #(
+    parameter CLOCK_FREQ = 50_000_000,
+    parameter BAUD_RATE  = 115_200
+) (
+    input  wire       Clk,
+    input  wire       Reset,
+    input  wire       Rx,
+
+    output reg  [7:0] Data       = 8'h00,
+    output reg        Valid      = 1'b0,
+    output reg        FrameError = 1'b0
+);
+
+    // Number of clock cycles in one UART bit
+    localparam CLKS_PER_BIT  = CLOCK_FREQ / BAUD_RATE;
+    localparam CLKS_HALF_BIT = CLKS_PER_BIT / 2;
+
+    localparam [1:0] IDLE      = 2'd0,
+                     START_BIT = 2'd1,
+                     DATA_BITS = 2'd2,
+                     STOP_BIT  = 2'd3;
+    reg [1:0] State = IDLE;
+
+    // Synchronize the asynchronous Rx input to Clk
+    reg RxMeta = 1'b1;
+    reg RxSync = 1'b1;
+
+    integer   ClkCnt   = 0;
+    reg [2:0] BitIndex = 3'd0;
+
+    reg [7:0] ReceivedByte = 8'h00;
+
+    // Two flip-flops reduce the risk of metastability affecting the receiver.
+    always @(posedge Clk) begin : Synchronizer
+        RxMeta <= Rx;
+        RxSync <= RxMeta;
+    end
+
+    always @(posedge Clk) begin : Receiver
+        // Valid and FrameError are pulses lasting one clock cycle.
+        Valid      <= 1'b0;
+        FrameError <= 1'b0;
+
+        if (Reset == 1'b1) begin
+            State  <= IDLE;
+            ClkCnt <= 0;
+        end else begin
+            case (State)
+
+                // Wait for the start bit.
+                IDLE: begin
+                    ClkCnt <= 0;
+
+                    if (RxSync == 1'b0)
+                        State <= START_BIT;
+                end
+
+                // Check the middle of the start bit.
+                START_BIT: begin
+                    if (ClkCnt == CLKS_HALF_BIT - 1) begin
+                        ClkCnt <= 0;
+
+                        if (RxSync == 1'b0) begin
+                            BitIndex <= 3'd0;
+                            State    <= DATA_BITS;
+                        end else begin
+                            State <= IDLE;  // False start
+                        end
+                    end else begin
+                        ClkCnt <= ClkCnt + 1;
+                    end
+                end
+
+                // Read one data bit every bit period, LSB first.
+                DATA_BITS: begin
+                    if (ClkCnt == CLKS_PER_BIT - 1) begin
+                        ClkCnt <= 0;
+
+                        ReceivedByte[BitIndex] <= RxSync;
+
+                        if (BitIndex == 3'd7)
+                            State <= STOP_BIT;
+                        else
+                            BitIndex <= BitIndex + 1;
+                    end else begin
+                        ClkCnt <= ClkCnt + 1;
+                    end
+                end
+
+                // A high stop bit means that the byte is complete.
+                STOP_BIT: begin
+                    if (ClkCnt == CLKS_PER_BIT - 1) begin
+                        ClkCnt <= 0;
+                        State  <= IDLE;
+
+                        if (RxSync == 1'b1) begin
+                            Data  <= ReceivedByte;
+                            Valid <= 1'b1;
+                        end else begin
+                            FrameError <= 1'b1;
+                        end
+                    end else begin
+                        ClkCnt <= ClkCnt + 1;
+                    end
+                end
+
+            endcase
+        end
+    end
+
+endmodule
+`;
+
+const UART_RX_TB_VHD = `-- Sends 'A' (0x41) to UART_Rx as one RS-232 frame, then 'B' (0x42) with a
+-- stop bit of 0. Open the waveform and follow the receiver's FSM through
+-- IDLE -> START_BIT -> DATA_BITS -> STOP_BIT -> IDLE: Valid pulses after
+-- 'A', FrameError after 'B', and Data keeps 'A'.
+--
+-- The baud rate is raised to 5 Mbaud so one bit lasts only 10 clocks
+-- (200 ns) and both frames fit in a short, readable waveform.
+library ieee;
+use ieee.std_logic_1164.all;
+
+entity UART_Rx_tb is
+end entity UART_Rx_tb;
+
+architecture sim of UART_Rx_tb is
+
+    constant CLOCK_FREQ   : positive := 50_000_000;
+    constant BAUD_RATE    : positive := 5_000_000;  -- 10 clocks per bit
+    constant CLOCK_PERIOD : time     := 20 ns;
+    constant BIT_PERIOD   : time     := 10 * CLOCK_PERIOD;
+    constant CHAR_A       : std_logic_vector(7 downto 0) := x"41";  -- ASCII 'A'
+    constant CHAR_B       : std_logic_vector(7 downto 0) := x"42";  -- ASCII 'B'
+
+    signal clock_50    : std_logic := '0';
+    signal rx          : std_logic := '1';  -- the line is high when idle
+    signal data        : std_logic_vector(7 downto 0);
+    signal valid       : std_logic;
+    signal frame_error : std_logic;
+    signal valid_count : natural := 0;  -- Valid pulses seen so far
+    signal error_count : natural := 0;  -- FrameError pulses seen so far
+    signal sim_done    : boolean := false;
+
+begin
+
+    uut : entity work.UART_Rx
+        generic map (
+            CLOCK_FREQ => CLOCK_FREQ,
+            BAUD_RATE  => BAUD_RATE
+        )
+        port map (
+            Clk        => clock_50,
+            Reset      => '0',
+            Rx         => rx,
+            Data       => data,
+            Valid      => valid,
+            FrameError => frame_error
+        );
+
+    -- Stops once the stimulus is done, so the simulation ends by itself.
+    clock_50 <= not clock_50 after CLOCK_PERIOD / 2 when not sim_done;
+
+    -- Counts the one-clock pulses, so the stimulus can check each frame gave one.
+    PulseCounter : process (clock_50)
+    begin
+        if rising_edge(clock_50) then
+            if valid = '1' then
+                valid_count <= valid_count + 1;
+            end if;
+            if frame_error = '1' then
+                error_count <= error_count + 1;
+            end if;
+        end if;
+    end process PulseCounter;
+
+    Stimulus : process
+
+        -- One frame on rx: the start bit, 8 data bits LSB first, the stop bit.
+        procedure send_frame(value : std_logic_vector(7 downto 0); stop_bit : std_logic) is
+        begin
+            rx <= '0';
+            wait for BIT_PERIOD;
+            for i in 0 to 7 loop
+                rx <= value(i);
+                wait for BIT_PERIOD;
+            end loop;
+            rx <= stop_bit;
+            wait for BIT_PERIOD;
+            rx <= '1';
+            wait for 2 * BIT_PERIOD;
+        end procedure send_frame;
+
+    begin
+        wait for 5 * CLOCK_PERIOD;
+
+        report "Sending 'A' (0x41) with a stop bit of 1" severity note;
+        send_frame(CHAR_A, '1');
+        assert data = CHAR_A and valid_count = 1 and error_count = 0
+            report "FAIL: 'A' should give one Valid pulse and Data = 'A'" severity error;
+
+        report "Sending 'B' (0x42) with a stop bit of 0: a framing error" severity note;
+        send_frame(CHAR_B, '0');
+        assert data = CHAR_A and valid_count = 1 and error_count = 1
+            report "FAIL: 'B' should give one FrameError pulse and leave Data at 'A'" severity error;
+
+        report "Done: Data still holds 'A', the last good byte" severity note;
+        sim_done <= true;
+        wait;
+    end process Stimulus;
+
+end architecture sim;
+`;
+
+const UART_RX_TB_V = `// Sends 'A' (0x41) to UART_Rx as one RS-232 frame, then 'B' (0x42) with a
+// stop bit of 0. Open the waveform and follow the receiver's FSM through
+// IDLE -> START_BIT -> DATA_BITS -> STOP_BIT -> IDLE: Valid pulses after
+// 'A', FrameError after 'B', and Data keeps 'A'.
+//
+// The baud rate is raised to 5 Mbaud so one bit lasts only 10 clocks
+// (200 ns) and both frames fit in a short, readable waveform.
+module UART_Rx_tb;
+
+    localparam CLOCK_FREQ   = 50_000_000;
+    localparam BAUD_RATE    = 5_000_000;  // 10 clocks per bit
+    localparam CLOCK_PERIOD = 20;         // ns
+    localparam BIT_PERIOD   = 10 * CLOCK_PERIOD;
+    localparam [7:0] CHAR_A = 8'h41;      // ASCII 'A'
+    localparam [7:0] CHAR_B = 8'h42;      // ASCII 'B'
+
+    reg        clock_50 = 1'b0;
+    reg        rx       = 1'b1;  // the line is high when idle
+    wire [7:0] data;
+    wire       valid;
+    wire       frame_error;
+    integer    valid_count = 0;  // Valid pulses seen so far
+    integer    error_count = 0;  // FrameError pulses seen so far
+
+    UART_Rx #(
+        .CLOCK_FREQ(CLOCK_FREQ),
+        .BAUD_RATE(BAUD_RATE)
+    ) uut (
+        .Clk(clock_50),
+        .Reset(1'b0),
+        .Rx(rx),
+        .Data(data),
+        .Valid(valid),
+        .FrameError(frame_error)
+    );
+
+    always #(CLOCK_PERIOD / 2) clock_50 = !clock_50;
+
+    // Counts the one-clock pulses, so the stimulus can check each frame gave one.
+    always @(posedge clock_50) begin : PulseCounter
+        if (valid == 1'b1)
+            valid_count <= valid_count + 1;
+        if (frame_error == 1'b1)
+            error_count <= error_count + 1;
+    end
+
+    // One frame on rx: the start bit, 8 data bits LSB first, the stop bit.
+    task send_frame(input [7:0] value, input stop_bit);
+        integer i;
+        begin
+            rx = 1'b0;
+            #(BIT_PERIOD);
+            for (i = 0; i < 8; i = i + 1) begin
+                rx = value[i];
+                #(BIT_PERIOD);
+            end
+            rx = stop_bit;
+            #(BIT_PERIOD);
+            rx = 1'b1;
+            #(2 * BIT_PERIOD);
+        end
+    endtask
+
+    initial begin : Stimulus
+        #(5 * CLOCK_PERIOD);
+
+        $display("Sending 'A' (0x41) with a stop bit of 1");
+        send_frame(CHAR_A, 1'b1);
+        if (data !== CHAR_A || valid_count != 1 || error_count != 0)
+            $display("FAIL: 'A' should give one Valid pulse and Data = 'A'");
+
+        $display("Sending 'B' (0x42) with a stop bit of 0: a framing error");
+        send_frame(CHAR_B, 1'b0);
+        if (data !== CHAR_A || valid_count != 1 || error_count != 1)
+            $display("FAIL: 'B' should give one FrameError pulse and leave Data at 'A'");
+
+        $display("Done: Data still holds 'A', the last good byte");
+        $finish;
+    end
+
+endmodule
+`;
+
 export const EXAMPLE_FILES: VhdlFile[] = [
   { id: 'de1_soc', name: 'DE1_SoC.vhdl', folder: 'vhdl', content: DE1_SOC_VHD },
   { id: 'blink_test', name: 'blinkTest.vhdl', folder: 'vhdl', content: BLINK_TEST_VHD },
@@ -1402,6 +1959,9 @@ export const EXAMPLE_FILES: VhdlFile[] = [
   { id: 'key_uart_tx', name: 'keyUartTx.vhdl', folder: 'vhdl', content: KEY_UART_TX_VHD },
   { id: 'uart_tx', name: 'UART_Tx.vhdl', folder: 'vhdl', content: UART_TX_VHD },
   { id: 'uart_tx_tb', name: 'UART_Tx_tb.vhd', folder: 'vhdl', content: UART_TX_TB_VHD },
+  { id: 'uart_rx_leds', name: 'uartRxLeds.vhdl', folder: 'vhdl', content: UART_RX_LEDS_VHD },
+  { id: 'uart_rx', name: 'UART_Rx.vhdl', folder: 'vhdl', content: UART_RX_VHD },
+  { id: 'uart_rx_tb', name: 'UART_Rx_tb.vhd', folder: 'vhdl', content: UART_RX_TB_VHD },
   { id: 'de1_soc_v', name: 'DE1_SoC.v', folder: 'verilog', content: DE1_SOC_V },
   { id: 'blink_test_v', name: 'blinkTest.v', folder: 'verilog', content: BLINK_TEST_V },
   { id: 'key_counter_2_led_v', name: 'keyCouter2Led.v', folder: 'verilog', content: KEY_COUNTER_2_LED_V },
@@ -1413,6 +1973,9 @@ export const EXAMPLE_FILES: VhdlFile[] = [
   { id: 'key_uart_tx_v', name: 'keyUartTx.v', folder: 'verilog', content: KEY_UART_TX_V },
   { id: 'uart_tx_v', name: 'UART_Tx.v', folder: 'verilog', content: UART_TX_V },
   { id: 'uart_tx_tb_v', name: 'UART_Tx_tb.v', folder: 'verilog', content: UART_TX_TB_V },
+  { id: 'uart_rx_leds_v', name: 'uartRxLeds.v', folder: 'verilog', content: UART_RX_LEDS_V },
+  { id: 'uart_rx_v', name: 'UART_Rx.v', folder: 'verilog', content: UART_RX_V },
+  { id: 'uart_rx_tb_v', name: 'UART_Rx_tb.v', folder: 'verilog', content: UART_RX_TB_V },
 ];
 
 /** What a first start shows in the Files panel: the board's top level, in both languages. */

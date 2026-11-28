@@ -10,7 +10,7 @@ import { withPanelOrder } from './displaySettings';
 import { CURRENT_PROJECT_VERSION, type BoardPanel, type Diagnostic, type HdlBoardProject } from './types';
 
 const PROJECT: HdlBoardProject = { version: CURRENT_PROJECT_VERSION, name: 'Test', board: 'default', description: '', files: [] };
-const ARRANGED: BoardPanel[] = ['switches', 'pushbuttons', 'leds', 'sevenSegment'];
+const ARRANGED: BoardPanel[] = ['switches', 'pushbuttons', 'leds', 'sevenSegment', 'uart'];
 
 describe('panel order in the project file', () => {
   it('is saved and restored without changing the file version', () => {
@@ -39,8 +39,12 @@ describe('panel order in the project file', () => {
 describe('parsePanelOrder', () => {
   it('drops unknown and repeated panels and puts the missing ones last', () => {
     const warnings: Diagnostic[] = [];
-    expect(parsePanelOrder(['pushbuttons', 'speaker', 'pushbuttons', 7, 'leds'], warnings)).toEqual(['pushbuttons', 'leds', 'sevenSegment', 'switches']);
+    expect(parsePanelOrder(['pushbuttons', 'speaker', 'pushbuttons', 7, 'leds'], warnings)).toEqual(['pushbuttons', 'leds', 'sevenSegment', 'switches', 'uart']);
     expect(warnings).toEqual([]);
+  });
+
+  it('gives an order saved before the RS232 terminal the terminal last (docs/impl_rs232_terminal.md § 4.1)', () => {
+    expect(parsePanelOrder(['switches', 'pushbuttons', 'leds', 'sevenSegment'], [])).toEqual(['switches', 'pushbuttons', 'leds', 'sevenSegment', 'uart']);
   });
 
   it('reads a list that names no panel as no order: the layout keeps its own', () => {
@@ -51,7 +55,7 @@ describe('parsePanelOrder', () => {
 
 describe('withShownOrder', () => {
   it('takes the order the panels are shown in', () => {
-    expect(withShownOrder(ARRANGED, ['leds', 'switches', 'sevenSegment', 'pushbuttons'])).toEqual(['leds', 'switches', 'sevenSegment', 'pushbuttons']);
+    expect(withShownOrder(ARRANGED, ['leds', 'switches', 'sevenSegment', 'pushbuttons'])).toEqual(['leds', 'switches', 'sevenSegment', 'pushbuttons', 'uart']);
   });
 
   it('a panel the board does not have keeps its place in the list', () => {

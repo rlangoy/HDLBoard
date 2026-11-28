@@ -103,7 +103,7 @@ describe('Verilog process layer (real Icarus)', { skip }, () => {
 
         const ports = await readTopPorts(tools, { dir, target: fixture.top, files: [file] });
         assert.ok(ports.ok);
-        writeFileSync(join(dir, TESTBENCH_FILE_NAME), buildBoardTestbench(fixture.top, boardPortSpellings(ports.ports, DEFAULT_BOARD_IO), DEFAULT_BOARD_IO));
+        writeFileSync(join(dir, TESTBENCH_FILE_NAME), buildBoardTestbench({ top: fixture.top, spellings: boardPortSpellings(ports.ports, DEFAULT_BOARD_IO) }, DEFAULT_BOARD_IO));
 
         const compiled = await compileVerilog(tools, { dir, target: TESTBENCH_MODULE_NAME, files: [TESTBENCH_FILE_NAME, file] });
         assert.deepEqual(compiled, { ok: true, messages: [] });

@@ -3,7 +3,10 @@
 
 import { isObject } from './jsonValue';
 import { parsePanelOrder } from './panelOrder';
-import { BUTTON_BOUNCES, type BoardPanel, type ButtonBounce, type Diagnostic, type DisplaySettings, type IoDisplaySettings } from './types';
+import {
+  BUTTON_BOUNCES, UART_LINE_ENDINGS, UART_SEND_MODES, UART_VIEWS,
+  type BoardPanel, type ButtonBounce, type Diagnostic, type DisplaySettings, type IoDisplaySettings, type UartDisplaySettings,
+} from './types';
 
 export function defaultIoDisplaySettings(count: number): IoDisplaySettings {
   return { groupSize: null, visible: Array.from({ length: count }, (_, i) => i), visibilityCount: count, readouts: { binary: true, hexadecimal: false, decimal: false } };
@@ -63,7 +66,54 @@ export function parseDisplaySettings(raw: unknown, warnings: Diagnostic[]): Disp
     const panelOrder = parsePanelOrder(raw.panelOrder, warnings);
     if (panelOrder) result.panelOrder = panelOrder;
   }
+  if (raw.uart !== undefined) {
+    const uart = parseUartSettings(raw.uart, warnings);
+    if (uart) result.uart = uart;
+  }
   return Object.keys(result).length ? result : undefined;
+}
+
+/** A pin name as a project may hold it: a plain identifier, at most 32 characters (board names' rule). */
+const UART_PIN_NAME = /^[A-Za-z](?:_?[A-Za-z0-9])*$/;
+const MAX_UART_PIN_NAME = 32;
+const isPinName = (value: unknown): value is string => typeof value === 'string' && value.length <= MAX_UART_PIN_NAME && UART_PIN_NAME.test(value);
+
+/**
+ * `displaySettings.uart` (docs/impl_rs232_terminal.md § 4.7), field by field: a malformed field
+ * is dropped with a warning and takes its default; the others stay. A pin that is a plain
+ * identifier is kept even when the board makes it unusable: the panel says why.
+ */
+function parseUartSettings(raw: unknown, warnings: Diagnostic[]): UartDisplaySettings | undefined {
+  if (!isObject(raw)) {
+    warnings.push({ severity: 'warning', message: 'Invalid displaySettings.uart; the RS232 terminal uses its defaults.' });
+    return undefined;
+  }
+  const result: UartDisplaySettings = {};
+  const field = <K extends keyof UartDisplaySettings>(key: K, valid: (value: unknown) => value is UartDisplaySettings[K]) => {
+    const value = raw[key];
+    if (value === undefined) return;
+    if (valid(value)) result[key] = value;
+    else warnings.push({ severity: 'warning', message: `Invalid displaySettings.uart.${key}; the RS232 terminal uses its default.` });
+  };
+  field('rx', isPinName);
+  field('tx', isPinName);
+  field('view', (value): value is UartDisplaySettings['view'] => UART_VIEWS.includes(value as never));
+  field('sendMode', (value): value is UartDisplaySettings['sendMode'] => UART_SEND_MODES.includes(value as never));
+  field('lineEnding', (value): value is UartDisplaySettings['lineEnding'] => UART_LINE_ENDINGS.includes(value as never));
+  return Object.keys(result).length ? result : undefined;
+}
+
+/** The settings with the terminal's changed; nothing left → undefined, so a default project saves nothing. */
+export function withUartSettings(settings: DisplaySettings | undefined, uart: UartDisplaySettings): DisplaySettings | undefined {
+  const { uart: _previous, ...others } = settings ?? {};
+  const next: DisplaySettings = Object.keys(uart).length ? { ...others, uart } : others;
+  return Object.keys(next).length ? next : undefined;
+}
+
+/** The settings with the RS232 terminal on its default pins, its other choices kept. */
+export function withDefaultUartPins(settings: DisplaySettings | undefined): DisplaySettings | undefined {
+  const { rx: _rx, tx: _tx, ...others } = settings?.uart ?? {};
+  return withUartSettings(settings, others);
 }
 
 /** The settings with the Board panels in a new order, or in their own (undefined); no settings left → undefined. */

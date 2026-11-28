@@ -16,10 +16,12 @@ export interface BoardIoSectionProps {
   layout: Setting<BoardLayout>;
   /** The Pushbuttons panel offers "Bouncy" contacts (useBouncyOption.ts); on by default. */
   bouncyButtons: Setting<boolean>;
+  /** The board shows the RS232 terminal (uart/useUartOption.ts); off by default. */
+  rs232Terminal: Setting<boolean>;
 }
 
 /** Settings › Board & I/O: which board, how its panels are laid out, and how its buttons behave. */
-export function BoardIoSection({ board, layout, bouncyButtons }: BoardIoSectionProps) {
+export function BoardIoSection({ board, layout, bouncyButtons, rs232Terminal }: BoardIoSectionProps) {
   return (
     <>
       <PageCard title={BOARD_TEXT.settingTitle}>
@@ -31,6 +33,13 @@ export function BoardIoSection({ board, layout, bouncyButtons }: BoardIoSectionP
           label="Offer bouncy pushbuttons"
           description="The Pushbuttons panel's menu lets you pick Bouncy contacts, which give several edges per press like real buttons. Off: the choice is hidden and every press is one clean edge."
           setting={bouncyButtons}
+        />
+      </PageCard>
+      <PageCard title="RS232 terminal" wide>
+        <SettingSwitch
+          label="Show the RS232 terminal"
+          description="Adds a panel to the board that sends text to one pin of your design and shows what it sends on another, as a serial port at 115200 baud (8N1). Off: the panel is hidden and the simulation has no serial port."
+          setting={rs232Terminal}
         />
       </PageCard>
     </>

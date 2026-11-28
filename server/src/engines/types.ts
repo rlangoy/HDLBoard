@@ -12,6 +12,8 @@ import type { CompilerOptions } from '../compilerOptions.js';
 import type { ErrorStage, VhdlFileInput, WaveFormat } from '../protocol.js';
 import type { BatchHandle, RunHandle } from '../runtime.js';
 import type { BoardIo } from './boardPorts.js';
+import type { UartPinNames } from '../uart/uartFrame.js';
+import type { UartFileNames } from '../uart/uartRun.js';
 
 export type Language = 'vhdl' | 'verilog';
 
@@ -28,6 +30,8 @@ export interface BoardFiles {
   readonly heartbeat: string;
   /** A FIFO the testbench blocks on for pacing grants; absent when pacing comes through stdin. */
   readonly pacing?: string;
+  /** The RS232 terminal's files (docs/impl_rs232_terminal.md § 3); absent when the run has no model. */
+  readonly uart?: UartFileNames;
 }
 
 /**
@@ -65,6 +69,12 @@ export interface RunPlan {
   readonly runFlags?: readonly string[];
   /** What the run's synthesis check repeats of this compile (synthCheck.ts); absent, the engine has none (Verilog). */
   readonly synth?: SynthInputs;
+  /**
+   * The RS232 terminal's models (docs/impl_rs232_terminal.md § 7.1): which of the two pins the
+   * design declares and the testbench drives or reads. Absent for a batch run and with the
+   * terminal off.
+   */
+  readonly uart?: { readonly rx: boolean; readonly tx: boolean };
 }
 
 /** The run's compile as its synthesis check must repeat it (docs/impl_sim_only_warnings.md § 7). */
@@ -124,6 +134,10 @@ export interface PrepareRequest {
   readonly board: BoardIo;
   /** The project's compiler options (`OPTIONS`); omitted, every option at its default. */
   readonly compilerOptions?: CompilerOptions;
+  /** The RS232 terminal's pins, when the run has the terminal on (docs/impl_rs232_terminal.md § 7.1). */
+  readonly uart?: UartPinNames;
+  /** With the terminal off, the pins' names, only for a hint in GHDL's extra-port warning (§ 4.8). */
+  readonly uartHint?: UartPinNames;
   /** Aborted when the session ends: every compiler step still running is killed. */
   readonly signal?: AbortSignal;
 }

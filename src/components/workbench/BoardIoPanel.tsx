@@ -34,6 +34,8 @@ export interface BoardIoPanelProps {
   panelOrder?: readonly BoardPanel[];
   /** Given: a panel can be dragged by its frame to another place; undefined is the layout's own order. */
   onPanelOrderChange?: (order: BoardPanel[] | undefined) => void;
+  /** The RS232 Serial card (uart/useUartTerminal.tsx); absent while Settings hides it. */
+  uart?: ReactNode;
 }
 
 /**
@@ -55,7 +57,7 @@ export function BoardIoPanel(props: BoardIoPanelProps) {
   );
 }
 
-function boardParts({ board, outputs, inputs, onInputsChange, displaySettings, onDisplaySettingsChange, onDisplayVisibilityChange, buttonBounce, onButtonBounceChange }: BoardIoPanelProps): Record<BoardPanel, ReactNode> {
+function boardParts({ board, outputs, inputs, onInputsChange, displaySettings, onDisplaySettingsChange, onDisplayVisibilityChange, buttonBounce, onButtonBounceChange, uart }: BoardIoPanelProps): Record<BoardPanel, ReactNode> {
   const { ports, labels } = board;
   return {
     leds: <GroupedIoPanel key={`leds-${ports.leds.count}`} kind="leds" bits={outputs.leds} count={ports.leds.count} name={labels.leds} title={ledsTitle(ports.leds)} settings={displaySettings?.leds} onSettingsChange={settingsHandler('leds', onDisplaySettingsChange)} />,
@@ -72,6 +74,7 @@ function boardParts({ board, outputs, inputs, onInputsChange, displaySettings, o
       title={switchesTitle(ports.switches)}
     />,
     pushbuttons: <ButtonsPart board={board} inputs={inputs} onInputsChange={onInputsChange} buttonBounce={buttonBounce} onButtonBounceChange={onButtonBounceChange} />,
+    uart,
   };
 }
 

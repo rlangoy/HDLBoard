@@ -7,7 +7,8 @@ import { Panel, Readout, bitsToString, type BitVector } from '../board';
 import { Led } from '../Leds/Led';
 import { ToggleSwitch } from '../Switches/ToggleSwitch';
 import './GroupedIoPanel.css';
-import type { ButtonBounce, IoDisplaySettings } from '../../project/types';
+import { UART_LINE_ENDINGS, type ButtonBounce, type IoDisplaySettings, type UartLineEnding } from '../../project/types';
+import { LINE_ENDING_LABELS } from './uart/uartBytes';
 import { defaultIoDisplaySettings, visibleIndices, withVisibleIndices } from '../../project/displaySettings';
 
 const NIBBLE = 4;
@@ -18,7 +19,7 @@ const DECIMAL_RADIX = 10;
 type GroupSize = typeof NIBBLE | typeof BYTE;
 type View = GroupSize | 'default';
 type Kind = 'switches' | 'leds';
-type PanelKind = Kind | 'sevenseg' | 'pushbuttons';
+type PanelKind = Kind | 'sevenseg' | 'pushbuttons' | 'uart';
 type ValueFormat = 'binary' | 'hex' | 'decimal';
 const useClientLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -130,9 +131,12 @@ function panelAccent(kind: PanelKind): string {
   return kind;
 }
 
+/** The RS232 terminal's icon: a serial connector, its two rows of pins. */
+const UART_ICON = <><path d="M3 7h18l-2.5 10h-13Z" /><circle cx="8" cy="10.5" r=".8" fill="currentColor" /><circle cx="12" cy="10.5" r=".8" fill="currentColor" /><circle cx="16" cy="10.5" r=".8" fill="currentColor" /><circle cx="10" cy="13.8" r=".8" fill="currentColor" /><circle cx="14" cy="13.8" r=".8" fill="currentColor" /></>;
+
 function CollapsedIcon({ kind }: { kind: PanelKind }) {
   return <svg className="pb-io-collapsed__icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    {kind === 'leds' ? <path d="M7 17V10a5 5 0 0 1 10 0v7H7Zm-1 2h12M9 19v3m6-3v3M12 2v2M4 5l1.5 1.5M20 5l-1.5 1.5" /> : kind === 'switches' ? <><rect x="2" y="6" width="20" height="12" rx="6" fill="currentColor" stroke="none" /><circle cx="8" cy="12" r="4" fill="var(--pb-card-bg)" stroke="none" /></> : kind === 'sevenseg' ? <><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M9 6h6l1 2-1 3H9L8 8Zm0 6h6l1 3-1 3H9l-1-3Z" /></> : <><rect x="3" y="3" width="18" height="18" rx="4" /><circle cx="12" cy="12" r="4" /></>}
+    {kind === 'uart' ? UART_ICON : kind === 'leds' ? <path d="M7 17V10a5 5 0 0 1 10 0v7H7Zm-1 2h12M9 19v3m6-3v3M12 2v2M4 5l1.5 1.5M20 5l-1.5 1.5" /> : kind === 'switches' ? <><rect x="2" y="6" width="20" height="12" rx="6" fill="currentColor" stroke="none" /><circle cx="8" cy="12" r="4" fill="var(--pb-card-bg)" stroke="none" /></> : kind === 'sevenseg' ? <><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M9 6h6l1 2-1 3H9L8 8Zm0 6h6l1 3-1 3H9l-1-3Z" /></> : <><rect x="3" y="3" width="18" height="18" rx="4" /><circle cx="12" cy="12" r="4" /></>}
   </svg>;
 }
 
@@ -290,7 +294,7 @@ export function CollapsePanelMenu({ kind, label, onCollapse, onChoose, bounce }:
   return <DisplayMenu kind={kind} name={label} view="default" format="binary" onFormat={() => {}} onView={() => {}} onChoose={() => onChoose?.()} onCollapse={onCollapse} collapseOnly allowVisibility={!!onChoose} bounce={bounce} />;
 }
 
-type MenuIconKind = 'grid' | 'eye' | 'collapse' | 'clean-edge' | 'bouncy-edge';
+type MenuIconKind = 'grid' | 'eye' | 'collapse' | 'clean-edge' | 'bouncy-edge' | 'mapping';
 
 /** The drawing of each menu icon, on a 24 × 24 grid. */
 const MENU_ICON_SHAPES: Record<MenuIconKind, JSX.Element> = {
@@ -301,10 +305,75 @@ const MENU_ICON_SHAPES: Record<MenuIconKind, JSX.Element> = {
   'clean-edge': <path d="M2 6h9v12h11" />,
   // The same press with contact bounce: the input flicks back up a few times before it stays down.
   'bouncy-edge': <path d="M2 6h5v12h3V8h3v10h3v-5h3v5h3" />,
+  // Two wires crossing: Rx and Tx mapped to the design's pins.
+  mapping: <path d="M3 7h6l6 10h6M3 17h6l6-10h6M18 4l3 3-3 3M18 14l3 3-3 3" />,
 };
 
 function MenuIcon({ kind }: { kind: MenuIconKind }) {
   return <span className="pb-display-menu__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{MENU_ICON_SHAPES[kind]}</svg></span>;
+}
+
+/** What the RS232 terminal's menu offers (docs/impl_rs232_terminal.md § 4.6). */
+export interface UartMenuProps {
+  /** The Rx/Tx mapping in effect, shown under the item that changes it. */
+  readonly pins: { readonly rx: string; readonly tx: string };
+  readonly onMapping: () => void;
+  readonly lineEnding: UartLineEnding;
+  readonly onLineEndingChange: (lineEnding: UartLineEnding) => void;
+  readonly onCollapse: () => void;
+}
+
+/** The RS232 terminal's `•••` menu: the Rx/Tx signal mapping, the line ending, collapse. Same keys as the board panels' menus. */
+export function UartPanelMenu({ pins, onMapping, lineEnding, onLineEndingChange, onCollapse }: UartMenuProps) {
+  const { open, setOpen, position, trigger, menu, id, onMenuKey } = useDisplayMenu();
+  const label = 'RS232 terminal options';
+  const close = () => { setOpen(false); trigger.current?.focus(); };
+  const openOnArrowDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    setOpen(true);
+  };
+  return <>
+    <button
+      ref={trigger}
+      type="button"
+      className="pb-display-menu__trigger pb-display-menu--uart"
+      aria-label={label}
+      aria-haspopup="menu"
+      aria-expanded={open}
+      aria-controls={open ? id : undefined}
+      onClick={() => setOpen(!open)}
+      onKeyDown={openOnArrowDown}
+    >
+      <span aria-hidden="true">•••</span>
+    </button>
+    {open && createPortal(<div ref={menu} id={id} role="menu" aria-label={label} className="pb-ui pb-accent-uart pb-display-menu pb-display-menu--uart" style={position} onKeyDown={onMenuKey}>
+      <button type="button" role="menuitem" className="pb-display-menu__item pb-uart-menu__mapping" onClick={() => { close(); onMapping(); }}>
+        <span className="pb-display-menu__check" /><MenuIcon kind="mapping" />
+        <span>Rx/Tx signals…<span className="pb-uart-menu__pins">Rx → {pins.rx}</span><span className="pb-uart-menu__pins">Tx ← {pins.tx}</span></span>
+      </button>
+      <div className="pb-display-menu__divider" role="separator" />
+      <div className="pb-display-menu__format-label" id={`${id}-ending`}>Line ending (ASCII)</div>
+      <div role="group" aria-labelledby={`${id}-ending`}>
+        <LineEndingItems value={lineEnding} onChoose={(ending) => { onLineEndingChange(ending); close(); }} />
+      </div>
+      <div className="pb-display-menu__divider" role="separator" />
+      <button type="button" role="menuitem" className="pb-display-menu__item" onClick={() => { setOpen(false); onCollapse(); }}><span className="pb-display-menu__check" /><MenuIcon kind="collapse" /><span>Collapse to icon</span></button>
+    </div>, document.body)}
+  </>;
+}
+
+/** The RS232 menu's line endings, as radio items: the one in use is ticked. */
+function LineEndingItems({ value, onChoose }: { value: UartLineEnding; onChoose: (ending: UartLineEnding) => void }) {
+  return <>
+    {UART_LINE_ENDINGS.map((ending) => (
+      <button key={ending} type="button" role="menuitemradio" aria-checked={value === ending} className="pb-display-menu__item" onClick={() => onChoose(ending)}>
+        <span className="pb-display-menu__check" aria-hidden="true">{value === ending ? '✓' : ''}</span>
+        <span className="pb-display-menu__badge" aria-hidden="true">{LINE_ENDING_LABELS[ending]}</span>
+        <span>{ending === 'none' ? 'Send exactly what is typed' : `Add ${LINE_ENDING_LABELS[ending]} to each send`}</span>
+      </button>
+    ))}
+  </>;
 }
 
 /** Shown in the pushbutton panel's header while its contacts bounce, so the choice is never forgotten. */

@@ -33,7 +33,9 @@ import { mismatchedFiles, mismatchMessage } from './engines/language.js';
 import { selectEngine } from './engines/selectEngine.js';
 import { firstUnsafeName } from './engines/sourceNames.js';
 import type { BoardFiles, PrepareRequest, PrepareResult, RunPlan, SimEngine, WaveRequest } from './engines/types.js';
-import { DEFAULT_BOARD_IO, type BoardIo } from './engines/boardPorts.js';
+import { boardPortKeys, DEFAULT_BOARD_IO, type BoardIo } from './engines/boardPorts.js';
+import { UART_OFF, type DecodedUart, type UartSettings } from './uart/uartFrame.js';
+import { UartRun, type UartRunPins } from './uart/uartRun.js';
 import { DEFAULT_COMPILER_OPTIONS, type CompilerOptions, type DecodedCompilerOptions } from './compilerOptions.js';
 import { describeStimFields, sameStimMeaning, stateLength, stimLength } from './engines/boardShape.js';
 import type { DecodedBoard } from './boardFrame.js';
@@ -61,6 +63,10 @@ import { sendWaveFile, type WaveSink } from './wave/waveTransfer.js';
 export const RUN_REFUSED_FOR_BOARD = 'RUN refused: the last BOARD frame was not valid.';
 /** What a `RUN` after an invalid `OPTIONS` frame is told: the project file's `compilerOptions` need fixing. */
 export const RUN_REFUSED_FOR_OPTIONS = 'RUN refused: the compiler options (compilerOptions in the project file) are not valid.';
+/** What a `RUN` after an invalid `UART` frame, or with a pin named like a board port, is told (docs/impl_rs232_terminal.md § 6.1). */
+export const RUN_REFUSED_FOR_UART = 'RUN refused: the RS232 terminal settings are not valid.';
+/** Said once when a run's last read of its terminal log could not show everything (§ 6.3). */
+export const UART_INCOMPLETE_MESSAGE = 'The RS232 terminal could not show everything the design sent at the end of the run.';
 
 /**
  * `STIM needs 21 bits for this board (switches 16 + buttons 5), got 14.` The backend
@@ -173,6 +179,17 @@ function refusalBeforeCompile(files: readonly VhdlFileInput[], topFile: string |
 }
 
 type SessionState = 'new' | 'compiling' | 'running' | 'stopped';
+
+/** The prepare request's terminal fields: the pins with the terminal on, else the hint names, if any (§ 7.1). */
+function uartRequest(uart: UartSettings): Pick<PrepareRequest, 'uart' | 'uartHint'> {
+  if (uart.enabled) return { uart: uart.pins };
+  return uart.hint === undefined ? {} : { uartHint: uart.hint };
+}
+
+/** A board run's pins, as `UART-PINS` says them: `on` where the testbench has a model. */
+function pinStates({ uart }: RunPlan): UartRunPins {
+  return { rx: uart?.rx ? 'on' : 'absent', tx: uart?.tx ? 'on' : 'absent' };
+}
 
 /** What a session needs besides its text frames; every field has a production default. */
 export interface SessionOptions {
@@ -305,6 +322,18 @@ export class Session {
   private idleSinceMs: number;
   /** The synthesis checks beside the runs (protocol 8). */
   private readonly synthCheck: SessionSynthCheck;
+  /** The RS232 terminal of the next runs (`UART`, docs/impl_rs232_terminal.md § 7.2): off until a frame turns it on. Sticky. */
+  private decodedUart: DecodedUart = { ok: true, settings: UART_OFF };
+  /** The terminal settings of the run going: its `RUN`'s snapshot, which `RESET` reuses. */
+  private runUart: UartSettings = UART_OFF;
+  /** The run's terminal; null with the terminal off or no run. */
+  private uartRun: UartRun | null = null;
+  /** Starts (board, batch, `RESET`), the terminal on or not: the run number `UART-PINS` names (§ 3). */
+  private uartStarts = 0;
+  /** Files of retired runs not yet removed: tried again at each start (§ 7.2). */
+  private uartLeftovers: string[] = [];
+  /** The highest `UART-SEND` id this connection has used; refused ones count too (§ 6.1). */
+  private lastUartSendId = 0;
 
   /** `chooseEngine` is replaceable so tests can drive a run without a real simulator. */
   constructor(
@@ -368,6 +397,12 @@ export class Session {
     };
   }
 
+  /** The board run's files: the board's, and the terminal's when its testbench has a model (§ 7.2). */
+  private runFiles(plan: RunPlan, uart: UartRun | null): BoardFiles {
+    const files = this.boardFiles(plan);
+    return uart === null || plan.uart === undefined ? files : { ...files, uart: uart.files };
+  }
+
   /** `WAVE on|off`: whether the next batch run records a waveform (docs/waveform_viewer_spec.md § 7.1). */
   handleWave(on: boolean): void {
     this.waveRequested = on;
@@ -381,6 +416,28 @@ export class Session {
   /** `OPTIONS`: the compiler options of the next runs. Like `BOARD`, an invalid one is reported by the next RUN. */
   handleOptions(decoded: DecodedCompilerOptions): void {
     this.decodedOptions = decoded;
+  }
+
+  /** `UART`: the terminal of the next runs. Like `BOARD`, an invalid one is reported by the next RUN. */
+  handleUart(decoded: DecodedUart): void {
+    this.decodedUart = decoded;
+  }
+
+  /**
+   * `UART-SEND` (docs/impl_rs232_terminal.md § 6.1): an id must grow, and is used up even when
+   * the send is refused; the send goes to the run going if it is the run the page meant and its
+   * Rx pin has a model, one send at a time.
+   */
+  handleUartSend(run: number, id: number, bytes: readonly number[]): void {
+    if (id <= this.lastUartSendId) {
+      this.send({ verb: 'ERROR', stage: 'protocol', text: `UART-SEND ${id}: a send number must be greater than the last one, ${this.lastUartSendId}.` });
+      return;
+    }
+    this.lastUartSendId = id;
+    const uart = this.uartRun;
+    const isCurrentRun = uart !== null && uart.run === run && this.state === 'running';
+    const result = isCurrentRun ? uart.send(id, bytes) : 'idle';
+    if (result !== 'ok') this.send({ verb: 'UART-REFUSED', id, reason: result });
   }
 
   /** `SYNTH-CHECK`: check the next RUN's hardware top for synthesis, beside the simulation (protocol 8). */
@@ -506,12 +563,12 @@ export class Session {
     this.setState('compiling');
     const request = ++this.runRequest;
 
-    const board = this.boardForRun();
-    const compilerOptions = board === undefined ? undefined : this.optionsForRun();
-    if (board === undefined || compilerOptions === undefined) {
+    const settings = this.settingsForRun();
+    if (settings === undefined) {
       this.synthCheck.skip(synth);
       return;
     }
+    const { board, compilerOptions, uart } = settings;
 
     const engine = this.chooseEngine(topFile);
     const refusal = refusalBeforeCompile(files, topFile, engine);
@@ -530,6 +587,7 @@ export class Session {
       board,
       compilerOptions,
       signal: this.compileAbort.signal,
+      ...uartRequest(uart),
     });
     // Closed, or superseded by a newer RUN while compiling: starting now would leave a
     // simulator running that nothing tracks, and even a failure is no longer news.
@@ -537,6 +595,7 @@ export class Session {
       this.synthCheck.skip(synth);
       return;
     }
+    this.runUart = uart;
     this.startPrepared(engine, prepared);
     this.synthCheck.start(synth, { engine, prepared, files });
   }
@@ -584,6 +643,35 @@ export class Session {
     const decoded = this.decodedOptions;
     if (decoded.ok) return decoded.options;
     this.refuseRun(`${RUN_REFUSED_FOR_OPTIONS}\n${decoded.reason}`);
+    return undefined;
+  }
+
+  /** What the frames before a RUN set for it, or undefined after refusing it: the first that is invalid says why. */
+  private settingsForRun(): { board: BoardIo; compilerOptions: CompilerOptions; uart: UartSettings } | undefined {
+    const board = this.boardForRun();
+    if (board === undefined) return undefined;
+    const compilerOptions = this.optionsForRun();
+    if (compilerOptions === undefined) return undefined;
+    const uart = this.uartForRun(board);
+    return uart === undefined ? undefined : { board, compilerOptions, uart };
+  }
+
+  /**
+   * The terminal settings the run is for, or undefined after refusing the run: an invalid `UART`
+   * frame, or an enabled pin named like one of the board's ports (§ 6.1), as `boardForRun` does.
+   */
+  private uartForRun(board: BoardIo): UartSettings | undefined {
+    const decoded = this.decodedUart;
+    if (!decoded.ok) {
+      this.refuseRun(`${RUN_REFUSED_FOR_UART}\n${decoded.reason}`);
+      return undefined;
+    }
+    const { settings } = decoded;
+    if (!settings.enabled) return settings;
+    const boardNames = boardPortKeys(board, { legacyReset: true });
+    const clash = [settings.pins.rx, settings.pins.tx].find((name) => boardNames.has(name.toLowerCase()));
+    if (clash === undefined) return settings;
+    this.refuseRun(`${RUN_REFUSED_FOR_UART}\nUART: ${JSON.stringify(clash)} is one of the board's own port names.`);
     return undefined;
   }
 
@@ -645,7 +733,8 @@ export class Session {
       execFileSync('mkfifo', [this.pacingPath()]);
       this.pacingFd = openSync(this.pacingPath(), fsConstants.O_RDWR | fsConstants.O_NONBLOCK);
     }
-    const handle = engine.startBoardRun(plan, this.boardFiles(plan));
+    const uart = this.beginUart(pinStates(plan));
+    const handle = engine.startBoardRun(plan, this.runFiles(plan, uart));
     this.run = handle;
     if (plan.pacing === 'fifo') this.startPacing(handle);
     else this.startStdinPacing(handle);
@@ -663,6 +752,8 @@ export class Session {
       this.setState('stopped');
       this.stopOutputPolling();
       this.stopPacing();
+      // The simulator has closed its files: what it wrote last arrives before its DONE (§ 6.3).
+      this.finishUart();
       this.endOutput();
       if (!wasRunning) return;
       // A board design that ends the simulation itself (`$finish`, `std.env.finish`)
@@ -678,8 +769,66 @@ export class Session {
     this.beginOutput();
     handle.onOutput((line) => this.forwardOutputLine(line));
     this.setState('running');
+    this.sendUartPins();
     this.send({ verb: 'READY' });
     this.startOutputPolling();
+  }
+
+  /**
+   * The run's terminal, when its settings have the terminal on (§ 7.2): a new run number and
+   * files that do not exist yet. Earlier runs' files are removed first, by their recorded
+   * paths — never by a pattern, as the session folder holds the student's sources too.
+   */
+  private beginUart(pins: UartRunPins): UartRun | null {
+    this.retireUart();
+    this.removeUartLeftovers();
+    const run = ++this.uartStarts;
+    if (!this.runUart.enabled) return null;
+    this.uartRun = new UartRun(this.dir, run, pins);
+    return this.uartRun;
+  }
+
+  /** `UART-PINS`, the run boundary (§ 6.3): only for a run with the terminal on. */
+  private sendUartPins(): void {
+    const uart = this.uartRun;
+    if (uart !== null) this.send({ verb: 'UART-PINS', run: uart.run, rx: uart.pins.rx, tx: uart.pins.tx });
+  }
+
+  /** The run's last bounded read of its terminal (§ 6.3), whose frames come before the run's own end; then it is retired. */
+  private finishUart(): void {
+    const uart = this.uartRun;
+    if (uart === null) return;
+    const { frames, incomplete } = uart.finalRead();
+    for (const frame of frames) this.send(frame);
+    if (incomplete) this.send({ verb: 'LOG', text: UART_INCOMPLETE_MESSAGE });
+    this.retireUart();
+  }
+
+  /** Retires the run's terminal: its send is dropped, its files are never read again, and their paths wait to be removed. */
+  private retireUart(): void {
+    const uart = this.uartRun;
+    if (uart === null) return;
+    this.uartRun = null;
+    const dropped = uart.malformedLines;
+    if (dropped > 0) console.warn(`RS232 terminal: ${dropped} line(s) of run ${uart.run}'s log were not log lines and were dropped.`);
+    this.uartLeftovers.push(...uart.paths);
+  }
+
+  /** Removes the files of retired runs; a file Windows still holds is tried again at the next start. */
+  private removeUartLeftovers(): void {
+    this.uartLeftovers = this.uartLeftovers.filter((path) => {
+      try {
+        rmSync(path, { force: true });
+        return false;
+      } catch {
+        return true;
+      }
+    });
+  }
+
+  /** One output poll of the terminal, whatever the board state does (§ 7.2). */
+  private pollUart(): void {
+    for (const frame of this.uartRun?.poll() ?? []) this.send(frame);
   }
 
   /**
@@ -766,6 +915,7 @@ export class Session {
   }
 
   private pollOutput(): void {
+    this.pollUart();
     const line = this.readBoardLine();
     if (line === undefined) return;
     this.acknowledge(line.ack);
@@ -882,15 +1032,19 @@ export class Session {
     this.beginOutput();
     const wave = this.beginWave(plan);
     const onOutput = (line: string) => this.forwardOutputLine(line);
+    // Before the spawn, as for a board run: the retired runs' files go before the testbench may write a file of that name.
+    this.beginUart({ rx: 'unused', tx: 'unused' });
     const handle = engine.startBatchRun(plan, { onOutput, timeoutMs: BATCH_TIMEOUT_MS, waveFile: wave?.fileName });
     this.batchRun = handle;
     this.setState('running');
+    this.sendUartPins();
     this.send({ verb: 'READY' });
     if (wave !== null) this.startWaveWatchdog(wave, handle);
 
     handle.done.then((result) => {
       if (this.destroyed || this.batchRun !== handle) return; // superseded by Stop/Reset/a new RUN
       this.batchRun = null;
+      this.retireUart();
       const wasRunning = this.state === 'running';
       this.setState('stopped');
       this.endOutput();
@@ -1021,6 +1175,8 @@ export class Session {
   private stopActive(reason: 'stopped' | null): void {
     this.stopOutputPolling();
     this.stopPacing();
+    // What the run's terminal files hold now; whatever the dying simulator writes later is never read.
+    this.finishUart();
     this.endOutput();
     if (this.run) {
       this.run.kill();

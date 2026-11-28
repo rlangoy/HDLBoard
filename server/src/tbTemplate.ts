@@ -35,6 +35,8 @@ import {
   stimApply,
   vhdlActual,
 } from './engines/vhdlBoardText.js';
+import type { UartConnection } from './engines/uartPins.js';
+import { uartAssociations, uartGenerics, uartProcesses, uartSignals } from './engines/vhdlUartText.js';
 
 const TB_ENTITY = 'hdl_board_tb';
 const RESET_SIGNAL = 'rst_sig';
@@ -51,7 +53,7 @@ export interface TiedInput {
  * inputs. The formal is the board name in lower case (`key_n => key_sig`): VHDL ignores
  * case, so this connects whatever spelling the entity used.
  */
-function buildPortMap(ports: ReadonlySet<string>, board: BoardIo, tied: readonly TiedInput[]): string {
+function buildPortMap(ports: ReadonlySet<string>, board: BoardIo, tied: readonly TiedInput[], uart?: UartConnection): string {
   const known: Array<[string, string]> = [
     ...boardBindings(board).map((b): [string, string] => [b.key, vhdlActual(b)]),
     [LEGACY_RESET_PORT, RESET_SIGNAL],
@@ -59,6 +61,7 @@ function buildPortMap(ports: ReadonlySet<string>, board: BoardIo, tied: readonly
   const assocs = known
     .filter(([formal]) => ports.has(formal))
     .map(([formal, actual]) => `${formal} => ${actual}`)
+    .concat(uartAssociations(uart))
     .concat(tied.map(({ name, value }) => `${name} => ${value}`));
   if (assocs.length === 0) return '';
   return `\n    port map (\n      ${assocs.join(',\n      ')}\n    )`;
@@ -86,6 +89,11 @@ export interface TestbenchOptions {
    * default, and then the port map is exactly what it was without them.
    */
   tiedInputs?: readonly TiedInput[];
+  /**
+   * The design's ports the RS232 terminal connects to (docs/impl_rs232_terminal.md § 5.1); none
+   * by default, and then the testbench is exactly what it was without the terminal.
+   */
+  uart?: UartConnection;
 }
 
 /**
@@ -99,7 +107,7 @@ export function generateTestbench(
   board: BoardIo,
   options: TestbenchOptions = {},
 ): string {
-  const portMap = buildPortMap(ports, board, options.tiedInputs ?? []);
+  const portMap = buildPortMap(ports, board, options.tiedInputs ?? [], options.uart);
   const rstDrive = legacyResetDrive(ports, board);
   const hasBoardClock = declaresPort(ports, board.clock.port);
   const halfPeriod = clockHalfPeriod(board);
@@ -129,7 +137,7 @@ entity ${TB_ENTITY} is
     poll_interval_ns : integer := 1000;
     min_dwell_ns     : integer := 0;
     heartbeat_file   : string  := "";
-    pacing_file      : string  := ""
+    pacing_file      : string  := ""${uartGenerics(options.uart)}
   );
 end entity;
 
@@ -138,7 +146,7 @@ architecture sim of ${TB_ENTITY} is
   -- the entity actually declares — buildPortMap() above only connects the
   -- ones that exist. Defaults are each signal's electrically "off" value,
   -- so an unassociated output reads as blank on the wire, not undefined.
-${signalDeclarations(board)}
+${signalDeclarations(board)}${uartSignals(options.uart)}
 
   function sl2c(v : std_logic) return character is
   begin
@@ -321,7 +329,7 @@ ${stateAssembly(board)}
         last_seq := applied_seq;
       end if;
     end loop;
-  end process;
+  end process;${uartProcesses(options.uart)}
 
 end architecture;
 `;
