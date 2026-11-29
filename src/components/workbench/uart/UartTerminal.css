@@ -253,6 +253,11 @@
   text-align: left;
 }
 
+/* Addr and ASCII span both heading rows: they sit on the line of the positions 00-07. */
+.pb-uart-table thead th[rowspan] {
+  vertical-align: bottom;
+}
+
 .pb-uart-table thead .pb-uart-table__position {
   font-family: var(--pb-font-mono);
   font-weight: 400;
