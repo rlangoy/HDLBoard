@@ -11,8 +11,8 @@
 
 /* The expanded card only: the collapsed button (CollapsedPanelButton) has the pb-uart class too. */
 .pb-uart.pb-io-panel {
-  /* A Both row needs about 14.4 units, the card around it 1.4 more. */
-  min-width: calc(var(--pb-unit) * 16.5);
+  /* A Both row needs about 12.3 units, the card around it 1.4 more. */
+  min-width: calc(var(--pb-unit) * 14);
 }
 
 .pb-board > .pb-uart.pb-io-panel {
@@ -245,7 +245,7 @@
 }
 
 .pb-uart-table thead th {
-  padding: calc(var(--pb-unit) * 0.06) calc(var(--pb-unit) * 0.2);
+  padding: calc(var(--pb-unit) * 0.06) calc(var(--pb-unit) * 0.1);
   border-bottom: 1px solid var(--pb-uart-pane-border);
   background: var(--pb-uart-pane-head-bg);
   color: var(--pb-uart-pane-head-fg);
@@ -266,8 +266,22 @@
 
 .pb-uart-table tbody td,
 .pb-uart-table tbody th {
-  padding: calc(var(--pb-unit) * 0.04) calc(var(--pb-unit) * 0.2);
+  padding: calc(var(--pb-unit) * 0.04) calc(var(--pb-unit) * 0.1);
   border-bottom: 1px solid var(--pb-uart-row-bg);
+}
+
+/* Tight columns, so the card can be narrow: a little more room only at the table's two edges. */
+.pb-uart-table tr > :first-child {
+  padding-left: calc(var(--pb-unit) * 0.2);
+}
+
+.pb-uart-table tr > :last-child {
+  padding-right: calc(var(--pb-unit) * 0.2);
+}
+
+/* A mark row is one cell: both edges. */
+.pb-uart-table__mark td {
+  padding-inline: calc(var(--pb-unit) * 0.2);
 }
 
 .pb-uart-table__address {
@@ -288,7 +302,6 @@
 .pb-uart-table__ascii .pb-uart-table__byte {
   display: inline-block;
   min-width: 1ch;
-  padding: 0 1px;
   text-align: center;
 }
 

@@ -124,7 +124,7 @@ files on purpose only confuses its own terminal; every value is checked before i
 - Rendered only while the setting is on. The board-settings preview (`BoardDraftIo`) never
   shows it: it is not part of a board.
 - One board cell, not both columns, so arranging works as for any panel. Wide enough for
-  a full *Both* row without sideways scrolling (`min-width: calc(var(--pb-unit) * 16.5)`, stretched to its column). The
+  a full *Both* row without sideways scrolling (`min-width: calc(var(--pb-unit) * 14)`, stretched to its column). The
   received text uses `--pb-font-mono` at `calc(var(--pb-unit) * 0.5)` and scales with the
   board like every panel (Design_Description.md § 4.7.1).
 - New accent `pb-accent-uart` (header, border, title), in both theme profiles
