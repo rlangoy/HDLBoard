@@ -12,7 +12,7 @@ import { hexByte } from './uartBytes';
 import { isFrame, type ReceivedFrame, type Transcript, type TranscriptItem } from './uartTranscript';
 
 export const BYTES_PER_ROW = 8;
-const ADDRESS_DIGITS = 8;
+const ADDRESS_DIGITS = 6;
 const HEX_RADIX = 16;
 const FIRST_PRINTABLE = 0x20;
 const LAST_PRINTABLE = 0x7e;
