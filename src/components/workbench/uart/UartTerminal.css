@@ -3,14 +3,16 @@
 
 /* ------------------------------------------------------------------ *
  * RS232 Serial (docs/impl_rs232_terminal.md § 4.2): one board cell,
- * about as wide as the LED panel, every length in board units so it
+ * wide enough for a full Both row (Addr, eight bytes, their ASCII)
+ * without scrolling sideways, every length in board units so it
  * scales with the board like every other panel. Colours are the
  * pb-accent-uart tokens of the theme profiles.
  * ------------------------------------------------------------------ */
 
 /* The expanded card only: the collapsed button (CollapsedPanelButton) has the pb-uart class too. */
 .pb-uart.pb-io-panel {
-  min-width: calc(var(--pb-unit) * 15);
+  /* A Both row needs about 12.3 units, the card around it 1.4 more. */
+  min-width: calc(var(--pb-unit) * 14);
 }
 
 .pb-board > .pb-uart.pb-io-panel {
@@ -243,12 +245,17 @@
 }
 
 .pb-uart-table thead th {
-  padding: calc(var(--pb-unit) * 0.06) calc(var(--pb-unit) * 0.2);
+  padding: calc(var(--pb-unit) * 0.06) calc(var(--pb-unit) * 0.1);
   border-bottom: 1px solid var(--pb-uart-pane-border);
   background: var(--pb-uart-pane-head-bg);
   color: var(--pb-uart-pane-head-fg);
   font-family: var(--pb-font);
   text-align: left;
+}
+
+/* Addr and ASCII span both heading rows: they sit on the line of the positions 00-07. */
+.pb-uart-table thead th[rowspan] {
+  vertical-align: bottom;
 }
 
 .pb-uart-table thead .pb-uart-table__position {
@@ -259,8 +266,22 @@
 
 .pb-uart-table tbody td,
 .pb-uart-table tbody th {
-  padding: calc(var(--pb-unit) * 0.04) calc(var(--pb-unit) * 0.2);
+  padding: calc(var(--pb-unit) * 0.04) calc(var(--pb-unit) * 0.1);
   border-bottom: 1px solid var(--pb-uart-row-bg);
+}
+
+/* Tight columns, so the card can be narrow: a little more room only at the table's two edges. */
+.pb-uart-table tr > :first-child {
+  padding-left: calc(var(--pb-unit) * 0.2);
+}
+
+.pb-uart-table tr > :last-child {
+  padding-right: calc(var(--pb-unit) * 0.2);
+}
+
+/* A mark row is one cell: both edges. */
+.pb-uart-table__mark td {
+  padding-inline: calc(var(--pb-unit) * 0.2);
 }
 
 .pb-uart-table__address {
@@ -281,7 +302,6 @@
 .pb-uart-table__ascii .pb-uart-table__byte {
   display: inline-block;
   min-width: 1ch;
-  padding: 0 1px;
   text-align: center;
 }
 

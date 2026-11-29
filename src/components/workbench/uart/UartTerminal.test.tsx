@@ -48,12 +48,12 @@ describe('the RS232 Serial card', () => {
     expect(render({ view: 'hex' })).toContain('<span class="pb-uart__bytes">48 69 </span>');
   });
 
-  it('shows Both as one table: Address | Hex bytes (00–07) | ASCII', () => {
-    expect(render()).toMatch(/<table class="pb-uart-table" aria-label="Received bytes">.*Address.*Hex bytes \(00–07\).*ASCII/);
+  it('shows Both as one table: Addr | Hex bytes (00–07) | ASCII', () => {
+    expect(render()).toMatch(/<table class="pb-uart-table" aria-label="Received bytes">.*Addr.*Hex bytes \(00–07\).*ASCII/);
   });
 
   it('starts each row of the table with the position of its first byte', () => {
-    expect(render()).toContain('<th scope="row" class="pb-uart-table__address">00000000</th>');
+    expect(render()).toContain('<th scope="row" class="pb-uart-table__address">000000</th>');
   });
 
   it('marks the byte clicked, and lightly the same byte in the other column', () => {

@@ -123,8 +123,8 @@ files on purpose only confuses its own terminal; every value is checked before i
   drops and collapses like the others (`CollapsedPanelButton`, kind `uart`).
 - Rendered only while the setting is on. The board-settings preview (`BoardDraftIo`) never
   shows it: it is not part of a board.
-- One board cell, not both columns, so arranging works as for any panel. Width about that of
-  the LED panel (`min-width: calc(var(--pb-unit) * 15)`, stretched to its column). The
+- One board cell, not both columns, so arranging works as for any panel. Wide enough for
+  a full *Both* row without sideways scrolling (`min-width: calc(var(--pb-unit) * 14)`, stretched to its column). The
   received text uses `--pb-font-mono` at `calc(var(--pb-unit) * 0.5)` and scales with the
   board like every panel (Design_Description.md § 4.7.1).
 - New accent `pb-accent-uart` (header, border, title), in both theme profiles
@@ -140,10 +140,10 @@ The layout is the project owner's proposal (28 November 2026), a tall card in on
 │ [   ASCII    │     HEX     │    Both    ]          │
 │ ┌──────────────────────────────────────────────┐   │
 │ │ T Receive                  from UART_TXD      │   │
-│ │ Address  │ Hex bytes (00–07)       │ ASCII    │   │
-│ │          │ 00 01 02 03 04 05 06 07 │          │   │
-│ │ 00000000 │ 48 65 6C 6C 6F 20 46 50 │ Hello FP │   │
-│ │ 00000008 │ 0D 0A 52 53 32 33 32 20 │ ..RS232  │   │
+│ │ Addr   │ Hex bytes (00–07)       │ ASCII      │   │
+│ │        │ 00 01 02 03 04 05 06 07 │            │   │
+│ │ 000000 │ 48 65 6C 6C 6F 20 46 50 │ Hello FP   │   │
+│ │ 000008 │ 0D 0A 52 53 32 33 32 20 │ ..RS232    │   │
 │ └──────────────────────────────────────────────┘   │
 │ ○ Framing errors: 0                                │
 │ Send  to UART_RXD                                  │
@@ -197,7 +197,7 @@ owner's second proposal, `docs/images/RS232_UI_2.png`).
 |---|---|
 | ASCII | The ASCII pane alone: the bytes as text. `20`–`7E` as themselves; tab as a tab. `0D 0A`, a lone `0D` and a lone `0A` each end one line — also when the `0D` and the `0A` arrive in different frames. Every other byte is a small grey chip with its hex value (`07`, `C3`). |
 | HEX | The HEX pane alone: every byte as two hex digits, space separated, wrapping at the panel's width. |
-| Both | A table, as a hex editor shows bytes: *Address* (the receive position of the row's first byte, eight hex digits, from `00000000` at the last *Clear receive* — positions in the receive buffer, not addresses in the design), *Hex bytes (00–07)* (eight bytes to a row) and *ASCII* (the same bytes as characters, `20`–`7E` as themselves, every other byte as `.`). A click on a byte in one column marks it strong blue there and light blue in the other, until another byte is clicked or *Clear receive*. A mark (a new run, lost bytes, the receive limit, older bytes trimmed away) ends a row and has a row of its own. |
+| Both | A table, as a hex editor shows bytes: *Addr* (the address: the receive position of the row's first byte, six hex digits, from `000000` at the last *Clear receive* — positions in the receive buffer, not addresses in the design), *Hex bytes (00–07)* (eight bytes to a row) and *ASCII* (the same bytes as characters, `20`–`7E` as themselves, every other byte as `.`). A click on a byte in one column marks it strong blue there and light blue in the other, until another byte is clicked or *Clear receive*. A mark (a new run, lost bytes, the receive limit, older bytes trimmed away) ends a row and has a row of its own. |
 
 Every view is one pane of a fixed height that scrolls vertically, and the table sideways too
 when the card is narrower than it. The table's headings and byte positions stay at the top

@@ -63,7 +63,7 @@ describe('a byte as a character', () => {
 
 describe('an address', () => {
   it('is eight hex digits', () => {
-    expect([formatAddress(0), formatAddress(0x18)]).toEqual(['00000000', '00000018']);
+    expect([formatAddress(0), formatAddress(0x18)]).toEqual(['000000', '000018']);
   });
 });
 

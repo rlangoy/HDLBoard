@@ -3,7 +3,7 @@
 
 /**
  * The Both view (docs/impl_rs232_terminal.md § 4.3): the received bytes as a hex editor shows
- * them, Address | Hex | ASCII, eight bytes to a row. A click on a byte in one column marks it
+ * them, Addr | Hex | ASCII, eight bytes to a row. A click on a byte in one column marks it
  * there, and the same byte in the other column more lightly, until another byte is clicked or
  * the data is cleared.
  */
@@ -15,7 +15,7 @@ import { FRAMING_HINT, UNKNOWN_HINT } from './uartTexts';
 import { BYTES_PER_ROW, formatAddress, sameSelection, selectionIn, type ByteSelection, type BytesRow, type TableCell, type TableRow } from './uartTable';
 
 const POSITIONS = Array.from({ length: BYTES_PER_ROW }, (_, position) => position.toString(16).toUpperCase().padStart(2, '0'));
-/** Address, the eight bytes, ASCII. */
+/** Addr, the eight bytes, ASCII. */
 const COLUMNS = BYTES_PER_ROW + 2;
 
 export interface UartByteTableProps {
@@ -33,7 +33,7 @@ export function UartByteTable({ rows, selection, onSelect }: UartByteTableProps)
     <table className="pb-uart-table" aria-label="Received bytes">
       <thead>
         <tr>
-          <th rowSpan={2} scope="col">Address</th>
+          <th rowSpan={2} scope="col" title="Address: the receive position of the row's first byte">Addr</th>
           <th colSpan={BYTES_PER_ROW} scope="colgroup">Hex bytes ({POSITIONS[0]}–{POSITIONS[BYTES_PER_ROW - 1]})</th>
           <th rowSpan={2} scope="col">ASCII</th>
         </tr>
