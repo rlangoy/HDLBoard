@@ -282,6 +282,13 @@ p { margin: 0; }
 .sim-example img { display: block; width: 100%; height: auto; }
 .sim-example figcaption { padding: 14px 20px; border-top: 1px solid #f4d49a; background: #fff8e9; color: #713f12; font-size: 1rem; line-height: 1.5; }
 
+/* ---------- RS232 Serial panel: text, then the tall panel screenshot ---------- */
+.rs232 { background: var(--surface); }
+.rs232 .h2-soft { font-weight: 600; color: var(--ink-2); }
+.rs232-shot { justify-self: center; width: 100%; max-width: 420px; cursor: zoom-in; transition: transform 0.2s ease, box-shadow 0.2s ease; }  /* a tall panel: never wider than a phone-sized card */
+.rs232-shot:hover { transform: translateY(-3px); box-shadow: 0 40px 80px -36px rgba(15, 23, 42, 0.45); }
+.rs232-shot img { height: auto; }
+
 /* ---------- Waveform: viewer screenshot, then the report figure on a page ---------- */
 .waveform { background: var(--surface); }  /* sets it apart from the testbench section above */
 .waveform-intro { gap: 24px; }

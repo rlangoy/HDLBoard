@@ -80,25 +80,25 @@
         <span>No installation needed</span>
         </div>
         <div class="hero-action">
-        <a class="btn btn-outline btn-lg" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.8.0/HDLBoard-Setup-1.8.0.exe">
+        <a class="btn btn-outline btn-lg" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.9.0/HDLBoard-Setup-1.9.0.exe">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>
           Download for Windows
         </a>
         <span>Windows installer</span>
         </div>
         <div class="hero-action">
-        <a class="btn btn-outline btn-lg" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.8.0/HDLBoard-1.8.0-x86_64.AppImage">
+        <a class="btn btn-outline btn-lg" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.9.0/HDLBoard-1.9.0-x86_64.AppImage">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>
           Download for Linux
         </a>
         <span>Linux · AppImage · x86-64</span>
         </div>
         <div class="hero-action">
-        <a class="btn btn-outline btn-lg" id="mac-download" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.8.0/HDLBoard-1.8.0-arm64.dmg">
+        <a class="btn btn-outline btn-lg" id="mac-download" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.9.0/HDLBoard-1.9.0-arm64.dmg">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>
           Download for Mac
         </a>
-        <span><span id="mac-download-chip">Apple silicon</span> · <a id="mac-download-other" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.8.0/HDLBoard-1.8.0-x64.dmg">Intel Mac</a></span>
+        <span><span id="mac-download-chip">Apple silicon</span> · <a id="mac-download-other" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.9.0/HDLBoard-1.9.0-x64.dmg">Intel Mac</a></span>
         </div>
       </div>
     </div>
@@ -173,6 +173,25 @@
         <p class="split-note">This is real simulation, not a JavaScript imitation: your design runs in GHDL or Icarus Verilog, and every flip of a switch goes to it while it runs.</p>
         <a class="text-link" href="https://hdlboard.onrender.com/" target="_blank" rel="noopener">Flip the switches yourself in the live demo <span aria-hidden="true">→</span></a>
       </div>
+    </div>
+  </section>
+
+  <section class="split rs232" id="rs232" aria-labelledby="rs232-heading">
+    <div class="wrap split-grid">
+      <div class="split-text">
+        <h2 id="rs232-heading">Talk to your design. <span class="h2-soft">Over RS232.</span></h2>
+        <p>Turn on the RS232 Serial panel and your design gets a serial terminal on the board. Watch what it sends, and type back while it runs.</p>
+        <ul class="checks">
+          <li class="is-yes">See what your design sends as text, hex bytes or both side by side</li>
+          <li class="is-yes">Type text or hex bytes and send them to your design</li>
+          <li class="is-yes">Catch timing mistakes: framing errors are counted for you</li>
+        </ul>
+        <p class="split-note">The serial line runs inside the simulation at 115200 baud, 8N1, the same as on the board. Pick the Rx and Tx pins in the panel's menu, or open one of the UART examples to start.</p>
+      </div>
+      <a class="split-media rs232-shot" href="assets/rs232-serial.png" target="_blank" rel="noopener" tabindex="-1">
+        <img src="assets/rs232-serial.png" width="796" height="1026" loading="lazy"
+             alt="The RS232 Serial panel in Both view: connected at 115200 baud 8N1, the received text Hello World in a table of address, hex bytes and ASCII, framing errors 0, and a field to send ASCII or hex to UART_RXD" />
+      </a>
     </div>
   </section>
 
@@ -462,28 +481,28 @@
           <span class="path-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.3l7.4-1v7.2H3zM11.4 4.1L21 2.8v8.7h-9.6zM3 12.5h7.4v7.2L3 18.7zM11.4 12.5H21v8.7l-9.6-1.3z"/></svg></span>
           <h3>Windows PC</h3>
           <p>Install the app on your own PC.</p>
-          <a class="btn btn-ghost-dark btn-sm" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.8.0/HDLBoard-Setup-1.8.0.exe"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>Download</a>
+          <a class="btn btn-ghost-dark btn-sm" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.9.0/HDLBoard-Setup-1.9.0.exe"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>Download</a>
         </li>
         <li class="path">
           <span class="path-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M8 8l2.5 2L8 12M12.5 12H16"/></svg></span>
           <h3>Linux PC</h3>
           <p>Run the AppImage on your own PC.</p>
-          <a class="btn btn-ghost-dark btn-sm" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.8.0/HDLBoard-1.8.0-x86_64.AppImage"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>Download</a>
+          <a class="btn btn-ghost-dark btn-sm" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.9.0/HDLBoard-1.9.0-x86_64.AppImage"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>Download</a>
         </li>
         <li class="path">
           <span class="path-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="11" rx="1.5"/><path d="M2 18.5h20l-1.5 1.5h-17z"/></svg></span>
           <h3>Mac</h3>
           <p>Drag the app to Applications. Allow it once in System Settings › Privacy &amp; Security.</p>
           <div class="path-buttons">
-            <a class="btn btn-ghost-dark btn-sm" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.8.0/HDLBoard-1.8.0-arm64.dmg"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>Apple silicon</a>
-            <a class="btn btn-ghost-dark btn-sm" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.8.0/HDLBoard-1.8.0-x64.dmg"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>Intel</a>
+            <a class="btn btn-ghost-dark btn-sm" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.9.0/HDLBoard-1.9.0-arm64.dmg"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>Apple silicon</a>
+            <a class="btn btn-ghost-dark btn-sm" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.9.0/HDLBoard-1.9.0-x64.dmg"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>Intel</a>
           </div>
         </li>
         <li class="path">
           <span class="path-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M12 6.5l4 2.2v4.1l-4 2.2-4-2.2V8.7z"/><path d="M8 8.7l4 2.2 4-2.2M12 10.9v4.1"/></svg></span>
           <h3>VirtualBox</h3>
           <p>Run a ready-made virtual machine.</p>
-          <a class="btn btn-ghost-dark btn-sm" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.8.0/HDLBoard.ova"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>Download</a>
+          <a class="btn btn-ghost-dark btn-sm" href="https://github.com/rlangoy/HDLBoard/releases/download/v1.9.0/HDLBoard.ova"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>Download</a>
         </li>
         <li class="path">
           <span class="path-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/><path d="M22 9v6"/></svg></span>
