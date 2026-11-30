@@ -1058,6 +1058,9 @@ frames; runtime `LOG` lines get none) the editor also:
 - greys out errors that cannot be independent — a later error on a line that
   already has one, and messages GHDL prints only while it has lost its place
   (Rule F) — so a 20-error cascade reads as 3;
+- offers a Quick Fix when a name is assigned between the bit and std_logic types
+  (`LEDR <= brytere;` → `to_stdlogicvector(brytere)`, `typeAdvice.ts` and
+  `conversionFix.ts`), only when the name (maybe in parentheses) is the whole assigned value;
 - tints the line Rules D and E name (a blue hint, no glyph), and reveals it
   when it is within 10 lines of GHDL's.
 

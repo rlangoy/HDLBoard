@@ -169,4 +169,9 @@ describe('quickFixTitle', () => {
   test('the entity an architecture meant', () => {
     expect(quickFixTitle({ kind: 'replaceEntityName', written: 'de1_soc_top', entity: 'DE1_SoC' })).toBe('Replace with `DE1_SoC`');
   });
+
+  test('names the conversion the value is replaced with', () => {
+    const fix = { kind: 'convertValue', written: 'sw', start: 12, conversion: 'to_bitvector(sw)' } as const;
+    expect(quickFixTitle(fix)).toBe('Replace with `to_bitvector(sw)`');
+  });
 });

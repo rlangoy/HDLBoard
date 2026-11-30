@@ -15,6 +15,7 @@
  * rangeAdvice.ts, and type errors get typeAdvice.ts's.
  */
 
+import type { ValueConversion } from './conversionFix';
 import { declaredNames } from './declaredNames';
 import { firstRevealTarget, type LocatedDiagnostic, type RunSnapshot } from './diagnosticLocation';
 import { isMuted } from './diagnosticStore';
@@ -59,13 +60,15 @@ export interface Span {
  * A change HDLBoard can make for the student, like VS Code's Quick Fix: add the
  * missing `use` clause, or insert the `begin` an architecture's statements lack,
  * or put it in place of the misspelled word written there, or name the entity
- * an architecture meant.
+ * an architecture meant, or convert an assigned value between the bit and
+ * std_logic types.
  */
 export type QuickFix =
   | { readonly kind: 'addUseClause'; readonly pkg: VhdlPackage }
   | { readonly kind: 'insertBegin' }
   | { readonly kind: 'replaceWithBegin' }
-  | { readonly kind: 'replaceEntityName'; readonly written: string; readonly entity: string };
+  | { readonly kind: 'replaceEntityName'; readonly written: string; readonly entity: string }
+  | ({ readonly kind: 'convertValue' } & ValueConversion);
 
 /** What HDLBoard adds to a compiler message. */
 export interface Advice {

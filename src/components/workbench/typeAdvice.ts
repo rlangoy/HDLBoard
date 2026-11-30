@@ -10,11 +10,12 @@
  * Measured on GHDL 6.0.0 (docs/editor_diagnostics_range_and_type_advice.md). Pure.
  */
 
-import type { Advice, Span } from './diagnosticAdvice';
+import type { Advice, QuickFix, Span } from './diagnosticAdvice';
 import { typeText } from './diagnosticText';
 import type { CheckedFile } from './rangeAdvice';
+import { mayUseName } from './useClauseFix';
 import { boundsOf, lengthOf, type DeclaredRange, type ObjectType, type PortMode } from './vhdlDeclarations';
-import { assignmentOn, codeShape, namedParts, widthOf, type Assignment } from './vhdlExpression';
+import { assignmentOn, codeShape, namedParts, widthOf, withoutOuterParentheses, type Assignment } from './vhdlExpression';
 import { tokenizeVhdlLine, type Token } from './vhdlHighlight';
 
 /** A port of an entity in the project: a port map's widths, and which way it goes. */
@@ -214,6 +215,35 @@ function bitWidthAdvice(value: string, from: KnownType, wanted: KnownType, assig
   return undefined;
 }
 
+const BIT_FAMILIES: ReadonlySet<Family> = new Set(['bit', 'bitVector']);
+
+/** Declares the conversions between the bit and std_logic types. */
+const STD_LOGIC_1164 = { library: 'ieee', name: 'std_logic_1164' };
+
+/**
+ * The Quick Fix for a conversion between the bit and std_logic types, which each
+ * have only one. Only when the name is the whole assigned value, maybe in
+ * parentheses (part of a longer one, `a & b`, may need another change), and the
+ * result is sure to be right: not for the student's own array type, another number
+ * of bits, or a conversion the file's `use` clauses leave out.
+ */
+function conversionFix(name: string, from: KnownType, to: Family, assignment: Assignment | undefined, place: TypeErrorPlace): QuickFix | undefined {
+  if (assignment === undefined) return undefined;
+  const valueName = withoutOuterParentheses(assignment.value.text);
+  if (valueName.toLowerCase() !== name.toLowerCase()) return undefined;
+  if (!BIT_FAMILIES.has(from.family) && !BIT_FAMILIES.has(to)) return undefined;
+  if (familyOfName(from.name) !== from.family) return undefined;
+  const { target, value } = assignment;
+  const targetBits = widthOf(target.text, place.line, place.declarations);
+  const valueBits = widthOf(value.text, place.line, place.declarations);
+  if (targetBits !== undefined && valueBits !== undefined && targetBits !== valueBits) return undefined;
+  const conversion = conversionBetween(from.family, to)?.(valueName, UNKNOWN_WIDTH);
+  if (conversion === undefined) return undefined;
+  const fn = conversion.slice(0, conversion.indexOf('('));
+  if (!mayUseName(place.lines, place.line, { pkg: STD_LOGIC_1164, name: fn })) return undefined;
+  return { kind: 'convertValue', written: value.text, start: value.start, conversion };
+}
+
 function nameAdvice(name: string, wanted: KnownType, place: TypeErrorPlace): Advice | undefined {
   const from = typeOfName(name, place);
   if (from === undefined || from.family === wanted.family) return undefined;
@@ -226,7 +256,11 @@ function nameAdvice(name: string, wanted: KnownType, place: TypeErrorPlace): Adv
   const conversion = conversionBetween(from.family, wanted.family);
   const widthArgument = widthText(assignment, place);
   if (conversion === undefined) return { headline: typeText.noConversion(name, from.name, target, shown.name) };
-  return { headline: typeText.convert(name, from.name, target, shown.name, conversion(name, widthArgument)) };
+  const fix = conversionFix(name, from, wanted.family, assignment, place);
+  return {
+    headline: typeText.convert(name, from.name, target, shown.name, conversion(name, widthArgument)),
+    ...(fix && { fix }),
+  };
 }
 
 function integerLiteralAdvice(literal: string, wanted: KnownType, place: TypeErrorPlace): Advice | undefined {
