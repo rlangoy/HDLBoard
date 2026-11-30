@@ -131,6 +131,15 @@
   tab-size: 4;
 }
 
+/* No scroll anchoring: when lines are removed and added, the browser could scroll
+   one layer without the others. The pre and the gutter only follow the textarea's
+   scroll events, so the code was drawn rows away from the caret. */
+.wb-editor__gutter,
+.wb-editor__highlight,
+.wb-editor__textarea {
+  overflow-anchor: none;
+}
+
 .wb-editor__highlight {
   color: var(--wb-code-fg);
   pointer-events: none;

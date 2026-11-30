@@ -23,6 +23,7 @@ import { countExtraRows, drawnRows, extraRowsAbove, extraRowsByLine, hasMessageR
 import { ExtraRowLine } from './ExtraRowLine';
 import { useEditorWidth } from './useEditorWidth';
 import { useExtraRowClicks } from './useExtraRowClicks';
+import { useSteadyView } from './useSteadyView';
 import type { CharRange, Token } from './vhdlHighlight';
 import type { FindDecor } from './find/useFind';
 import { decorateLine, type DecoratedPiece } from './symbols/decorateLine';
@@ -310,6 +311,7 @@ export function EditorSurface({
   const editorWidth = useEditorWidth(textareaRef, scroll.x.viewSize);
   const extraRows = useMemo(() => extraRowsByLine(diagnostics, lines, editorWidth), [diagnostics, lines, editorWidth]);
   const extraRowCount = countExtraRows(extraRows);
+  useSteadyView(textareaRef, { fileId: file.id, lines, extraRows });
   // Where each line is drawn, once extra rows push the lines below them down.
   const textRows = useMemo(
     () => ({ lines, rows: extraRowCount > 0 ? drawnRows(lines.length, extraRows) : undefined }),
@@ -360,9 +362,11 @@ export function EditorSurface({
 
   // A click in the text clears this file's markers (hovering does not); a click on a line
   // number or its `!` shows that line's warnings instead, and pins its problem card.
-  // The reveal's own focus and scroll are not clicks.
+  // The reveal's own focus and scroll are not clicks, and a scrollbar is not the text:
+  // clearing the rows above the view would also stop the bar's smooth scroll (useSteadyView).
   const handleBodyPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     onFocusWithin?.();
+    if (e.target instanceof Element && e.target.closest('.wb-scrollbar')) return;
     const row = gutterRowAt(e.target);
     if (row) {
       onShowLineDiagnostics?.(file.id, row.line);

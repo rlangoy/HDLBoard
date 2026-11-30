@@ -353,6 +353,8 @@ export function quickFixTitle(fix: QuickFix): string {
       return `Replace with ${BEGIN}`;
     case 'replaceEntityName':
       return `Replace with ${code(fix.entity)}`;
+    case 'convertValue':
+      return `Replace with ${code(fix.conversion)}`;
   }
 }
 

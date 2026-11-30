@@ -90,6 +90,20 @@ function usesPackage(clauses: readonly ContextClause[], pkg: VhdlPackage): boole
   );
 }
 
+/**
+ * False when the `use` clauses above `line` name parts of `pkg` (`use
+ * ieee.std_logic_1164.std_logic;`) and `name` is not among them. With no clause
+ * for it at all, the context may be in the entity's own file.
+ */
+export function mayUseName(lines: readonly string[], line: number, { pkg, name }: { readonly pkg: VhdlPackage; readonly name: string }): boolean {
+  const parts = contextOf(lines, line)
+    .clauses.filter((clause) => clause.keyword === 'use')
+    .flatMap((clause) => clause.names.map((used) => used.split('.')))
+    .filter(([library = '', packageName = '']) => isSamePackage({ library, name: packageName }, pkg))
+    .map(([, , part]) => part);
+  return parts.length === 0 || parts.includes('all') || parts.includes(name.toLowerCase());
+}
+
 function declaresLibrary(clauses: readonly ContextClause[], library: string): boolean {
   const wanted = library.toLowerCase();
   return clauses.some((clause) => clause.keyword === 'library' && clause.names.includes(wanted));
