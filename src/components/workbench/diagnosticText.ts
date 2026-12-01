@@ -250,6 +250,15 @@ function needs(target: string | undefined, type: string): string {
   return target === undefined ? `${typeWithArticle(type)} is needed here` : `${code(target)} is ${typeWithArticle(type)}`;
 }
 
+/** A calculation with the vector `name`, rewritten with the `numeric` type that has the operator. */
+interface VectorArithmetic {
+  readonly name: string;
+  readonly type: string;
+  readonly operator: string;
+  readonly numeric: 'unsigned' | 'signed';
+  readonly rewritten: string;
+}
+
 /**
  * The advice on GHDL's type errors (typeAdvice.ts): GHDL names its own types
  * (`STD_ULOGIC_VECTOR`, `UNRESOLVED_UNSIGNED`), never the conversion to write.
@@ -278,8 +287,10 @@ export const typeText = {
     bit === undefined
       ? `${code(literal)} is a vector (double quotes), but a single bit is needed here.`
       : `${code(literal)} in double quotes is a vector — a single bit is written in single quotes: ${code(`'${bit}'`)}.`,
-  vectorArithmetic: (name: string, type: string, operator: string, rewritten: string): string =>
-    `${code(name)} is ${typeWithArticle(type)}, which has no ${code(operator)} — calculate with ${code('unsigned')}: ${code(rewritten)}.`,
+  vectorArithmetic: ({ name, type, operator, numeric, rewritten }: VectorArithmetic): string =>
+    `${code(name)} is ${typeWithArticle(type)}, which has no ${code(operator)} — calculate with ${code(numeric)}: ${code(rewritten)}.`,
+  shiftCount: (count: string, type: string, operator: string, conversion: string): string =>
+    `${code(operator)} needs an ${code('integer')} as the number of places, but ${code(count)} is ${typeWithArticle(type)} — convert it: ${code(conversion)}.`,
   conditionAsBit: (condition: string, type: string, statement: string): string =>
     `${code(condition)} is a condition (true or false), not ${typeWithArticle(type)} — write it as ${code(statement)}.`,
   compareVectorWithNumber: (name: string, type: string, asNumber: string, asBits: string | undefined): string => {
@@ -354,7 +365,8 @@ export function quickFixTitle(fix: QuickFix): string {
     case 'replaceEntityName':
       return `Replace with ${code(fix.entity)}`;
     case 'convertValue':
-      return `Replace with ${code(fix.conversion)}`;
+      // Both do not fit on the button; the message above it shows the conversion.
+      return fix.pkg === undefined ? `Replace with ${code(fix.conversion)}` : `Convert it and add ${code(useClauseText(fix.pkg))}`;
   }
 }
 

@@ -278,6 +278,36 @@ const EXPECTED: Readonly<Record<string, Outcome | undefined>> = {
     headline: "`sw` is a `std_logic_vector`, which has no `+` — calculate with `unsigned`: `std_logic_vector(unsigned(sw) + 1)`.",
     underlined: "sw + 1",
   },
+  bit_vector_plus: {
+    line: 12,
+    headline: "`bv` is a `bit_vector`, which has no `+` — calculate with `unsigned`: `std_logic_vector(unsigned(to_stdlogicvector(bv)) + 1)`.",
+    underlined: "bv + 1",
+  },
+  rotate_bit_vector: {
+    line: 12,
+    headline: "`bv ror 1` is a `bit_vector`, but `leds` is a `std_logic_vector` — convert it: `to_stdlogicvector(bv ror 1)`.",
+    underlined: "(bv ror 1)",
+  },
+  rotate_by_vector: {
+    line: 11,
+    headline: "`rol` needs an `integer` as the number of places, but `sw` is a `std_logic_vector` — convert it: `to_integer(unsigned(sw))`.",
+    underlined: '"00000001" rol sw',
+  },
+  unsigned_plus_to_vector: {
+    line: 12,
+    headline: "`count + 1` is an `unsigned`, but `leds` is a `std_logic_vector` — convert it: `std_logic_vector(count + 1)`.",
+    underlined: "count + 1",
+  },
+  vector_and_bit_vector: {
+    line: 12,
+    headline: "`bv ror 1` is a `bit_vector`, but `leds` is a `std_logic_vector` — convert it: `to_stdlogicvector(bv ror 1)`.",
+    underlined: "sw and (bv ror 1)",
+  },
+  not_bit_to_std_logic: {
+    line: 12,
+    headline: "`not b` is a `bit`, but `led` is a `std_logic` — convert it: `to_stdulogic(not b)`.",
+    underlined: "not b",
+  },
   condition_to_bit: {
     line: 12,
     headline: "`a = b` is a condition (true or false), not a `std_logic` — write it as `led <= '1' when a = b else '0';`.",

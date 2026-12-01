@@ -32,3 +32,14 @@ export interface TextEdit {
 export function applyTextEdit(content: string, edit: TextEdit): string {
   return `${content.slice(0, edit.offset)}${edit.text}${content.slice(edit.offset + edit.removed)}`;
 }
+
+/** Both edits as one, so that one undo takes out both. `later` is further down the same `content`. */
+export function joinEdits(content: string, earlier: TextEdit, later: TextEdit): TextEdit {
+  const between = content.slice(earlier.offset + earlier.removed, later.offset);
+  return {
+    offset: earlier.offset,
+    removed: later.offset + later.removed - earlier.offset,
+    text: `${earlier.text}${between}${later.text}`,
+    caret: later.caret + earlier.text.length - earlier.removed,
+  };
+}

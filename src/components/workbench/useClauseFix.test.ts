@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'vitest';
 import { ADDER_LINE, starterWithAdder } from './quickFix.testSupport';
 import { applyTextEdit } from './textLines';
-import { addUseClause, clashingPackageInUse } from './useClauseFix';
+import { addUseClause, clashingPackageInUse, lacksUseClause, mayUseName } from './useClauseFix';
 import { packageDeclaring, type VhdlPackage } from './vhdlPackages';
 
 const NUMERIC_STD: VhdlPackage = { library: 'ieee', name: 'numeric_std' };
@@ -173,5 +173,36 @@ describe('addUseClause', () => {
     const content = 'library ieee;\nuse ieee.std_logic_arith.all;\narchitecture a of e is begin\n  q <= to_unsigned(d, 4);\nend;';
     expect(addUseClause(content, NUMERIC_STD, 4)).toBeUndefined();
     expect(clashingPackageInUse(content, NUMERIC_STD, 4)?.name).toBe('std_logic_arith');
+  });
+});
+
+describe('the clauses right above an architecture', () => {
+  const NUMERIC_STD = { library: 'ieee', name: 'numeric_std' };
+  /** The line to ask about is the last one, in the architecture. */
+  const linesWith = (...clauses: string[]) => [
+    'library ieee;', 'use ieee.std_logic_1164.all;', 'entity e is end entity;', '',
+    ...clauses, '', '-- the design', 'architecture rtl of e is', 'begin',
+  ];
+
+  test('apply to it', () => {
+    const lines = linesWith('library ieee;', 'use ieee.numeric_std.all;');
+    expect(lacksUseClause(lines, lines.length, NUMERIC_STD)).toBe(false);
+    expect(addUseClause(lines.join('\n'), NUMERIC_STD, lines.length)).toBeUndefined();
+  });
+
+  test('do not apply to the entity', () => {
+    const lines = linesWith('use ieee.numeric_std.all;');
+    expect(lacksUseClause(lines, 3, NUMERIC_STD)).toBe(true);
+  });
+
+  test('may clash with the package', () => {
+    const lines = linesWith('use ieee.numeric_bit.all;');
+    expect(mayUseName(lines, lines.length, { pkg: NUMERIC_STD, name: 'unsigned' })).toBe(false);
+    expect(addUseClause(lines.join('\n'), NUMERIC_STD, lines.length)).toBeUndefined();
+  });
+
+  test('of another architecture do not apply', () => {
+    const lines = [...linesWith('use ieee.numeric_std.all;'), 'end architecture;', 'architecture other of e is', 'begin'];
+    expect(lacksUseClause(lines, lines.length, NUMERIC_STD)).toBe(true);
   });
 });

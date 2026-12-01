@@ -12,6 +12,7 @@ import {
   normalizeFileName,
   offsetOfLine,
   scrollToShow,
+  scrollToShowEnd,
   visualColumn,
   type LocatedDiagnostic,
   type RunSnapshot,
@@ -181,6 +182,21 @@ describe('visualColumn', () => {
     expect(visualColumn('\tq', 1, 4)).toBe(4);
     expect(visualColumn('ab\tq', 3, 4)).toBe(4);
     expect(visualColumn('abcd\tq', 5, 4)).toBe(8);
+  });
+});
+
+describe('scrollToShowEnd', () => {
+  test('nothing moves while the end is in view, however close to the edge', () => {
+    expect(scrollToShowEnd(431, { scroll: 0, size: 470 }, 8)).toBe(0);
+  });
+
+  test('past the edge, it moves only as far as needed, so what is before it shows', () => {
+    expect(scrollToShowEnd(600, { scroll: 0, size: 470 }, 8)).toBe(138);
+  });
+
+  test('back when the end is to the left of the view, to the start when it fits', () => {
+    expect(scrollToShowEnd(600, { scroll: 900, size: 470 }, 8)).toBe(138);
+    expect(scrollToShowEnd(300, { scroll: 900, size: 470 }, 8)).toBe(0);
   });
 });
 

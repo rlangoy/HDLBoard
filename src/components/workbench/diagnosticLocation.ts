@@ -81,6 +81,15 @@ export function scrollToShow(offset: number, view: ScrollView, margin: number): 
 }
 
 /**
+ * As `scrollToShow`, for an `offset` that ends what is to be seen, such as the caret
+ * after new text: with `margin` pixels after it, and as much as fits before it.
+ */
+export function scrollToShowEnd(offset: number, view: ScrollView, margin: number): number {
+  const visible = offset >= view.scroll && offset + margin <= view.scroll + view.size;
+  return visible ? view.scroll : Math.max(0, offset + margin - view.size);
+}
+
+/**
  * Finds the one snapshot file a printed name means, or `undefined`. An exact
  * match wins; else a case-insensitive one (Windows file systems ignore case).
  * Two matches at the same step are ambiguous: the compiler saw only one of them

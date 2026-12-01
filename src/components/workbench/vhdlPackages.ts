@@ -27,6 +27,8 @@ const IMPLICIT_LIBRARIES: ReadonlySet<string> = new Set(['std', 'work']);
 const STD_LOGIC_ARITH: VhdlPackage = { library: 'ieee', name: 'std_logic_arith' };
 const STD_LOGIC_UNSIGNED: VhdlPackage = { library: 'ieee', name: 'std_logic_unsigned' };
 const STD_LOGIC_SIGNED: VhdlPackage = { library: 'ieee', name: 'std_logic_signed' };
+/** Its `unsigned` is made of `bit`, not `std_logic`. */
+const NUMERIC_BIT: VhdlPackage = { library: 'ieee', name: 'numeric_bit' };
 
 const PACKAGES: readonly PackageEntry[] = [
   {
@@ -45,7 +47,7 @@ const PACKAGES: readonly PackageEntry[] = [
       'to_integer', 'to_unsigned', 'to_signed', 'resize', 'shift_left', 'shift_right',
       'rotate_left', 'rotate_right', 'std_match', 'to_01',
     ],
-    clashesWith: [STD_LOGIC_ARITH, STD_LOGIC_UNSIGNED, STD_LOGIC_SIGNED],
+    clashesWith: [STD_LOGIC_ARITH, STD_LOGIC_UNSIGNED, STD_LOGIC_SIGNED, NUMERIC_BIT],
   },
   {
     package: { library: 'ieee', name: 'math_real' },

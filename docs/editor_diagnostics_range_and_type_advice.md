@@ -2,7 +2,7 @@
 
 > Licensed under the [GNU General Public License v2.0](../LICENSE).
 
-**Status: built 2026-11-14.** It extends the advice of
+**Status: built 2026-11-14; § 1.3 and its advice 2026-12-01.** It extends the advice of
 [`editor_diagnostics_improvement_plan.md`](editor_diagnostics_improvement_plan.md) (*the
 advice plan*), whose § 4.12 left run-time messages without advice, to the two kinds of
 mistake a beginner makes most after syntax: a value outside its range, and a value of
@@ -12,7 +12,7 @@ backend's flags (§ 1).
 
 ## 1. What was measured
 
-`tools/ghdl-range-corpus.mjs` runs 55 small designs the way the backend runs a portless
+`tools/ghdl-range-corpus.mjs` runs 61 small designs the way the backend runs a portless
 design: `ghdl -a --std=08 <file>`, `-e`, `-r`, bare file names, the file's directory as
 cwd. It keeps the text the browser gets about the step that failed, and writes
 `src/components/workbench/rangeAndType.corpus.ts`:
@@ -23,7 +23,7 @@ node tools/ghdl-range-corpus.mjs generate ghdl-6.json          # --check: only c
 ```
 
 The cases are the five student examples of `GHDL-tests/range-checks.hdlboard.json`
-(kept as written, hint comments included), 20 more run-time mistakes and 30 analysis
+(kept as written, hint comments included), 20 more run-time mistakes and 36 analysis
 mistakes. `rangeAndType.golden.test.ts` holds what the student reads for each one.
 
 ### 1.1 Three facts the measurement showed
@@ -59,10 +59,71 @@ mistakes. `rangeAndType.golden.test.ts` holds what the student reads for each on
 | `division by 0` | division by zero: **no place at all**, so nothing can be marked |
 | `can't match "count" with type array type "STD_ULOGIC_VECTOR"` | integer, `unsigned`, `std_logic` … where a `std_logic_vector` is needed (GHDL names the base type, which the student never wrote) |
 | `no function declarations for operator "="` | `led <= (a = b)` (a condition as a bit), `sw = 5` (a vector compared with a number) |
-| `no function declarations for operator "+"` | arithmetic on `std_logic_vector` |
+| `no function declarations for operator "+"` | arithmetic on `std_logic_vector`, and every mistake of § 1.3 |
 | `direction of the range mismatch` (analysis) | a slice with constant ends in the wrong direction, `a(0 to 3)` of a `downto` vector |
 | `string length does not match that of anonymous integer subtype defined at …` | a start value with the wrong number of bits |
 | `actual constraints don't match formal ones` | a port map connecting 8 bits to a 4-bit port |
+
+### 1.3 `no function declarations for operator` (2026-12-01)
+
+`LEDR <= test ror 1;`, with `test` a `bit_vector`, gives `no function declarations for
+operator "ror"`. There is a `ror` for `bit_vector`; none gives a `std_logic_vector`.
+VHDL picks an operator by its result too, and GHDL prints this one message whether the
+operands or the target rule every version out.
+
+Measured with `--std=08`: every binary operator `and or nand nor xor xnor + - * / mod
+rem ** sll srl sla sra rol ror = /= < <= > >= ?= &` with every pair of `std_logic_vector`,
+`unsigned`, `signed`, `bit_vector`, `integer`, `std_logic`, `bit`, `boolean` and a literal,
+and the unary operators, assigned to each of the eight types: 24 640 statements. Of the 23 885 that fail, 23 871
+fail with this message, always exactly one per statement. With more than one operator
+(`sw and (bv ror 1)`) GHDL names the outermost. The conversions that make them compile:
+
+| The value is | and the target | Write | For |
+|---|---|---|---|
+| `bit_vector` | `std_logic_vector` | `to_stdlogicvector(…)` | `and` … `xnor`, `not`, all six shifts, `&` |
+| `std_logic_vector` | `bit_vector` | `to_bitvector(…)` | the same, without `sla` and `sra`, which it does not have |
+| `bit` / `std_logic` | the other | `to_stdulogic(…)` / `to_bit(…)` | `and` … `xnor`, `not` |
+| `unsigned`, `signed` | `std_logic_vector` | `std_logic_vector(…)` | all of the above, `+ - * / mod rem`; `-` and `abs` in front of a `signed` |
+| `std_logic_vector` | `unsigned`, `signed` | `unsigned(…)`, `signed(…)` | `and` … `xnor`, `not`, the four shifts, `&` |
+| `unsigned`, `signed` | `integer` | `to_integer(…)` | message only: the result may already have wrapped |
+
+Wrapping the whole value is not enough when:
+
+- **The operands differ.** `sw and bv` has no type; the odd one is converted:
+  `sw and to_stdlogicvector(bv)`.
+- **A bit vector is calculated with.** `bit_vector` and `std_logic_vector` have no
+  arithmetic: `std_logic_vector(unsigned(sw) + 1)`. `unsigned(bv)` is *not* allowed
+  ("conversion allowed only between closely related types"), so a `bit_vector` needs
+  `unsigned(to_stdlogicvector(bv))`. The advice used to suggest `unsigned(bv) + 1`,
+  `bv = 5` and `to_integer(unsigned(bv))`; none of them compiles.
+- **The number of places is not an `integer`.** `leds <= "0000000001" rol sw;` needs
+  `rol to_integer(unsigned(sw))` (an `unsigned` or a `signed` only `to_integer`). A
+  string literal in front of the shift takes its type from the target. It cannot be a
+  `std_logic_vector` in `sla` or `sra`, so those get no advice with a literal.
+- **A cast gets a value whose type depends on its use.** `unsigned(a & b)` is ambiguous
+  once the design has an array of vectors, for `a & b` may be one of those;
+  `signed(enable nand "0001")` always is. A function's parameter settles it, a cast does
+  not, so such operands are converted one by one.
+- **The number of bits changes.** `u * u` has twice as many bits: the message shows the
+  conversion, but there is no Quick Fix.
+- **A number is negative.** `-1 + u` compiles and fails when it runs.
+
+`to_bit` and `to_bitvector` make `X`, `Z` and the other values that are neither 0 nor
+1 a 0, for a `bit` has no others. They are still offered: no other conversion exists.
+
+When a conversion needs `numeric_std` and the file's entity does not use it, the one
+Quick Fix also adds `use ieee.numeric_std.all;`. An architecture in a file of its own
+gets no clause, for the entity's clauses apply to it. Beside `std_logic_arith`,
+`std_logic_unsigned`, `std_logic_signed` or `numeric_bit`, whose `unsigned` or operators
+are others, there is no Quick Fix with a `numeric_std` function. Clauses right above the
+architecture count too. A function in the file with the name of a library function may
+do something else, so its calls have no known type and no conversion uses that name.
+
+`to_integer` fails at run time above 2147483647, so a number of places with more than 31
+bits gets the message without the Quick Fix.
+
+Comparisons are not included: their result is a `boolean`, which has its own advice.
+Neither are `?=`, `**` and VHDL-2008's one-operand `and`/`or`.
 
 ## 2. How the advice is found
 
@@ -105,6 +166,23 @@ Three pure modules read what advice needs from the source, by pattern, and give 
   `integer`, `std_logic`, `bit`, `bit_vector`, `boolean`). The width a conversion needs is
   the target's number of bits when known, else `target'length`. Port widths come from
   the entity's declaration in any file of the project.
+- **`typeFamilies.ts`**: the families and the table of conversions, which says which of
+  them keep every bit and are the only choice. Only those become a Quick Fix.
+- **`vhdlOperations.ts`**: a value as a tree of operators, with VHDL's precedence.
+- **`operationTypes.ts`**: the type and number of bits of each node, from § 1.3's rules.
+- **`valueRewrite.ts`**: the conversions written into a value. It works out the type of
+  the result again, and returns nothing when that is not the type the target needs.
+
+The last three were checked against GHDL with random values: about 29 000 statements per
+run, with slices, indexes, memories, subtypes, array types of the student's own and calls
+of the conversions. GHDL's real message for each went through the advice, and each file
+with the Quick Fix made was compiled and run, which also checks the number of bits. Two
+early fixes of 1 618 did not compile and one of 87 failed when run: the ambiguous casts
+and the negative number above. Both were fixed. With the finished code, all 14 451 fixes
+of the last four runs compiled and ran. Three fixes of earlier runs compiled but failed
+when run, because of the values: a factor `n - to_integer(u)` that was negative, and
+twice a number `rem` an `unsigned` too short for it, which fails in numeric_std without
+a conversion too (`17 rem` a 4-bit `unsigned`).
 
 Where it plugs in:
 
@@ -120,6 +198,11 @@ Where it plugs in:
 
 ## 3. Not covered
 
+- **Widths set by generics.** When a width is not known, the Quick Fix is offered: it
+  never changes how many bits a value has, and fails at run time only where the same
+  assignment between equal types would (`N - 1 downto 0` to `M - 1 downto 0`).
+- **A value on more than one line**, or after `else` in a conditional assignment, gets
+  no conversion for its operators.
 - **`division by 0`**: GHDL prints no place, so there is no line to mark.
 - **Other GHDL back ends.** Linux packages and the Docker image may use the LLVM or GCC
   back end; their run-time text was not measured. A message in another shape is shown

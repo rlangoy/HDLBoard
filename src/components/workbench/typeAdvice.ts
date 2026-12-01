@@ -4,19 +4,41 @@
 /**
  * Advice on GHDL's type errors: a value of one type where another is needed. GHDL
  * names its own types (`can't match "count" with type array type
- * "STD_ULOGIC_VECTOR"`), reports a condition assigned to a `std_logic` as `no
- * function declarations for operator "="`, and never says which conversion to
- * write. The advice names the student's own types and shows the conversion.
+ * "STD_ULOGIC_VECTOR"`), says `no function declarations for operator "ror"` when
+ * there is one but its result is of another type than the target, and never says
+ * which conversion to write. The advice names the types and shows the conversion.
  * Measured on GHDL 6.0.0 (docs/editor_diagnostics_range_and_type_advice.md). Pure.
  */
 
 import type { Advice, QuickFix, Span } from './diagnosticAdvice';
 import { typeText } from './diagnosticText';
 import type { CheckedFile } from './rangeAdvice';
-import { mayUseName } from './useClauseFix';
-import { boundsOf, lengthOf, type DeclaredRange, type ObjectType, type PortMode } from './vhdlDeclarations';
+import { canBe, isFamily, mayHaveSameBits, typeOfValue } from './operationTypes';
+import {
+  conversionBetween,
+  FAMILY_NAME,
+  familyOfName,
+  knownType,
+  ONE_BIT_FAMILIES,
+  sameBitsConversion,
+  VECTOR_FAMILIES,
+  type Family,
+  type KnownType,
+} from './typeFamilies';
+import { lacksUseClause, mayUseName } from './useClauseFix';
+import {
+  convertArithmetic,
+  convertOperands,
+  convertShiftCounts,
+  convertWhole,
+  type Rewrite,
+  type RewriteSource,
+} from './valueRewrite';
+import { boundsOf, lengthOf, type PortMode } from './vhdlDeclarations';
 import { assignmentOn, codeShape, namedParts, widthOf, withoutOuterParentheses, type Assignment } from './vhdlExpression';
 import { tokenizeVhdlLine, type Token } from './vhdlHighlight';
+import { packageDeclaring, type VhdlPackage } from './vhdlPackages';
+import { isReservedWord } from './vhdlWords';
 
 /** A port of an entity in the project: a port map's widths, and which way it goes. */
 export interface DeclaredPort {
@@ -39,62 +61,7 @@ export interface TypeErrorPlace extends CheckedFile {
 
 type TypeRule = (place: TypeErrorPlace) => Advice | undefined;
 
-// ------------------------------------------------------------ families of types
-
-/** The types a beginner meets, grouped by what converts to what. */
-type Family = 'logicVector' | 'unsigned' | 'signed' | 'integer' | 'logic' | 'bit' | 'bitVector' | 'boolean' | 'other';
-
-const FAMILY_OF_NAME: Readonly<Record<string, Family>> = {
-  std_logic_vector: 'logicVector',
-  std_ulogic_vector: 'logicVector',
-  unsigned: 'unsigned',
-  unresolved_unsigned: 'unsigned',
-  signed: 'signed',
-  unresolved_signed: 'signed',
-  integer: 'integer',
-  natural: 'integer',
-  positive: 'integer',
-  std_logic: 'logic',
-  std_ulogic: 'logic',
-  bit: 'bit',
-  bit_vector: 'bitVector',
-  boolean: 'boolean',
-};
-
-/** How the advice names a family when the student's own name for the type is not known. */
-const FAMILY_NAME: Readonly<Record<Family, string>> = {
-  logicVector: 'std_logic_vector',
-  unsigned: 'unsigned',
-  signed: 'signed',
-  integer: 'integer',
-  logic: 'std_logic',
-  bit: 'bit',
-  bitVector: 'bit_vector',
-  boolean: 'boolean',
-  other: 'other type',
-};
-
-const VECTOR_FAMILIES: ReadonlySet<Family> = new Set(['logicVector', 'unsigned', 'signed', 'bitVector']);
-const ONE_BIT_FAMILIES: ReadonlySet<Family> = new Set(['logic', 'bit']);
-
-/** A type as the advice talks about it: its family and the name the student wrote. */
-interface KnownType {
-  readonly family: Family;
-  readonly name: string;
-  readonly range?: DeclaredRange;
-}
-
-function familyOfName(name: string): Family {
-  return FAMILY_OF_NAME[name.toLowerCase()] ?? 'other';
-}
-
-function knownType(type: ObjectType | undefined): KnownType | undefined {
-  if (type === undefined || type.kind === 'enumeration') return undefined;
-  if (type.kind === 'number') return { family: 'integer', name: type.name, range: type.range };
-  const family = familyOfName(type.name);
-  if (type.kind === 'vector') return { family: family === 'other' ? 'logicVector' : family, name: type.name, range: type.range };
-  return family === 'other' ? undefined : { family, name: type.name };
-}
+// ------------------------------------------------------------ types and widths
 
 /** GHDL's name of the type it wanted: `array type "STD_ULOGIC_VECTOR"`, `enumeration subtype "STD_LOGIC"`, `integer`. */
 function ghdlType(text: string): KnownType {
@@ -105,36 +72,6 @@ function ghdlType(text: string): KnownType {
 
 function typeOfName(name: string, place: TypeErrorPlace): KnownType | undefined {
   return /^\w+$/.test(name) ? knownType(place.declarations.typeAt(name, place.line)) : undefined;
-}
-
-// ------------------------------------------------------------ conversions
-
-type Conversion = (value: string, width: string) => string;
-
-const CONVERSIONS: Readonly<Record<string, Conversion | undefined>> = {
-  'integer>logicVector': (v, w) => `std_logic_vector(to_unsigned(${v}, ${w}))`,
-  'integer>unsigned': (v, w) => `to_unsigned(${v}, ${w})`,
-  'integer>signed': (v, w) => `to_signed(${v}, ${w})`,
-  'logicVector>integer': (v) => `to_integer(unsigned(${v}))`,
-  'unsigned>integer': (v) => `to_integer(${v})`,
-  'signed>integer': (v) => `to_integer(${v})`,
-  'logicVector>unsigned': (v) => `unsigned(${v})`,
-  'logicVector>signed': (v) => `signed(${v})`,
-  'unsigned>logicVector': (v) => `std_logic_vector(${v})`,
-  'signed>logicVector': (v) => `std_logic_vector(${v})`,
-  'unsigned>signed': (v) => `signed(${v})`,
-  'signed>unsigned': (v) => `unsigned(${v})`,
-  'logic>bit': (v) => `to_bit(${v})`,
-  'bit>logic': (v) => `to_stdulogic(${v})`,
-  'bitVector>logicVector': (v) => `to_stdlogicvector(${v})`,
-  'logicVector>bitVector': (v) => `to_bitvector(${v})`,
-  'logic>boolean': (v) => `${v} = '1'`,
-  'logic>integer': (v) => `1 when ${v} = '1' else 0`,
-  'boolean>logic': (v) => `'1' when ${v} else '0'`,
-};
-
-function conversionBetween(from: Family, to: Family): Conversion | undefined {
-  return CONVERSIONS[`${from}>${to}`];
 }
 
 /** Stands for the width in a conversion when no target says it: the student fills it in. */
@@ -215,33 +152,42 @@ function bitWidthAdvice(value: string, from: KnownType, wanted: KnownType, assig
   return undefined;
 }
 
-const BIT_FAMILIES: ReadonlySet<Family> = new Set(['bit', 'bitVector']);
-
-/** Declares the conversions between the bit and std_logic types. */
-const STD_LOGIC_1164 = { library: 'ieee', name: 'std_logic_1164' };
+/** The library functions `value` calls, each with its package. */
+function libraryCallsIn(value: string): { readonly pkg: VhdlPackage; readonly name: string }[] {
+  return namedParts(value).flatMap(({ name }) => {
+    const pkg = packageDeclaring(name.text);
+    return pkg === undefined ? [] : [{ pkg, name: name.text }];
+  });
+}
 
 /**
- * The Quick Fix for a conversion between the bit and std_logic types, which each
- * have only one. Only when the name is the whole assigned value, maybe in
- * parentheses (part of a longer one, `a & b`, may need another change), and the
- * result is sure to be right: not for the student's own array type, another number
- * of bits, or a conversion the file's `use` clauses leave out.
+ * The Quick Fix that writes `rewritten` as the assigned value, with the `use` clause
+ * it needs. Only when all of the old value is on this line, and the new one has
+ * the type `wanted`, has no other number of bits than the target when both are
+ * known, and calls no function the file's `use` clauses rule out.
  */
-function conversionFix(name: string, from: KnownType, to: Family, assignment: Assignment | undefined, place: TypeErrorPlace): QuickFix | undefined {
+function rewriteFix(rewritten: string, wanted: Family, assignment: Assignment, place: TypeErrorPlace): QuickFix | undefined {
+  const { target, value, isComplete } = assignment;
+  const { lines, line, declarations } = place;
+  const type = typeOfValue(rewritten, place);
+  const fitsTarget = canBe(type, wanted) && mayHaveSameBits(type?.bits, widthOf(target.text, line, declarations));
+  const calls = libraryCallsIn(rewritten);
+  if (!isComplete || !fitsTarget || !calls.every((call) => mayUseName(lines, line, call))) return undefined;
+  const pkg = calls.find((call) => lacksUseClause(lines, line, call.pkg))?.pkg;
+  return { kind: 'convertValue', written: value.text, start: value.start, conversion: rewritten, ...(pkg && { pkg }) };
+}
+
+/**
+ * The Quick Fix for one name, when it is the whole assigned value, maybe in
+ * parentheses: part of a longer one (`a & b`) may need another change.
+ */
+function nameFix(name: string, from: Family, to: Family, place: TypeErrorPlace): QuickFix | undefined {
+  const assignment = assignmentAround(place);
   if (assignment === undefined) return undefined;
-  const valueName = withoutOuterParentheses(assignment.value.text);
-  if (valueName.toLowerCase() !== name.toLowerCase()) return undefined;
-  if (!BIT_FAMILIES.has(from.family) && !BIT_FAMILIES.has(to)) return undefined;
-  if (familyOfName(from.name) !== from.family) return undefined;
-  const { target, value } = assignment;
-  const targetBits = widthOf(target.text, place.line, place.declarations);
-  const valueBits = widthOf(value.text, place.line, place.declarations);
-  if (targetBits !== undefined && valueBits !== undefined && targetBits !== valueBits) return undefined;
-  const conversion = conversionBetween(from.family, to)?.(valueName, UNKNOWN_WIDTH);
-  if (conversion === undefined) return undefined;
-  const fn = conversion.slice(0, conversion.indexOf('('));
-  if (!mayUseName(place.lines, place.line, { pkg: STD_LOGIC_1164, name: fn })) return undefined;
-  return { kind: 'convertValue', written: value.text, start: value.start, conversion };
+  const written = withoutOuterParentheses(assignment.value.text);
+  const conversion = sameBitsConversion(from, to)?.(written, UNKNOWN_WIDTH);
+  if (conversion === undefined || written.toLowerCase() !== name.toLowerCase()) return undefined;
+  return rewriteFix(conversion, to, assignment, place);
 }
 
 function nameAdvice(name: string, wanted: KnownType, place: TypeErrorPlace): Advice | undefined {
@@ -256,7 +202,7 @@ function nameAdvice(name: string, wanted: KnownType, place: TypeErrorPlace): Adv
   const conversion = conversionBetween(from.family, wanted.family);
   const widthArgument = widthText(assignment, place);
   if (conversion === undefined) return { headline: typeText.noConversion(name, from.name, target, shown.name) };
-  const fix = conversionFix(name, from, wanted.family, assignment, place);
+  const fix = nameFix(name, from.family, wanted.family, place);
   return {
     headline: typeText.convert(name, from.name, target, shown.name, conversion(name, widthArgument)),
     ...(fix && { fix }),
@@ -308,9 +254,14 @@ const cantMatch: TypeRule = (place) => {
 // ------------------------------------------------------------ operators
 
 const NO_OPERATOR = /^no function declarations for operator "(?<operator>[^"]+)"$/;
-const ARITHMETIC: ReadonlySet<string> = new Set(['+', '-', '*', '/']);
+const ARITHMETIC: ReadonlySet<string> = new Set(['+', '-', '*', '/', 'mod', 'rem']);
 const RELATIONAL: ReadonlySet<string> = new Set(['=', '/=', '<', '<=', '>', '>=']);
 const OPERAND_TYPES: ReadonlySet<Token['type']> = new Set(['identifier', 'type', 'number', 'string']);
+
+/** A name or a literal, the whole operand: not `resize` in `resize(u, 8)`, nor `srl` in `a srl - b`. */
+function isOperand(token: PlacedToken | undefined, next: PlacedToken | undefined): token is PlacedToken {
+  return token !== undefined && OPERAND_TYPES.has(token.type) && !isReservedWord(token.text) && !next?.text.startsWith('(');
+}
 
 /** The operator at GHDL's caret and the single tokens either side of it: `sw + 1`. */
 function operandsAt(place: TypeErrorPlace): { readonly left: PlacedToken; readonly right: PlacedToken } | undefined {
@@ -318,26 +269,99 @@ function operandsAt(place: TypeErrorPlace): { readonly left: PlacedToken; readon
   const at = tokenAt(tokens, place.caret);
   const left = tokens[at - 1];
   const right = tokens[at + 1];
-  if (left === undefined || right === undefined || !OPERAND_TYPES.has(left.type) || !OPERAND_TYPES.has(right.type)) return undefined;
-  return { left, right };
+  return isOperand(left, tokens[at]) && isOperand(right, tokens[at + 2]) ? { left, right } : undefined;
 }
 
+/** The vectors that are only bits, not numbers. */
 const LOGIC_VECTOR_FAMILIES: ReadonlySet<Family> = new Set(['logicVector', 'bitVector']);
 
+/** A vector of bits as an `unsigned`, to calculate or compare with; any other value as it is. */
+function asUnsigned(value: string, family: Family): string {
+  const conversion = LOGIC_VECTOR_FAMILIES.has(family) ? sameBitsConversion(family, 'unsigned') : undefined;
+  return conversion?.(value, UNKNOWN_WIDTH) ?? value;
+}
+
+/** A calculation with a vector where the whole value is not understood: in a condition, say. */
 function vectorArithmetic(operator: string, place: TypeErrorPlace): Advice | undefined {
   const operands = operandsAt(place);
   if (operands === undefined) return undefined;
   const { left, right } = operands;
-  const isLogicVector = (token: PlacedToken) => LOGIC_VECTOR_FAMILIES.has(typeOfName(token.text, place)?.family ?? 'other');
-  const vector = [left, right].find(isLogicVector);
-  if (vector === undefined) return undefined;
+  const familyOf = (token: PlacedToken) => typeOfName(token.text, place)?.family ?? 'other';
+  const vector = [left, right].find((token) => LOGIC_VECTOR_FAMILIES.has(familyOf(token)));
+  // An `unsigned` does not calculate with a `signed`.
+  if (vector === undefined || familyOf(left) === 'signed' || familyOf(right) === 'signed') return undefined;
   // Every vector operand: `unsigned(a) + b` with `b` a vector still has no `+`.
-  const asUnsigned = (token: PlacedToken) => (isLogicVector(token) ? `unsigned(${token.text})` : token.text);
-  const expression = `${asUnsigned(left)} ${operator} ${asUnsigned(right)}`;
+  const expression = `${asUnsigned(left.text, familyOf(left))} ${operator} ${asUnsigned(right.text, familyOf(right))}`;
   const targetFamily = typeOfName(assignmentAround(place)?.targetName ?? '', place)?.family;
   const rewritten = targetFamily === 'unsigned' ? expression : `std_logic_vector(${expression})`;
   const type = typeOfName(vector.text, place)?.name ?? FAMILY_NAME.logicVector;
-  return { headline: typeText.vectorArithmetic(vector.text, type, operator, rewritten), span: { start: left.start, end: right.end } };
+  const headline = typeText.vectorArithmetic({ name: vector.text, type, operator, numeric: 'unsigned', rewritten });
+  return { headline, span: { start: left.start, end: right.end } };
+}
+
+/** An assigned value with an operator in it, and the type its target needs. */
+interface AssignedOperation {
+  readonly assignment: Assignment;
+  readonly wanted: Family;
+  readonly source: RewriteSource;
+}
+
+/** The value GHDL's caret is in, when all of it is on this line and its target has a standard type. */
+function assignedOperation(place: TypeErrorPlace): AssignedOperation | undefined {
+  const assignment = assignmentAround(place);
+  if (assignment === undefined || !assignment.isComplete) return undefined;
+  const wanted = typeOfValue(assignment.target.text, place)?.family;
+  if (wanted === undefined || !isFamily(wanted)) return undefined;
+  const { line, declarations } = place;
+  return { assignment, wanted, source: { line, declarations, value: assignment.value.text, width: widthText(assignment, place) } };
+}
+
+/** `headline`, under the whole value, with the Quick Fix when the rewrite is safe. */
+function rewriteAdvice(headline: string, rewrite: Rewrite, { assignment, wanted }: AssignedOperation, place: TypeErrorPlace): Advice {
+  const fix = rewrite.isSafe ? rewriteFix(rewrite.text, wanted, assignment, place) : undefined;
+  return { headline, span: spanOf(assignment.value), ...(fix && { fix }) };
+}
+
+/**
+ * `leds <= bv ror 1;`: `bv` has a `ror`, but its result is a `bit_vector`. `leds <=
+ * sw and bv;`: no `and` takes both. GHDL names the operator for either mistake,
+ * and the outermost one when there are several.
+ */
+function mismatchedOperation(operation: AssignedOperation, place: TypeErrorPlace): Advice | undefined {
+  const { assignment, wanted, source } = operation;
+  const rewrite = convertWhole(source, wanted) ?? convertOperands(source, wanted);
+  if (rewrite === undefined) return undefined;
+  const { text, family, conversion } = rewrite.parts[0];
+  const headline = typeText.convert(text, FAMILY_NAME[family], assignment.target.text, FAMILY_NAME[wanted], conversion);
+  return rewriteAdvice(headline, rewrite, operation, place);
+}
+
+/** `leds <= sw + 1;`: a vector has to become a number first. */
+function assignedArithmetic(operator: string, operation: AssignedOperation, place: TypeErrorPlace): Advice | undefined {
+  const rewrite = convertArithmetic(operation.source, operation.wanted);
+  if (rewrite === undefined) return undefined;
+  const { text: name, family } = rewrite.parts[0];
+  const { numeric, text: rewritten } = rewrite;
+  const headline = typeText.vectorArithmetic({ name, type: FAMILY_NAME[family], operator, numeric, rewritten });
+  return rewriteAdvice(headline, rewrite, operation, place);
+}
+
+/** `leds <= "0001" rol sw;`: the number of places has to be an `integer`. */
+function shiftCount(operation: AssignedOperation, place: TypeErrorPlace): Advice | undefined {
+  const rewrite = convertShiftCounts(operation.source, operation.wanted);
+  if (rewrite === undefined) return undefined;
+  const { text, family, conversion } = rewrite.parts[0];
+  return rewriteAdvice(typeText.shiftCount(text, FAMILY_NAME[family], rewrite.operator, conversion), rewrite, operation, place);
+}
+
+/** The advice on a whole assigned value: the only place that shows which type the operator's result has to have. */
+function assignedOperationAdvice(operator: string, place: TypeErrorPlace): Advice | undefined {
+  const operation = assignedOperation(place);
+  if (operation === undefined) return undefined;
+  const shift = shiftCount(operation, place);
+  if (shift !== undefined) return shift;
+  const hasType = typeOfValue(operation.source.value, place) !== undefined;
+  return ARITHMETIC.has(operator) && !hasType ? assignedArithmetic(operator, operation, place) : mismatchedOperation(operation, place);
 }
 
 /** `led <= (a = b);`: a condition where a `std_logic` is needed. */
@@ -361,7 +385,7 @@ function vectorWithNumber(operator: string, place: TypeErrorPlace): Advice | und
   // The operands stay where the student wrote them: `5 < sw` is not `sw < 5`.
   const inOrder = (vectorText: string, numberText: string) =>
     vector === operands.left ? `${vectorText} ${operator} ${numberText}` : `${numberText} ${operator} ${vectorText}`;
-  const asNumber = inOrder(type.family === 'logicVector' ? `unsigned(${vector.text})` : vector.text, number.text);
+  const asNumber = inOrder(asUnsigned(vector.text, type.family), number.text);
   const bits = bitsOf(Number(number.text), lengthOf(type.range));
   const asBits = bits === undefined ? undefined : inOrder(vector.text, `"${bits}"`);
   const span = { start: Math.min(vector.start, number.start), end: Math.max(vector.end, number.end) };
@@ -371,6 +395,8 @@ function vectorWithNumber(operator: string, place: TypeErrorPlace): Advice | und
 const noOperator: TypeRule = (place) => {
   const operator = NO_OPERATOR.exec(place.message)?.groups?.operator;
   if (operator === undefined) return undefined;
+  const advice = assignedOperationAdvice(operator, place);
+  if (advice !== undefined) return advice;
   if (ARITHMETIC.has(operator)) return vectorArithmetic(operator, place);
   if (RELATIONAL.has(operator)) return conditionAsBit(operator, place) ?? vectorWithNumber(operator, place);
   return undefined;
@@ -396,7 +422,7 @@ const noOverload: TypeRule = (place) => {
   const call = fn === TO_INTEGER ? callAt(place, TO_INTEGER) : undefined;
   const type = call && typeOfName(call.argument, place);
   if (call === undefined || type === undefined || !LOGIC_VECTOR_FAMILIES.has(type.family)) return undefined;
-  return { headline: typeText.needsNumericType(call.name, call.argument, type.name, `${call.name}(unsigned(${call.argument}))`), span: call.span };
+  return { headline: typeText.needsNumericType(call.name, call.argument, type.name, `${call.name}(${asUnsigned(call.argument, type.family)})`), span: call.span };
 };
 
 const castNotAllowed: TypeRule = (place) => {

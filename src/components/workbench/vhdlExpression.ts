@@ -27,6 +27,8 @@ export interface Assignment {
   readonly targetName: string;
   readonly operator: AssignmentOperator;
   readonly value: Piece;
+  /** Where the value ends is on the line: none of it is on the next. */
+  readonly isComplete: boolean;
 }
 
 /** `bits(index_value)`, `to_unsigned(5, 8)`: the name and what is between its parentheses. */
@@ -76,7 +78,7 @@ export function oneNameOf(value: string): string | undefined {
 }
 
 /** The index of the `)` that closes the `(` at `open`, in a code shape. */
-function closingParenthesis(shape: string, open: number): number | undefined {
+export function closingParenthesis(shape: string, open: number): number | undefined {
   let depth = 0;
   for (let i = open; i < shape.length; i++) {
     if (shape[i] === '(') depth++;
@@ -140,6 +142,7 @@ export function assignmentOn(line: string): Assignment | undefined {
     targetName,
     operator: operator as AssignmentOperator,
     value: pieceOf(line, valueStart, valueEnd),
+    isComplete: end !== undefined,
   };
 }
 

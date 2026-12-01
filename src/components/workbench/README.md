@@ -1058,9 +1058,18 @@ frames; runtime `LOG` lines get none) the editor also:
 - greys out errors that cannot be independent — a later error on a line that
   already has one, and messages GHDL prints only while it has lost its place
   (Rule F) — so a 20-error cascade reads as 3;
-- offers a Quick Fix when a name is assigned between the bit and std_logic types
-  (`LEDR <= brytere;` → `to_stdlogicvector(brytere)`, `typeAdvice.ts` and
-  `conversionFix.ts`), only when the name (maybe in parentheses) is the whole assigned value;
+- offers a Quick Fix when a value is assigned to another vector or bit type:
+  `LEDR <= brytere;` → `to_stdlogicvector(brytere)`, `LEDR <= count;` →
+  `std_logic_vector(count)` (`typeAdvice.ts`, `conversionFix.ts`). GHDL's misleading
+  `no function declarations for operator "ror"` gets one too: the type of the whole
+  value is worked out (`vhdlOperations.ts` parses it, `operationTypes.ts` types it), and
+  `valueRewrite.ts` converts all of it (`to_stdlogicvector(test ror 1)`), the operands
+  of another type (`SW and to_stdlogicvector(test)`), a calculation's vectors
+  (`std_logic_vector(unsigned(SW) + 1)`), or the number of places of a shift
+  (`"0001" rol to_integer(unsigned(SW))`), and type-checks the result. The same Quick
+  Fix adds `use ieee.numeric_std.all;` when the conversion needs it. Only for an
+  assignment whose value ends on its line, and not when the value is known to get
+  another number of bits than the target;
 - tints the line Rules D and E name (a blue hint, no glyph), and reveals it
   when it is within 10 lines of GHDL's.
 
