@@ -31,6 +31,7 @@ interface ContextClause {
 const CLAUSE = /^(?<keyword>library|use)\s+(?<names>.+)$/i;
 /** The words that start a primary design unit: each gets the context clauses written just before it. */
 const PRIMARY_UNIT_KEYWORDS: ReadonlySet<string> = new Set(['entity', 'package', 'configuration']);
+const ARCHITECTURE_KEYWORDS: ReadonlySet<string> = new Set(['architecture']);
 
 function codeOf(line: string): string {
   return tokenizeVhdlLine(line)
@@ -52,10 +53,21 @@ function clausesOnLine(text: string, line: number): ContextClause[] {
     });
 }
 
-/** The 1-based lines that start a primary design unit (`entity`, `package`, `package body`, `configuration`). */
-function primaryUnitStarts(lines: readonly string[]): number[] {
+/** The 1-based lines that start with one of `keywords`, up to `last`. */
+function unitStarts(lines: readonly string[], last: number, keywords: ReadonlySet<string>): number[] {
   const firstWord = (text: string) => codeOf(text).trim().split(/\s+/)[0]?.toLowerCase() ?? '';
-  return lines.flatMap((text, i) => (PRIMARY_UNIT_KEYWORDS.has(firstWord(text)) ? [i + 1] : []));
+  return lines.slice(0, last).flatMap((text, i) => (keywords.has(firstWord(text)) ? [i + 1] : []));
+}
+
+/** The clauses right above the unit that starts on line `start`, with only empty lines and comments between them. */
+function clausesAbove(lines: readonly string[], start: number): ContextClause[] {
+  const clauses: ContextClause[] = [];
+  for (let line = start - 1; line >= 1; line--) {
+    const onLine = clausesOnLine(lines[line - 1], line);
+    if (onLine.length === 0 && codeOf(lines[line - 1]).trim() !== '') break;
+    clauses.unshift(...onLine);
+  }
+  return clauses;
 }
 
 /** The context of the code on a line: the clauses that apply to it, and where its design unit starts. */
@@ -68,15 +80,18 @@ interface Context {
 /**
  * A context clause applies to the next design unit only (and that unit's architecture or
  * body), so the clauses that apply to `line` are those between the unit before its own
- * and its own. With no unit above the line, every clause above it counts.
+ * and its own, and those right above its architecture. With no unit above the
+ * line, every clause above it counts.
  */
 function contextOf(lines: readonly string[], line: number): Context {
-  const starts = primaryUnitStarts(lines).filter((start) => start <= line);
+  const starts = unitStarts(lines, line, PRIMARY_UNIT_KEYWORDS);
   const unitStart = starts[starts.length - 1];
   const after = starts[starts.length - 2] ?? 0;
   const end = unitStart ?? line;
   const clauses = lines.slice(after, end - 1).flatMap((text, i) => clausesOnLine(text, after + i + 1));
-  return { clauses, unitStart };
+  const architecture = unitStarts(lines, line, ARCHITECTURE_KEYWORDS).at(-1);
+  const hasOwnClauses = unitStart !== undefined && architecture !== undefined && architecture > unitStart;
+  return { clauses: hasOwnClauses ? [...clauses, ...clausesAbove(lines, architecture)] : clauses, unitStart };
 }
 
 function usesPackage(clauses: readonly ContextClause[], pkg: VhdlPackage): boolean {
@@ -92,16 +107,28 @@ function usesPackage(clauses: readonly ContextClause[], pkg: VhdlPackage): boole
 
 /**
  * False when the `use` clauses above `line` name parts of `pkg` (`use
- * ieee.std_logic_1164.std_logic;`) and `name` is not among them. With no clause
- * for it at all, the context may be in the entity's own file.
+ * ieee.std_logic_1164.std_logic;`) and `name` is not among them, or use a package
+ * that clashes with it, whose `name` is another one. With no clause for either,
+ * the context may be in the entity's own file.
  */
 export function mayUseName(lines: readonly string[], line: number, { pkg, name }: { readonly pkg: VhdlPackage; readonly name: string }): boolean {
-  const parts = contextOf(lines, line)
-    .clauses.filter((clause) => clause.keyword === 'use')
+  const { clauses } = contextOf(lines, line);
+  if (packagesClashingWith(pkg).some((other) => usesPackage(clauses, other))) return false;
+  const parts = clauses
+    .filter((clause) => clause.keyword === 'use')
     .flatMap((clause) => clause.names.map((used) => used.split('.')))
     .filter(([library = '', packageName = '']) => isSamePackage({ library, name: packageName }, pkg))
     .map(([, , part]) => part);
   return parts.length === 0 || parts.includes('all') || parts.includes(name.toLowerCase());
+}
+
+/**
+ * Whether the code on `line` needs a new `use` clause for `pkg`. Never with no
+ * entity or package above it: its clauses may be in the entity's own file.
+ */
+export function lacksUseClause(lines: readonly string[], line: number, pkg: VhdlPackage): boolean {
+  const { clauses, unitStart } = contextOf(lines, line);
+  return unitStart !== undefined && !usesPackage(clauses, pkg);
 }
 
 function declaresLibrary(clauses: readonly ContextClause[], library: string): boolean {

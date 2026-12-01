@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Rune Langøy
 
 import { useEffect, useRef, type RefObject } from 'react';
-import { countLines, offsetOfLine, scrollToShow, visualColumn } from './diagnosticLocation';
+import { countLines, offsetOfLine, scrollToShow, scrollToShowEnd, visualColumn } from './diagnosticLocation';
 import { measureText } from './symbols/textMetrics';
 
 let revealSeq = 0;
@@ -33,22 +33,28 @@ const LEFT_CONTEXT_CHARS = 8;
 /** Lines kept in view above and below the caret's line when it is scrolled to. */
 const CARET_CONTEXT_LINES = 2;
 
-/** Scrolls sideways just enough to show character `index` of `line`; a word already in view does not move. */
-function revealIndex(textarea: HTMLTextAreaElement, line: string, index: number): void {
+/** Where character `index` of `line` is sideways, how wide a character is, and what the textarea shows. */
+function sidewaysPlace(textarea: HTMLTextAreaElement, line: string, index: number) {
   const { paddingLeft, charWidth, tabSize } = measureText(textarea);
   const x = paddingLeft + visualColumn(line, index, tabSize) * charWidth;
-  const view = { scroll: textarea.scrollLeft, size: textarea.clientWidth };
+  return { x, charWidth, view: { scroll: textarea.scrollLeft, size: textarea.clientWidth } };
+}
+
+/** Scrolls sideways just enough to show character `index` of `line`; a word already in view does not move. */
+function revealIndex(textarea: HTMLTextAreaElement, line: string, index: number): void {
+  const { x, charWidth, view } = sidewaysPlace(textarea, line, index);
   textarea.scrollLeft = scrollToShow(x, view, LEFT_CONTEXT_CHARS * charWidth);
 }
 
-/** Scrolls just enough to show the caret, with a little code around it. */
+/** Scrolls just enough to show the caret, with the new code in front of it and a few lines around it. */
 export function showCaret(textarea: HTMLTextAreaElement): void {
   const { value, selectionStart } = textarea;
   const line = countLines(value.slice(0, selectionStart));
   const { paddingTop, lineHeight } = measureText(textarea);
   const view = { scroll: textarea.scrollTop, size: textarea.clientHeight };
   textarea.scrollTop = scrollToShow(paddingTop + (line - 1) * lineHeight, view, CARET_CONTEXT_LINES * lineHeight);
-  revealIndex(textarea, lineText(value, line), selectionStart - offsetOfLine(value, line));
+  const { x, charWidth, view: sideways } = sidewaysPlace(textarea, lineText(value, line), selectionStart - offsetOfLine(value, line));
+  textarea.scrollLeft = scrollToShowEnd(x, sideways, charWidth);
 }
 
 function lineText(content: string, line: number): string {

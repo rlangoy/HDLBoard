@@ -60,8 +60,7 @@ export interface Span {
  * A change HDLBoard can make for the student, like VS Code's Quick Fix: add the
  * missing `use` clause, or insert the `begin` an architecture's statements lack,
  * or put it in place of the misspelled word written there, or name the entity
- * an architecture meant, or convert an assigned value between the bit and
- * std_logic types.
+ * an architecture meant, or convert an assigned value to the type it needs.
  */
 export type QuickFix =
   | { readonly kind: 'addUseClause'; readonly pkg: VhdlPackage }

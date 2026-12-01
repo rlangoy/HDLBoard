@@ -127,6 +127,14 @@ const NEW_CODE = [
   'src/components/workbench/verilogModuleLookup.ts',
   'src/components/workbench/verilogModuleLookup.test.ts',
   'src/components/workbench/verilogDirectives.ts',
+  // The type of an assigned value, and the conversions it needs (typeAdvice.ts).
+  'src/components/workbench/typeFamilies.ts',
+  'src/components/workbench/vhdlOperations.ts',
+  'src/components/workbench/vhdlOperations.test.ts',
+  'src/components/workbench/operationTypes.ts',
+  'src/components/workbench/operationTypes.test.ts',
+  'src/components/workbench/valueRewrite.ts',
+  'src/components/workbench/operationFix.test.ts',
   // Simulation-only code in designs: the design check (docs/impl_sim_only_warnings.md).
   'src/components/workbench/simOnly/**/*.ts',
   'src/components/workbench/simOnly/**/*.tsx',

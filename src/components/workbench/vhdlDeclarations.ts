@@ -27,10 +27,10 @@ export interface DeclaredRange {
   readonly length?: number;
 }
 
-/** What advice needs to know of a type; `name` is as the student wrote it. */
+/** What advice needs to know of a type; `name` is as the student wrote it, `base` what a subtype is a subtype of. */
 export type ObjectType =
-  | { readonly kind: 'vector'; readonly name: string; readonly range?: DeclaredRange; readonly element?: string }
-  | { readonly kind: 'number'; readonly name: string; readonly range?: DeclaredRange }
+  | { readonly kind: 'vector'; readonly name: string; readonly base?: string; readonly range?: DeclaredRange; readonly element?: string }
+  | { readonly kind: 'number'; readonly name: string; readonly base?: string; readonly range?: DeclaredRange }
   | { readonly kind: 'enumeration'; readonly name: string; readonly literals: readonly string[] }
   | { readonly kind: 'scalar'; readonly name: string };
 
@@ -136,6 +136,7 @@ const SUBTYPE_INDICATION = /^(?<base>\w+)\s*(?:\((?<constraint>.*)\))?\s*(?:rang
 const OBJECT_DECLARATION = /\b(?<objectClass>signal|variable|constant)\s+(?<names>\w+(?:\s*,\s*\w+)*)\s*:(?!=)/gi;
 const INTERFACE_LIST = /\b(?:(?<list>port|generic)\s*\(|(?:function|procedure)\s+\w+\s*\()/gi;
 const INTERFACE_ITEM = /^\s*(?:signal|variable|constant|file)?\s*(?<names>\w+(?:\s*,\s*\w+)*)\s*:(?!=)(?<rest>[\s\S]*)$/i;
+const FUNCTION = /\bfunction\s+(?<name>\w+)/gi;
 const LOOP_PARAMETER = /\bfor\s+(?<name>\w+)\s+in\s+(?<range>[^;]+?)\s+(?<statement>loop|generate)\b/gi;
 const ARRAY_TYPE = /\btype\s+(?<name>\w+)\s+is\s+array\s*\((?<range>[^;]*?)\)\s*of\s+(?<element>[^;]+);/gi;
 const ENUMERATION_TYPE = /\btype\s+(?<name>\w+)\s+is\s+\((?<literals>[^;]*?)\)\s*;/gi;
@@ -274,6 +275,11 @@ export class VhdlDeclarations {
     return above[0] ?? same.sort((a, b) => a.line - b.line)[0];
   }
 
+  /** Whether the file has a function of its own by this name: a call of it may not be the library's. */
+  declaresFunction(name: string): boolean {
+    return [...this.code.matchAll(FUNCTION)].some((match) => match.groups?.name.toLowerCase() === name.toLowerCase());
+  }
+
   /** The objects whose declaration starts on 1-based `line`. */
   declaredOn(line: number): DeclaredObject[] {
     return this.objects.filter((object) => object.line === line);
@@ -376,7 +382,7 @@ export class VhdlDeclarations {
       case 'subtype': {
         const resolved = this.typeOf(declared.indication, line, depth + 1);
         if (resolved === undefined || resolved.kind === 'enumeration' || resolved.kind === 'scalar') return resolved;
-        return { ...resolved, name, range: constrained(resolved.range) };
+        return { ...resolved, name, base: resolved.base ?? resolved.name, range: constrained(resolved.range) };
       }
     }
   }
