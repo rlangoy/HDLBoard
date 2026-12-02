@@ -255,6 +255,28 @@ interface VectorArithmetic {
   readonly operator: string;
   readonly numeric: 'unsigned' | 'signed';
   readonly rewritten: string;
+  /** When the calculation is widened to the bits of its target. */
+  readonly widenedTo?: TargetBits;
+}
+
+/** A target, and its number of bits. */
+interface TargetBits {
+  readonly target: string;
+  readonly bits: number;
+}
+
+/** A value of one type converted to the target's, with `resize` to the target's bits. */
+interface WidenedConversion {
+  readonly value: string;
+  readonly valueType: string;
+  readonly targetType: string;
+  readonly widenedTo: TargetBits;
+  readonly conversion: string;
+}
+
+/** ` in the 10 bits of `LEDR``, when a calculation is widened to its target. */
+function inBits(widenedTo: TargetBits | undefined): string {
+  return widenedTo === undefined ? '' : ` in the ${widenedTo.bits} bits of ${code(widenedTo.target)}`;
 }
 
 /** Numbers of two types, `unsigned` and `signed`, calculated with into the `integer` `target`. */
@@ -272,6 +294,9 @@ interface MixedNumbers {
 export const typeText = {
   convert: (value: string, valueType: string, target: string | undefined, targetType: string, conversion: string): string =>
     `${code(value)} is ${typeWithArticle(valueType)}, but ${needs(target, targetType)} — convert it: ${code(conversion)}.`,
+  /** As `convert`, into a target with more bits: the number is not cut, it gets every bit of the target. */
+  convertWidened: ({ value, valueType, targetType, widenedTo, conversion }: WidenedConversion): string =>
+    `${code(value)} is ${typeWithArticle(valueType)}, but ${needs(widenedTo.target, targetType)} — convert it, with ${code('resize')} to its ${widenedTo.bits} bits: ${code(conversion)}.`,
   noConversion: (value: string, valueType: string, target: string | undefined, targetType: string): string =>
     `${code(value)} is ${typeWithArticle(valueType)}, but ${needs(target, targetType)} — VHDL never converts between types by itself.`,
   bitToVector: (value: string, target: string, oneBit: string, everyBit: string): string =>
@@ -293,8 +318,8 @@ export const typeText = {
     bit === undefined
       ? `${code(literal)} is a vector (double quotes), but a single bit is needed here.`
       : `${code(literal)} in double quotes is a vector — a single bit is written in single quotes: ${code(`'${bit}'`)}.`,
-  vectorArithmetic: ({ name, type, operator, numeric, rewritten }: VectorArithmetic): string =>
-    `${code(name)} is ${typeWithArticle(type)}, which has no ${code(operator)} — calculate with ${code(numeric)}: ${code(rewritten)}.`,
+  vectorArithmetic: ({ name, type, operator, numeric, rewritten, widenedTo }: VectorArithmetic): string =>
+    `${code(name)} is ${typeWithArticle(type)}, which has no ${code(operator)} — calculate with ${code(numeric)}${inBits(widenedTo)}: ${code(rewritten)}.`,
   mixedNumbers: ({ numbers, operator, target, rewritten }: MixedNumbers): string => {
     const named = numbers.map(({ name, type }) => `${code(name)} is ${typeWithArticle(type)}`).join(' and ');
     return `${named}, and no ${code(operator)} takes both — ${code(target)} is an ${code('integer')}, so make each an ${code('integer')} first: ${code(rewritten)}.`;
@@ -302,6 +327,14 @@ export const typeText = {
   /** As `vectorArithmetic`, into the `integer` `target`: each vector is made a number. */
   integerArithmetic: ({ name, type, operator, rewritten }: VectorArithmetic, target: string): string =>
     `${code(name)} is ${typeWithArticle(type)}, which has no ${code(operator)} — ${code(target)} is an ${code('integer')}, so make each vector an ${code('integer')} first: ${code(rewritten)}.`,
+  /** Added after a rewrite whose number may be below 0: GHDL stops the run at `unsigned + (-1)`. */
+  negativeNextToUnsigned: (number: string): string =>
+    `${code(number)} may be below 0, and an ${code('unsigned')} calculates only with a ${code('natural')} — make ${code(number)} one.`,
+  /** Added after a rewrite with a number in `*`, `/`, `mod` or `rem` that may not fit in the bits of the vector next to it. */
+  numberCut: (number: string, vector: string, bits: number | undefined): string =>
+    `numeric_std first cuts ${code(number)} to the ${bits === undefined ? '' : `${bits} `}bits of ${code(vector)}, and it may not fit.`,
+  /** Added after a rewrite that cannot be calculated in the bits of its target. */
+  otherBits: (bits: number, target: string, targetBits: number): string => `It has ${bits} bits, but ${code(target)} has ${targetBits}.`,
   shiftCount: (count: string, type: string, operator: string, conversion: string): string =>
     `${code(operator)} needs an ${code('integer')} as the number of places, but ${code(count)} is ${typeWithArticle(type)} — convert it: ${code(conversion)}.`,
   conditionAsBit: (condition: string, type: string, statement: string): string =>
