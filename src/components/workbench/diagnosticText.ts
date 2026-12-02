@@ -180,6 +180,15 @@ function bitCount(n: number): string {
  * never the object, its limit or the value. Each says what went outside what, then
  * what to do.
  */
+/** A shorter vector assigned to a longer one, and the statement that fits. */
+interface LengthAsNumber {
+  readonly target: string;
+  readonly targetBits: number;
+  readonly value: string;
+  readonly valueBits: number;
+  readonly statement: string;
+}
+
 export const rangeText = {
   indexOutside: (index: number, array: string, range: string, low: number, high: number): string =>
     `Index ${index} is outside ${code(array)}, which has indexes ${range} — an index of ${code(array)} must be from ${low} to ${high}.`,
@@ -215,6 +224,9 @@ export const rangeText = {
     const mismatch = `${code(target)} has ${bitCount(targetBits)} but ${code(value)} has ${bitCount(valueBits)} — both sides of an assignment need the same number of bits.`;
     return fitting === undefined ? mismatch : `${mismatch} For example: ${code(fitting)}`;
   },
+  /** As `lengthMismatch`, with the shorter `value` read as a whole number and written in the bits of `target`. */
+  lengthAsNumber: ({ target, targetBits, value, valueBits, statement }: LengthAsNumber): string =>
+    `${rangeText.lengthMismatch(target, targetBits, value, valueBits)} Read ${code(value)} as a whole number with ${code('to_integer')}, and write it in ${bitCount(targetBits)} with ${code('to_unsigned')}: ${code(statement)} — the ${bitCount(targetBits - valueBits)} on the left become 0.`,
   lengthUnknown: (target: string, bits: number, range: string): string =>
     `${code(target)} has ${bitCount(bits)} (${range}), so the value assigned to it must have exactly ${bitCount(bits)} too.`,
   numberAbove: (value: string, target: string, low: number, high: number): string =>

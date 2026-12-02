@@ -36,6 +36,7 @@ import {
   type NamedPart,
   type Piece,
 } from './vhdlExpression';
+import { integerRoundTrip } from './integerRoundTrip';
 import { resizedCalculation } from './valueRewrite';
 
 /** The file a check failed in, read once for all its errors. */
@@ -300,6 +301,16 @@ function lengthAdvice({ assignment }: VectorAssignment, check: FailedCheck, head
   return { headline, span: spanOf(assignment.value), ...hint };
 }
 
+/** A shorter `std_logic_vector` into a longer one: the Quick Fix reads it as a whole number and writes that in the target's bits. */
+function roundTripAdvice(vector: VectorAssignment, check: FailedCheck): Advice | undefined {
+  const { assignment } = vector;
+  const roundTrip = integerRoundTrip(assignment, check);
+  if (roundTrip === undefined) return undefined;
+  const { statement, fix, targetBits, valueBits } = roundTrip;
+  const headline = rangeText.lengthAsNumber({ target: assignment.target.text, targetBits, value: assignment.value.text, valueBits, statement });
+  return { ...lengthAdvice(vector, check, headline), fix };
+}
+
 /**
  * Both widths are known and differ. GHDL evaluates a slice before it compares
  * widths, so the mismatch is the failed check only when every slice on the line
@@ -314,7 +325,7 @@ const knownLengthMismatch: CheckRule = (check) => {
   const { assignment, targetBits, valueBits } = vector;
   const mayLeave = slices.find((slice) => slice.kind === 'mayLeave');
   const mismatch = (fitting?: string) => rangeText.lengthMismatch(assignment.target.text, targetBits, assignment.value.text, valueBits, fitting);
-  if (mayLeave?.kind !== 'mayLeave') return lengthAdvice(vector, check, mismatch(fittingStatement(assignment, targetBits, valueBits, check)));
+  if (mayLeave?.kind !== 'mayLeave') return roundTripAdvice(vector, check) ?? lengthAdvice(vector, check, mismatch(fittingStatement(assignment, targetBits, valueBits, check)));
   const { part, range, names } = mayLeave;
   const alsoSlice = rangeText.sliceMustAlsoStayInside(part.whole.text, part.name.text, range, names);
   return lengthAdvice(vector, check, `${mismatch()} ${alsoSlice}`);
