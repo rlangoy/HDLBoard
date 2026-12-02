@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Rune Langøy
+
+/**
+ * The Quick Fix that writes a new value in place of an assigned one, with the
+ * `use` clause it needs: shared by the advice on type errors (typeAdvice.ts) and
+ * on failed range checks (rangeAdvice.ts). Pure.
+ */
+
+import type { QuickFix } from './diagnosticAdvice';
+import { canBe, mayHaveSameBits, typeOfValue } from './operationTypes';
+import type { Family } from './typeFamilies';
+import { lacksUseClause, mayUseName } from './useClauseFix';
+import type { VhdlDeclarations } from './vhdlDeclarations';
+import { namedParts, widthOf, type Assignment } from './vhdlExpression';
+import { packageDeclaring, type VhdlPackage } from './vhdlPackages';
+
+/** The line an assignment is on, in its file. */
+export interface AssignmentPlace {
+  readonly lines: readonly string[];
+  readonly declarations: VhdlDeclarations;
+  /** 1-based. */
+  readonly line: number;
+}
+
+/** The value to write, and the type it must have: that of the target. */
+export interface Rewritten {
+  readonly text: string;
+  readonly wanted: Family;
+}
+
+/** The library functions `value` calls, each with its package. */
+function libraryCallsIn(value: string): { readonly pkg: VhdlPackage; readonly name: string }[] {
+  return namedParts(value).flatMap(({ name }) => {
+    const pkg = packageDeclaring(name.text);
+    return pkg === undefined ? [] : [{ pkg, name: name.text }];
+  });
+}
+
+/**
+ * The Quick Fix that writes `rewritten.text` as the assigned value, with the `use` clause
+ * it needs. Only when all of the old value is on this line, and the new one has
+ * the type `wanted`, has no other number of bits than the target when both are
+ * known, and calls no function the file's `use` clauses rule out.
+ */
+export function rewriteFix({ text: rewritten, wanted }: Rewritten, assignment: Assignment, place: AssignmentPlace): QuickFix | undefined {
+  const { target, value, isComplete } = assignment;
+  const { lines, line, declarations } = place;
+  const type = typeOfValue(rewritten, place);
+  const fitsTarget = canBe(type, wanted) && mayHaveSameBits(type?.bits, widthOf(target.text, line, declarations));
+  const calls = libraryCallsIn(rewritten);
+  if (!isComplete || !fitsTarget || !calls.every((call) => mayUseName(lines, line, call))) return undefined;
+  const pkg = calls.find((call) => lacksUseClause(lines, line, call.pkg))?.pkg;
+  return { kind: 'convertValue', written: value.text, start: value.start, conversion: rewritten, ...(pkg && { pkg }) };
+}

@@ -10,10 +10,11 @@
  * Measured on GHDL 6.0.0 (docs/editor_diagnostics_range_and_type_advice.md). Pure.
  */
 
+import { rewriteFix } from './assignmentFix';
 import type { Advice, QuickFix, Span } from './diagnosticAdvice';
 import { typeText } from './diagnosticText';
 import type { CheckedFile } from './rangeAdvice';
-import { canBe, isFamily, mayHaveSameBits, typeOfValue } from './operationTypes';
+import { isFamily, typeOfValue } from './operationTypes';
 import {
   callConversion,
   conversionBetween,
@@ -28,7 +29,6 @@ import {
   type Family,
   type KnownType,
 } from './typeFamilies';
-import { lacksUseClause, mayUseName } from './useClauseFix';
 import {
   convertArithmetic,
   convertOperands,
@@ -44,7 +44,6 @@ import { boundsOf, lengthOf, type PortMode } from './vhdlDeclarations';
 import { assignmentOn, codeShape, namedParts, widthOf, withoutOuterParentheses, type Assignment } from './vhdlExpression';
 import { tokenizeVhdlLine, type Token } from './vhdlHighlight';
 import { ARITHMETIC_OPERATORS } from './vhdlOperations';
-import { packageDeclaring, type VhdlPackage } from './vhdlPackages';
 import { isReservedWord } from './vhdlWords';
 
 /** A port of an entity in the project: a port map's widths, and which way it goes. */
@@ -159,31 +158,6 @@ function bitWidthAdvice(value: string, from: KnownType, wanted: KnownType, assig
   return undefined;
 }
 
-/** The library functions `value` calls, each with its package. */
-function libraryCallsIn(value: string): { readonly pkg: VhdlPackage; readonly name: string }[] {
-  return namedParts(value).flatMap(({ name }) => {
-    const pkg = packageDeclaring(name.text);
-    return pkg === undefined ? [] : [{ pkg, name: name.text }];
-  });
-}
-
-/**
- * The Quick Fix that writes `rewritten` as the assigned value, with the `use` clause
- * it needs. Only when all of the old value is on this line, and the new one has
- * the type `wanted`, has no other number of bits than the target when both are
- * known, and calls no function the file's `use` clauses rule out.
- */
-function rewriteFix(rewritten: string, wanted: Family, assignment: Assignment, place: TypeErrorPlace): QuickFix | undefined {
-  const { target, value, isComplete } = assignment;
-  const { lines, line, declarations } = place;
-  const type = typeOfValue(rewritten, place);
-  const fitsTarget = canBe(type, wanted) && mayHaveSameBits(type?.bits, widthOf(target.text, line, declarations));
-  const calls = libraryCallsIn(rewritten);
-  if (!isComplete || !fitsTarget || !calls.every((call) => mayUseName(lines, line, call))) return undefined;
-  const pkg = calls.find((call) => lacksUseClause(lines, line, call.pkg))?.pkg;
-  return { kind: 'convertValue', written: value.text, start: value.start, conversion: rewritten, ...(pkg && { pkg }) };
-}
-
 /** What an assigned name is converted to: the target's type, and its number of bits when known. */
 interface ConversionTarget {
   readonly family: Family;
@@ -239,7 +213,7 @@ function nameFix(name: string, from: KnownType, to: Family, place: TypeErrorPlac
     sameBitsConversion(from.family, to)?.(written, UNKNOWN_WIDTH) ??
     numberToVector(written, from, target) ??
     vectorToNumber(written, from, target);
-  const fix = conversion === undefined ? undefined : rewriteFix(conversion, to, assignment, place);
+  const fix = conversion === undefined ? undefined : rewriteFix({ text: conversion, wanted: to }, assignment, place);
   return fix && { fix, ...(widened && { widenedTo: target.bits }) };
 }
 
@@ -380,7 +354,7 @@ function assignedOperation(place: TypeErrorPlace): AssignedOperation | undefined
 
 /** `headline`, under the whole value, with the Quick Fix when the rewrite is safe. */
 function rewriteAdvice(headline: string, rewrite: Rewrite, { assignment, wanted }: AssignedOperation, place: TypeErrorPlace): Advice {
-  const fix = rewrite.isSafe ? rewriteFix(rewrite.text, wanted, assignment, place) : undefined;
+  const fix = rewrite.isSafe ? rewriteFix({ text: rewrite.text, wanted }, assignment, place) : undefined;
   const notes = rewriteNotes(rewrite, assignment, place).map((note) => ` ${note}`);
   return { headline: `${headline}${notes.join('')}`, span: spanOf(assignment.value), ...(fix && { fix }) };
 }

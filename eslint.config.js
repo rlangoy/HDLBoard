@@ -134,6 +134,9 @@ const NEW_CODE = [
   'src/components/workbench/operationTypes.ts',
   'src/components/workbench/operationTypes.test.ts',
   'src/components/workbench/valueRewrite.ts',
+  'src/components/workbench/assignmentFix.ts',
+  'src/components/workbench/integerRoundTrip.ts',
+  'src/components/workbench/integerRoundTrip.test.ts',
   'src/components/workbench/operationFix.test.ts',
   // Simulation-only code in designs: the design check (docs/impl_sim_only_warnings.md).
   'src/components/workbench/simOnly/**/*.ts',

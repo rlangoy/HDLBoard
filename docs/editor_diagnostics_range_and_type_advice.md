@@ -266,6 +266,52 @@ changes needed; a fuzz run then found `16` cut to 0 before a `mod`. Rounds 7 and
 `natural` name there too, and the same in fixes of the target's width, which moved the
 check into `riskyNumberIn` for all of them. Round 9: no changes needed.
 
+### 1.6 A shorter `std_logic_vector` into a longer one, through an `integer` (2026-12-02)
+
+`LEDR <= SW(9 downto 3);`, with `LEDR` and `SW` of 10 bits, is analysed with only a
+warning (`value constraints don't match target ones`), and the run stops at 0 ns with
+`bound check failure`. The advice said that the two sides need the same number of bits,
+with no example and no Quick Fix. It now offers a round trip through an `integer`: the value is read as a whole number and written in the target's bits.
+
+| The value | Fixed |
+|---|---|
+| `LEDR <= SW(9 downto 3);` | `LEDR <= std_logic_vector(to_unsigned(to_integer(unsigned(SW(9 downto 3))), 10));` |
+| `LEDR(9 downto 2) <= SW(5 downto 0);` | `LEDR(9 downto 2) <= std_logic_vector(to_unsigned(to_integer(unsigned(SW(5 downto 0))), 8));` |
+| `LEDR <= up;` (`std_logic_vector(0 to 6)`) | `LEDR <= std_logic_vector(to_unsigned(to_integer(unsigned(up)), 10));` |
+| `wide <= word31;` (41 and 31 bits) | `wide <= std_logic_vector(to_unsigned(to_integer(unsigned(word31)), 41));` |
+
+The message: *"`LEDR` has 10 bits but `SW(9 downto 3)` has 7 bits — both sides of an
+assignment need the same number of bits. Read `SW(9 downto 3)` as a whole number with
+`to_integer`, and write it in 10 bits with `to_unsigned`: `…` — the 3 bits on the left
+become 0."* The value is read as an `unsigned`: the bits on the left are zeros, never
+copies of a sign bit. The same Quick Fix adds `use ieee.numeric_std.all;` when the file
+lacks it.
+
+The rules (`integerRoundTrip.ts`; the gates are `rewriteFix` in `assignmentFix.ts`,
+shared with the type errors' Quick Fixes):
+
+- both sides are `std_logic_vector` (or `std_ulogic_vector`) of known bits, the value
+  has 1 to 31 bits (`to_integer` gives a `natural`), and fewer than the target;
+- the value is a name or a slice with numbers for its ends (`SW(9 downto 3)`): a call or a
+  calculation may fail itself (`to_unsigned(i, 4)` with `i = -1`), and would after the
+  fix too;
+- the value is all the statement assigns: a run's failed check names only the line, and
+  in `LEDR <= a when s = '1' else b;` it may have been `b`;
+- no slice on the line may have left its vector (`SW(i downto 0)`);
+- the use clauses allow `to_integer`, `to_unsigned` and `unsigned` (not with
+  `std_logic_arith`).
+
+A longer value keeps its example of the low bits (`SW(3 downto 0)`), with no Quick Fix:
+`to_unsigned` would cut it, with only a warning.
+
+Measured on GHDL 6.0.0 with `--std=08`: every fixed line above, run for all 1 024 values
+of `SW`, gave the value zero-extended. `to_integer` turns a vector with `U`, `X`, `Z`,
+`W` or `-` into 0 (and warns, `metavalue detected, returning 0`), so a `U` in a
+signal that is never given a value shows as 0, where `resize` would keep the `U`.
+HDLBoard's testbench starts the switches at `'0'` (`server/src/engines/vhdlBoardText.ts`),
+so `SW` never has one. The round trip was chosen on purpose, as the teacher asked for it;
+`resize` stays the fix for `unsigned` and `signed` values (§ 1.5).
+
 ## 2. How the advice is found
 
 Three pure modules read what advice needs from the source, by pattern, and give up
@@ -349,6 +395,13 @@ Where it plugs in:
   assignment between equal types would (`N - 1 downto 0` to `M - 1 downto 0`).
 - **A value on more than one line**, or after `else` in a conditional assignment, gets
   no conversion for its operators.
+- **An architecture in a file of its own.** A Quick Fix that needs numeric_std adds its
+  `use` clause only in a file with an entity or package above the line: an
+  architecture alone takes its context from its entity's file, which the Quick Fix does
+  not read. If that file lacks the clause too, the fixed line does not compile. This
+  holds for every Quick Fix in this document (`lacksUseClause` in `useClauseFix.ts`).
+- **A shorter value that is more than a name or a slice** (a concatenation, a call), or in
+  a conditional assignment, gets no round trip through an `integer` (§ 1.6).
 - **`division by 0`**: GHDL prints no place, so there is no line to mark.
 - **Other GHDL back ends.** Linux packages and the Docker image may use the LLVM or GCC
   back end; their run-time text was not measured. A message in another shape is shown
