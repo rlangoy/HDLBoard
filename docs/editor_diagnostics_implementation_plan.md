@@ -513,7 +513,7 @@ student, kept apart so parsing and storage never format anything and the
 wording can change without touching them):
 
 - `describeLine(lineDiagnostic): string` builds the tooltip text. It lists **every kept message** on the line (up to the cap), errors first and then warnings, each group in arrival order. Each message is `error: …` / `warning: …`, with each detail on its own line indented by two spaces.
-- `inlineText(lineDiagnostic): string` builds the text at the end of the line: the **first message in the same order** (the first error that arrived, or the first warning if the line has no error), truncated to `INLINE_MESSAGE_MAX_CHARS = 120` with `…`, plus ` (+N more)` when there are more messages.
+- `inlineText(lineDiagnostic): string` builds the text at the end of the line: the **first message in the same order** (the first error that arrived, or the first warning if the line has no error), plus ` (+N more)` when there are more messages. It is never cut (2026-12-02): when it is not seen whole after the code, `extraRows.ts` wraps it on rows of its own below the line.
 - `summarize(fileName, lines): string` builds the screen-reader and status summary: `''` when empty, else e.g. `syntax.vhdl: 2 errors, 1 warning. First on line 13: ';' expected at end of signal assignment. Click or type in the file to clear the markers.` Use singular and plural correctly.
 
 Position helpers (`countLines`, `isLineInFile`, `offsetOfLine`,
@@ -806,7 +806,7 @@ this work.
 | General → *Keep it simple* | Whole-line markers (D3), clear-on-interaction instead of position remapping (D4), no protocol change (D1). |
 | General → *Boy scout rule* | Extract `EditorGutter` while touching the gutter; name `--wb-code-pad-x`; move `filesRef` above `getClient` (§ 7 step 3.3). Do not refactor anything else. |
 | General → *Always find root cause* | A marker on the wrong line is fixed in the parser or locator, never patched in the UI. |
-| Design → *Keep configurable data at high levels* | All limits are named constants at the top of their module (`MAX_MESSAGES_PER_LINE`, `MAX_MARKED_LINES_PER_FILE`, `INLINE_MESSAGE_MAX_CHARS`); all colours are CSS tokens on `.wb`. |
+| Design → *Keep configurable data at high levels* | All limits are named constants at the top of their module (`MAX_MESSAGES_PER_LINE`, `MAX_MARKED_LINES_PER_FILE`); all colours are CSS tokens on `.wb`. |
 | Design → *Prefer polymorphism to if/else or switch* | `RECOGNIZERS` table (§ 4.2); severity maps are `Record`s, not `switch`es. |
 | Design → *Use dependency injection* | Pure functions receive the snapshot and current files as arguments; nothing reads module-level state. |
 | Design → *Law of Demeter* | `CodeEditor` receives `DiagnosticsByFile` and callbacks. It never sees the snapshot, the parser or the client. |
@@ -1034,7 +1034,7 @@ Build small snapshots inline (two or three files with short `content`).
 | S-9 | `addToFiles` does not mutate its input | input deep-equal to a copy taken before |
 | S-10 | `countSeverities` | `{ errors: 2, warnings: 1 }` for a fixture |
 | S-11 | `inlineText` with 3 messages | first message + ` (+2 more)` |
-| S-12 | `inlineText` of a 200-char message | 120 chars ending in `…` |
+| S-12 | `inlineText` of a 200-char message | the whole message, never cut with `…` (wrapped below the line instead) |
 | S-13 | `describeLine` with a detail | `error: …\n  <detail>` |
 | S-14 | `summarize` with none | `''` |
 | S-15 | `summarize` with 1 error | singular `1 error` |

@@ -1067,9 +1067,11 @@ frames; runtime `LOG` lines get none) the editor also:
   of another type (`SW and to_stdlogicvector(test)`), a calculation's vectors
   (`std_logic_vector(unsigned(SW) + 1)`), or the number of places of a shift
   (`"0001" rol to_integer(unsigned(SW))`), and type-checks the result. The same Quick
-  Fix adds `use ieee.numeric_std.all;` when the conversion needs it. Only for an
-  assignment whose value ends on its line, and not when the value is known to get
-  another number of bits than the target;
+  Fix adds `use ieee.numeric_std.all;` when the conversion needs it. A calculation
+  with fewer bits than its target is calculated in the target's bits
+  (`std_logic_vector(resize(unsigned(SW(3 downto 0)), 10) + resize(unsigned(SW(7 downto 4)), 10))`).
+  Only for an assignment whose value ends on its line, and not when the new value
+  still has another number of bits than the target (the message then says so);
 - tints the line Rules D and E name (a blue hint, no glyph), and reveals it
   when it is within 10 lines of GHDL's.
 

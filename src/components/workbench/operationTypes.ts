@@ -11,7 +11,7 @@
 
 import type { VhdlDeclarations } from './vhdlDeclarations';
 import { isRangeText, namedParts, splitTopLevel, widthOf, withoutOuterParentheses, type NamedPart } from './vhdlExpression';
-import { elementOf, ONE_BIT_FAMILIES, standardFamily, VECTOR_FAMILIES, type Family } from './typeFamilies';
+import { elementOf, NUMERIC_FAMILIES, ONE_BIT_FAMILIES, standardFamily, VECTOR_FAMILIES, type Family } from './typeFamilies';
 import { LOGICAL_OPERATORS, MULTIPLYING_OPERATORS, parseOperations, SHIFT_OPERATORS, type Expression } from './vhdlOperations';
 
 /** A literal takes its type from what is next to it: `"01"` and `'1'` may be bits or std_logic. */
@@ -35,10 +35,12 @@ export interface ValuePlace {
   readonly declarations: VhdlDeclarations;
 }
 
-const NUMERIC_FAMILIES: ReadonlySet<ValueType['family']> = new Set(['unsigned', 'signed']);
-
 function isVector({ family }: ValueType): boolean {
   return VECTOR_FAMILIES.has(family as Family);
+}
+
+function isNumeric({ family }: ValueType): boolean {
+  return NUMERIC_FAMILIES.has(family as Family);
 }
 
 function isOneBit({ family }: ValueType): boolean {
@@ -107,7 +109,7 @@ const concatenation: BinaryRule = (left, right) => {
 /** `count + 1`, `count + carry`: the longest vector's number of bits; a number or a single bit adds none. */
 const adding = eitherOrder((left, right) => {
   if (left.family === 'integer' && right.family === 'integer') return left;
-  if (!NUMERIC_FAMILIES.has(left.family)) return undefined;
+  if (!isNumeric(left)) return undefined;
   if (right.family === 'integer' || right.family === 'logic') return left;
   return right.family === left.family ? { family: left.family, bits: combinedBits(left, right, Math.max) } : undefined;
 });
@@ -126,7 +128,7 @@ function multiplying(operator: string, left: ValueType, right: ValueType): Value
   if (bothIntegers) return left;
   const vector = left.family === 'integer' ? right : left;
   const takes = ({ family }: ValueType) => family === vector.family || family === 'integer';
-  if (!NUMERIC_FAMILIES.has(vector.family) || !takes(left) || !takes(right)) return undefined;
+  if (!isNumeric(vector) || !takes(left) || !takes(right)) return undefined;
   const sized = (operand: ValueType) => (operand.family === 'integer' ? vector : operand);
   return { family: vector.family, bits: combinedBits(sized(left), sized(right), MULTIPLYING_BITS[operator]) };
 }

@@ -85,7 +85,7 @@ fail with this message, always exactly one per statement. With more than one ope
 | `bit` / `std_logic` | the other | `to_stdulogic(…)` / `to_bit(…)` | `and` … `xnor`, `not` |
 | `unsigned`, `signed` | `std_logic_vector` | `std_logic_vector(…)` | all of the above, `+ - * / mod rem`; `-` and `abs` in front of a `signed` |
 | `std_logic_vector` | `unsigned`, `signed` | `unsigned(…)`, `signed(…)` | `and` … `xnor`, `not`, the four shifts, `&` |
-| `unsigned`, `signed` | `integer` | `to_integer(…)` | message only: the result may already have wrapped |
+| `unsigned`, `signed` | `integer` | `to_integer(…)` | message only: the result may already have wrapped (vectors without the operator: § 1.4) |
 
 Wrapping the whole value is not enough when:
 
@@ -104,8 +104,9 @@ Wrapping the whole value is not enough when:
   once the design has an array of vectors, for `a & b` may be one of those;
   `signed(enable nand "0001")` always is. A function's parameter settles it, a cast does
   not, so such operands are converted one by one.
-- **The number of bits changes.** `u * u` has twice as many bits: the message shows the
-  conversion, but there is no Quick Fix.
+- **The number of bits changes.** `u * u` has twice as many bits. Into a target with
+  more bits the calculation is widened (§ 1.5); into one with fewer the message shows
+  the conversion, but there is no Quick Fix.
 - **A number is negative.** `-1 + u` compiles and fails when it runs.
 
 `to_bit` and `to_bitvector` make `X`, `Z` and the other values that are neither 0 nor
@@ -120,10 +121,150 @@ architecture count too. A function in the file with the name of a library functi
 do something else, so its calls have no known type and no conversion uses that name.
 
 `to_integer` fails at run time above 2147483647, so a number of places with more than 31
-bits gets the message without the Quick Fix.
+bits, or a number of bits that is not known (set by a generic), gets the message without
+the Quick Fix.
 
 Comparisons are not included: their result is a `boolean`, which has its own advice.
 Neither are `?=`, `**` and VHDL-2008's one-operand `and`/`or`.
+
+### 1.4 Calculating into an `integer`, and an `integer` onto the LEDs (2026-12-02)
+
+A student wrote, with `signal sum : integer range 0 to 8;`:
+
+```vhdl
+sum <= SW(3 downto 0) + SW(7 downto 4);                 -- no function declarations for operator "+"
+LEDR <= sum;                                            -- can't match "sum" with type array type "STD_ULOGIC_VECTOR"
+```
+
+Both had a message and no Quick Fix. The first message suggested
+`to_integer(unsigned(SW(3 downto 0)) + unsigned(SW(7 downto 4)))`, which compiles but adds
+in 4 bits: 15 + 15 wraps to 14 before it becomes a number. With an `integer` target each
+vector becomes an `integer` on its own, and the numbers are added:
+
+| The value | Fixed |
+|---|---|
+| `sum <= SW(3 downto 0) + SW(7 downto 4);` | `sum <= to_integer(unsigned(SW(3 downto 0))) + to_integer(unsigned(SW(7 downto 4)));` |
+| `LEDR <= sum;` | `LEDR <= std_logic_vector(to_unsigned(sum, 10));` |
+| `sum <= SW;` | `sum <= to_integer(unsigned(SW));` |
+
+A `std_logic_vector` or `bit_vector` is read as an `unsigned` (as § 1.3, `signed` when the
+value already calculates with one); an `unsigned` or `signed` only needs `to_integer`. The
+Quick Fix is offered when every converted vector is known to have at most 31 bits
+(`to_integer` fails above 2147483647). A calculation inside the value is split too:
+`sw + (u + u)` becomes `to_integer(unsigned(sw)) + (to_integer(u) + to_integer(u))`, for
+`to_integer(u + u)` would add in `u`'s bits first. The result may still be outside the target's range (`integer range 0
+to 8` gets 30); GHDL then stops the run with a bound check failure, which has its own advice.
+
+From an `integer` the fix is offered only when the number cannot be negative — a
+`natural`, or a range with a low end of 0 or more — and the target's number of bits is
+known. Measured: `to_unsigned` of a plain `integer` signal stops the run at 0 ns with a
+`bound check failure`, for its first value is -2147483648; so does `integer range -4 to
+3`. A number too large for the target only gives numeric_std's warning, *vector
+truncated*. A plain `integer`, or a range below 0, keeps the message without the fix.
+
+A `std_logic_vector` does not say whether it holds a signed number; into an `integer`
+it is read as an `unsigned`, as a beginner's switches are. Until now `n <= sw + 1` had
+no Quick Fix for that reason.
+
+The message on a marked line is never cut off with `…` in the editor any more: when it
+does not fit after the code whole, it is wrapped onto rows of its own below the line
+(the code in backticks stays code font on every row it is wrapped over).
+
+Codex reviewed the change in four rounds. Round 1: a vector whose number of bits is not
+known gets no `to_integer` fix (shift counts too); `u + u` inside the value is split; a
+long code word is cut by the characters shown, with no empty row. Round 2: the message
+names the vector of bits, not an `unsigned` next to it. Round 3: deep code in a narrow
+view moves its message rows left so they keep 20 columns; `u + s` has its own message,
+for both have a `+`, but none takes the two. Round 4: no changes needed.
+
+### 1.5 A calculation with fewer bits than its target (2026-12-02)
+
+`LEDR <= SW(3 downto 0) + SW(7 downto 4);`, with `LEDR` and `SW` of 10 bits, had the
+message of § 1.3 and no Quick Fix. The message suggested
+`std_logic_vector(unsigned(SW(3 downto 0)) + unsigned(SW(7 downto 4)))`: that has 4 bits,
+and GHDL stops the run at 0 ns with a `bound check failure` when it is assigned to the
+10 bits of `LEDR`. `resize` around the sum is not the answer either, for numeric_std adds
+in the operands' bits first: `resize(a + b, 10)` makes 15 + 15 = 14. Each number is made
+as long as the target before it is calculated with:
+
+| The value | Fixed |
+|---|---|
+| `LEDR <= SW(3 downto 0) + SW(7 downto 4);` | `LEDR <= std_logic_vector(resize(unsigned(SW(3 downto 0)), 10) + resize(unsigned(SW(7 downto 4)), 10));` |
+| `LEDR <= SW(3 downto 0) * SW(7 downto 4);` | `LEDR <= std_logic_vector(resize(unsigned(SW(3 downto 0)) * unsigned(SW(7 downto 4)), 10));` |
+| `LEDR <= SW(7 downto 4) / SW(3 downto 0);` | `LEDR <= std_logic_vector(resize(unsigned(SW(7 downto 4)), 10) / resize(unsigned(SW(3 downto 0)), 10));` |
+| `total <= SW(3 downto 0) + SW(7 downto 4);` (`unsigned(9 downto 0)`) | `total <= resize(unsigned(SW(3 downto 0)), 10) + resize(unsigned(SW(7 downto 4)), 10);` |
+| `LEDR <= count + count;` (`unsigned(3 downto 0)`) | `LEDR <= std_logic_vector(resize(count, 10) + resize(count, 10));` |
+| `LEDR <= -level;` (`signed(3 downto 0)`) | `LEDR <= std_logic_vector(-resize(level, 10));` |
+| `LEDR <= count;` | `LEDR <= std_logic_vector(resize(count, 10));` |
+
+The rules (`widenedCalculation` in `valueRewrite.ts`):
+
+- **`+`, `-`, `abs`, `/`, `mod`, `rem`** get their operands widened: a sum may need a
+  bit more than its operands, and so may `-`, `abs` and `/` for the sign (`-8 / -1` is 8,
+  which a 4-bit `signed` cannot hold). A sum inside a calculation that already has the
+  target's bits is widened too: in `a + b + SW`, `a + b` would wrap in 4 bits.
+- **`*` of vectors and numbers** is exact (its result has both operands' bits) and is
+  resized whole: `resize(count * 3, 10)`. A sum inside a `*` is refused, for its carry
+  would be lost before it.
+- **A number or a literal** stays: it takes the bits of the vector next to it.
+
+Two kinds of number give no Quick Fix, widened or not (`riskyNumberIn`); before, the
+calculations of the target's width had one:
+
+- **One that may be below 0, next to an `unsigned`**: an `integer` whose range does not
+  start at 0 or above. numeric_std's operators take a `natural`; GHDL stops the run at
+  `unsigned + (-1)` with a `bound check failure`. The message adds *`n` may be below 0,
+  and an `unsigned` calculates only with a `natural` — make `n` one.*
+- **One that may not fit in the bits of the vector next to it, in `*`, `/`, `mod` or
+  `rem`**: numeric_std first makes it as long as the vector, so `u * 16` is 0 for a 4-bit
+  `u`, and `signed(SW(4 downto 0)) * step` calculates with -12 when the `natural` `step`
+  is 20. In `+` and `-` the bits it cuts are bits the sum drops anyway, unless a `/`,
+  `mod`, `rem` or `abs` takes the sum: in `SW(3 downto 0) mod (16 - SW(9 downto 8))` into
+  4 bits, 16 is cut to 0 and the `mod` divides by the wrong number. A number written with
+  digits fits when its value does, a name when its declared range does (a `natural`
+  never does); nothing fits a vector whose number of bits is not known (set by a
+  generic). The message adds *numeric_std first cuts `16` to the 4 bits of `count`, and
+  it may not fit.*
+- A `signed` is sign-extended, an `unsigned` filled with zeros; a `std_logic_vector`
+  is read as § 1.3 reads it. An `unsigned` that goes below 0 wraps in the target's bits:
+  3 - 5 is 1022 in 10 bits, as a 10-bit adder makes it.
+- No Quick Fix when a part's number of bits is not known or is more than the target's,
+  or the value has other operators (a shift, `and`, `&`). Into a target with as many bits
+  as the calculation nothing changes.
+
+The message says why: *calculate with `unsigned` in the 10 bits of `LEDR`*, and for a
+value that already has a type, *convert it, with `resize` to its 10 bits*. When the
+value cannot be widened and keeps another number of bits than the target, the message
+says so (*It has 8 bits, but `LEDR` has 10.*): it used to show such a value as the one
+to write. The run-time
+advice on `total <= count + count;`, which GHDL only refuses when it runs, now shows
+`total <= resize(count, 10) + resize(count, 10);` instead of `resize(count + count, 10)`,
+and no example when the carry cannot be kept (`(a + b) * c`) or a number would be cut
+(`count * 16`).
+
+Measured: every fixed line in the tests, and the Quick Fixes of 4 000 random statements
+(seven seeds; `+ - * / mod rem abs`, unary `-`, slices of `SW`, `unsigned` and `signed`
+names, `integer` and `natural` names, numbers up to 600, into `std_logic_vector`,
+`unsigned` and `signed` targets of 4, 6 and 10 bits) were compiled and run in GHDL 6.0.0
+with random values, and each result compared with the value computed exactly in the
+target's bits. All widened fixes were right. The run with `integer` names found the cut
+numbers above in fixes of the target's width; they are no longer offered. What is left
+that does not match is a fix of a target with as many bits as the calculation whose value
+does not fit in those bits before a `/`, `mod`, `rem` or `abs` (`(300 + count) / …` into
+4 bits; `4 mod (count + 2)` divides by 0 when `count + 2` wraps), as the student's code
+would. An `unsigned` that goes below 0 before a `/`, `mod` or `rem` has no right answer
+and was left out.
+
+Codex reviewed the plan, then the code in nine rounds. Plan: `resize(u * 16, 10)` is 0,
+`-8 / -1` needs a bit more, a narrower sum inside a wider one wraps too, and the run-time
+advice must not fall back to `resize((a + b) * c, 10)`. Round 1: the build, and `u + n`
+with a negative `n`. Round 2: the message showed what the Quick Fix refused, and a value
+of other bits without saying so; a product with a number that fits is widened. Round 3:
+a vector of unknown bits, and the run-time example. Round 4: a call's arguments are
+checked too. Round 5: a call that adds inside is not calculated whole. Round 6: no
+changes needed; a fuzz run then found `16` cut to 0 before a `mod`. Rounds 7 and 8: a
+`natural` name there too, and the same in fixes of the target's width, which moved the
+check into `riskyNumberIn` for all of them. Round 9: no changes needed.
 
 ## 2. How the advice is found
 
@@ -197,6 +338,11 @@ Where it plugs in:
 - All wording is in `diagnosticText.ts` (`rangeText`, `typeText`).
 
 ## 3. Not covered
+
+- **A sum inside a product or a shift** (`(a + b) * c`, `(a + b) sll 1`) is not widened;
+  when the whole has as many bits as the target it gets the Quick Fix as before, and
+  the sum inside wraps in its own bits, as in the student's code. So does any value
+  that does not fit in the target's bits before a `/`, `mod`, `rem` or `abs`.
 
 - **Widths set by generics.** When a width is not known, the Quick Fix is offered: it
   never changes how many bits a value has, and fails at run time only where the same

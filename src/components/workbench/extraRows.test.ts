@@ -37,6 +37,18 @@ describe('wrapWords', () => {
   test('cuts a word longer than a row', () => {
     expect(wrapWords('abcdefghij', 4)).toEqual(['abcd', 'efgh', 'ij']);
   });
+
+  test('code split over rows stays code on each row', () => {
+    expect(wrapWords('write `a + b` here', 7)).toEqual(['write `a`', '`+ b`', 'here']);
+  });
+
+  test('a long code word is cut by the characters shown, with no empty row', () => {
+    expect(wrapWords('`abcdefg`', 4)).toEqual(['`abcd`', '`efg`']);
+  });
+
+  test('backticks take no room', () => {
+    expect(wrapWords('`abc` `def`', 7)).toEqual(['`abc` `def`']);
+  });
 });
 
 describe('extraRowsByLine', () => {
@@ -57,6 +69,22 @@ describe('extraRowsByLine', () => {
   test('a message that could be scrolled to, but is not seen whole, goes below too', () => {
     const longLines = ['end;', 'x'.repeat(100)];
     expect(extraRowsByLine([marked(1, 'twenty-six characters long')], longLines, NARROW).get(1)?.[0]?.kind).toBe('message');
+  });
+
+  test('a long message that fits after the code in a wide view stays there whole', () => {
+    expect(extraRowsByLine([marked(2, 'x'.repeat(150))], lines, WIDE).size).toBe(0);
+  });
+
+  test('deep code in a narrow view: the rows move left, so the message keeps room', () => {
+    const deep = [`${' '.repeat(28)}q <= unsigned(d);`];
+    const rows = extraRowsByLine([marked(1, 'a message far too long to fit after this line')], deep, NARROW).get(1) ?? [];
+    expect(rows.every((row) => row.indent === 10)).toBe(true);
+  });
+
+  test('a long message is wrapped below, never cut with an ellipsis', () => {
+    const rows = extraRowsByLine([marked(1, 'word '.repeat(40).trim())], lines, { visibleColumns: 120, tabSize: 4 }).get(1) ?? [];
+    const texts = rows.map((row) => (row.kind === 'message' ? row.text : ''));
+    expect(texts.join(' ')).toBe('word '.repeat(40).trim());
   });
 
   test('a message seen whole after the code stays there', () => {

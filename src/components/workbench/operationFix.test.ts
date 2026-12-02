@@ -193,7 +193,6 @@ describe('the message without a Quick Fix', () => {
     ['more bits than the target', '*', 'LEDR <= count * other;', '`std_logic_vector(count * other)`'],
     ['fewer bits in the target', 'ror', 'LEDR(3 downto 0) <= test ror 1;', '`to_stdlogicvector(test ror 1)`'],
     ['a result that may have wrapped', '+', 'n <= count + 1;', '`to_integer(count + 1)`'],
-    ['a vector that may be a signed number', '+', 'n <= SW + 1;', '`to_integer(unsigned(SW) + 1)`'],
     ['a number, which may be negative', '+', 'LEDR <= n + 1;', '`std_logic_vector(to_unsigned(n + 1, 10))`'],
   ])('%s', (...[, operator, statement, conversion]) => {
     const { headline, fixedLine } = adviceOn({ statement, operator });

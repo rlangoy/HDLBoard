@@ -35,6 +35,8 @@ export const LOGICAL_OPERATORS: ReadonlySet<string> = new Set(['and', 'or', 'nan
 export const SHIFT_OPERATORS: ReadonlySet<string> = new Set(['sll', 'srl', 'sla', 'sra', 'rol', 'ror']);
 export const MULTIPLYING_OPERATORS: ReadonlySet<string> = new Set(['*', '/', 'mod', 'rem']);
 const ADDING_OPERATORS: ReadonlySet<string> = new Set(['+', '-', '&']);
+/** The operators that calculate with numbers: `-` also in front of one. */
+export const ARITHMETIC_OPERATORS: ReadonlySet<string> = new Set(['+', '-', ...MULTIPLYING_OPERATORS]);
 
 /** The binary operators; those that bind loosest come first. */
 const PRECEDENCE: readonly ReadonlySet<string>[] = [LOGICAL_OPERATORS, SHIFT_OPERATORS, ADDING_OPERATORS, MULTIPLYING_OPERATORS];

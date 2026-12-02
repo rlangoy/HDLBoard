@@ -36,6 +36,7 @@ import {
   type NamedPart,
   type Piece,
 } from './vhdlExpression';
+import { resizedCalculation } from './valueRewrite';
 
 /** The file a check failed in, read once for all its errors. */
 export interface CheckedFile {
@@ -265,10 +266,9 @@ function fittingStatement(assignment: Assignment, targetBits: number, valueBits:
   if (valueBits > targetBits && range?.direction === 'downto' && range.right !== undefined) {
     return `${target.text} ${operator} ${value.text}(${range.right + targetBits - 1} downto ${range.right});`;
   }
-  if (type?.kind === 'vector' && RESIZABLE_TYPES.has(type.name.toLowerCase())) {
-    return `${target.text} ${operator} resize(${withoutOuterParentheses(value.text)}, ${targetBits});`;
-  }
-  return undefined;
+  const isResizable = type?.kind === 'vector' && RESIZABLE_TYPES.has(type.name.toLowerCase());
+  const resized = isResizable ? resizedCalculation({ ...check, value: value.text }, targetBits) : undefined;
+  return resized && `${target.text} ${operator} ${resized};`;
 }
 
 /** A whole vector or a slice of one: a target an assignment must fill bit for bit. */
