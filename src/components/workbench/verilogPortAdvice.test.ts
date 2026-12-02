@@ -12,7 +12,7 @@ import { locateDiagnostics, type RunSnapshot } from './diagnosticLocation';
 import { parseDiagnostics } from './diagnostics';
 import { inputAssignChecks, withoutExplainedCoercions } from './verilogPortAdvice';
 import { addToFiles, NO_DIAGNOSTICS } from './diagnosticStore';
-import { fullMessageText } from './diagnosticText';
+import { inlineText } from './diagnosticText';
 
 const inputAssignWarnings = (snapshot: RunSnapshot) => inputAssignChecks(snapshot).warnings;
 
@@ -137,8 +137,8 @@ describe('coercion warning in the console and editor', () => {
     const stored = addToFiles(NO_DIAGNOSTICS, located).design;
     expect(stored).toHaveLength(1);
     expect(stored[0]).toMatchObject({ line: 19, severity: 'warning' });
-    expect(fullMessageText(stored[0])).toContain('drives input SW from output LEDR');
-    expect(fullMessageText(stored[0])).toContain('assign LEDR = SW;');
+    expect(inlineText(stored[0])).toContain('drives input SW from output LEDR');
+    expect(inlineText(stored[0])).toContain('assign LEDR = SW;');
   });
 
   test('filters only explained generated-testbench warnings in multiline output', () => {

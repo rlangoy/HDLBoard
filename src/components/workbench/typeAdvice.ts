@@ -15,9 +15,11 @@ import { typeText } from './diagnosticText';
 import type { CheckedFile } from './rangeAdvice';
 import { canBe, isFamily, mayHaveSameBits, typeOfValue } from './operationTypes';
 import {
+  callConversion,
   conversionBetween,
   FAMILY_NAME,
   familyOfName,
+  INTEGER_BITS,
   knownType,
   ONE_BIT_FAMILIES,
   sameBitsConversion,
@@ -31,12 +33,14 @@ import {
   convertOperands,
   convertShiftCounts,
   convertWhole,
+  type NumericRewrite,
   type Rewrite,
   type RewriteSource,
 } from './valueRewrite';
 import { boundsOf, lengthOf, type PortMode } from './vhdlDeclarations';
 import { assignmentOn, codeShape, namedParts, widthOf, withoutOuterParentheses, type Assignment } from './vhdlExpression';
 import { tokenizeVhdlLine, type Token } from './vhdlHighlight';
+import { ARITHMETIC_OPERATORS } from './vhdlOperations';
 import { packageDeclaring, type VhdlPackage } from './vhdlPackages';
 import { isReservedWord } from './vhdlWords';
 
@@ -177,17 +181,44 @@ function rewriteFix(rewritten: string, wanted: Family, assignment: Assignment, p
   return { kind: 'convertValue', written: value.text, start: value.start, conversion: rewritten, ...(pkg && { pkg }) };
 }
 
+/** What an assigned name is converted to: the target's type, and its number of bits when known. */
+interface ConversionTarget {
+  readonly family: Family;
+  readonly bits?: number;
+}
+
+/**
+ * A number that cannot be negative, into a target whose bits are known: `to_unsigned`
+ * of a plain `integer` stops the run at 0 ns, for its first value is -2147483648.
+ */
+function numberToVector(written: string, from: KnownType, { family, bits }: ConversionTarget): string | undefined {
+  const low = boundsOf(from.range)?.low;
+  const isNeverNegative = from.family === 'integer' && low !== undefined && low >= 0;
+  return isNeverNegative && bits !== undefined ? callConversion('integer', family)?.(written, String(bits)) : undefined;
+}
+
+/** A vector of at most 31 bits into an `integer`: `to_integer` fails above 2147483647. */
+function vectorToNumber(written: string, from: KnownType, { family }: ConversionTarget): string | undefined {
+  const bits = lengthOf(from.range);
+  const fits = family === 'integer' && VECTOR_FAMILIES.has(from.family) && bits !== undefined && bits <= INTEGER_BITS;
+  return fits ? callConversion(from.family, family)?.(written, UNKNOWN_WIDTH) : undefined;
+}
+
 /**
  * The Quick Fix for one name, when it is the whole assigned value, maybe in
  * parentheses: part of a longer one (`a & b`) may need another change.
  */
-function nameFix(name: string, from: Family, to: Family, place: TypeErrorPlace): QuickFix | undefined {
+function nameFix(name: string, from: KnownType, to: Family, place: TypeErrorPlace): QuickFix | undefined {
   const assignment = assignmentAround(place);
   if (assignment === undefined) return undefined;
   const written = withoutOuterParentheses(assignment.value.text);
-  const conversion = sameBitsConversion(from, to)?.(written, UNKNOWN_WIDTH);
-  if (conversion === undefined || written.toLowerCase() !== name.toLowerCase()) return undefined;
-  return rewriteFix(conversion, to, assignment, place);
+  if (written.toLowerCase() !== name.toLowerCase()) return undefined;
+  const target = { family: to, bits: widthOf(assignment.target.text, place.line, place.declarations) };
+  const conversion =
+    sameBitsConversion(from.family, to)?.(written, UNKNOWN_WIDTH) ??
+    numberToVector(written, from, target) ??
+    vectorToNumber(written, from, target);
+  return conversion === undefined ? undefined : rewriteFix(conversion, to, assignment, place);
 }
 
 function nameAdvice(name: string, wanted: KnownType, place: TypeErrorPlace): Advice | undefined {
@@ -202,7 +233,7 @@ function nameAdvice(name: string, wanted: KnownType, place: TypeErrorPlace): Adv
   const conversion = conversionBetween(from.family, wanted.family);
   const widthArgument = widthText(assignment, place);
   if (conversion === undefined) return { headline: typeText.noConversion(name, from.name, target, shown.name) };
-  const fix = nameFix(name, from.family, wanted.family, place);
+  const fix = nameFix(name, from, wanted.family, place);
   return {
     headline: typeText.convert(name, from.name, target, shown.name, conversion(name, widthArgument)),
     ...(fix && { fix }),
@@ -254,7 +285,6 @@ const cantMatch: TypeRule = (place) => {
 // ------------------------------------------------------------ operators
 
 const NO_OPERATOR = /^no function declarations for operator "(?<operator>[^"]+)"$/;
-const ARITHMETIC: ReadonlySet<string> = new Set(['+', '-', '*', '/', 'mod', 'rem']);
 const RELATIONAL: ReadonlySet<string> = new Set(['=', '/=', '<', '<=', '>', '>=']);
 const OPERAND_TYPES: ReadonlySet<Token['type']> = new Set(['identifier', 'type', 'number', 'string']);
 
@@ -340,10 +370,23 @@ function mismatchedOperation(operation: AssignedOperation, place: TypeErrorPlace
 function assignedArithmetic(operator: string, operation: AssignedOperation, place: TypeErrorPlace): Advice | undefined {
   const rewrite = convertArithmetic(operation.source, operation.wanted);
   if (rewrite === undefined) return undefined;
-  const { text: name, family } = rewrite.parts[0];
-  const { numeric, text: rewritten } = rewrite;
-  const headline = typeText.vectorArithmetic({ name, type: FAMILY_NAME[family], operator, numeric, rewritten });
-  return rewriteAdvice(headline, rewrite, operation, place);
+  return rewriteAdvice(arithmeticHeadline(operator, rewrite, operation), rewrite, operation, place);
+}
+
+/**
+ * Names the vector of bits, which has no `operator`; an `unsigned` next to it has one.
+ * Without one, the numbers are of two types that no `operator` takes together.
+ */
+function arithmeticHeadline(operator: string, rewrite: NumericRewrite, { wanted, assignment }: AssignedOperation): string {
+  const { numeric, text: rewritten, parts } = rewrite;
+  const target = assignment.target.text;
+  const bits = parts.find((part) => LOGIC_VECTOR_FAMILIES.has(part.family));
+  if (bits === undefined) {
+    const numbers = parts.map(({ text, family }) => ({ name: text, type: FAMILY_NAME[family] }));
+    return typeText.mixedNumbers({ numbers, operator, target, rewritten });
+  }
+  const calculation = { name: bits.text, type: FAMILY_NAME[bits.family], operator, numeric, rewritten };
+  return wanted === 'integer' ? typeText.integerArithmetic(calculation, target) : typeText.vectorArithmetic(calculation);
 }
 
 /** `leds <= "0001" rol sw;`: the number of places has to be an `integer`. */
@@ -361,7 +404,7 @@ function assignedOperationAdvice(operator: string, place: TypeErrorPlace): Advic
   const shift = shiftCount(operation, place);
   if (shift !== undefined) return shift;
   const hasType = typeOfValue(operation.source.value, place) !== undefined;
-  return ARITHMETIC.has(operator) && !hasType ? assignedArithmetic(operator, operation, place) : mismatchedOperation(operation, place);
+  return ARITHMETIC_OPERATORS.has(operator) && !hasType ? assignedArithmetic(operator, operation, place) : mismatchedOperation(operation, place);
 }
 
 /** `led <= (a = b);`: a condition where a `std_logic` is needed. */
@@ -397,7 +440,7 @@ const noOperator: TypeRule = (place) => {
   if (operator === undefined) return undefined;
   const advice = assignedOperationAdvice(operator, place);
   if (advice !== undefined) return advice;
-  if (ARITHMETIC.has(operator)) return vectorArithmetic(operator, place);
+  if (ARITHMETIC_OPERATORS.has(operator)) return vectorArithmetic(operator, place);
   if (RELATIONAL.has(operator)) return conditionAsBit(operator, place) ?? vectorWithNumber(operator, place);
   return undefined;
 };

@@ -21,8 +21,6 @@ import type { QuickFix } from './diagnosticAdvice';
 import { packagePath, useClauseText, type VhdlPackage } from './vhdlPackages';
 import { code } from './codeMarkup';
 
-export const INLINE_MESSAGE_MAX_CHARS = 120;
-const ELLIPSIS = '…';
 const DETAIL_INDENT = '  ';
 export const CLEAR_HINT = 'Click or type in the file to clear the markers.';
 /** Names the compiler in front of its own sentence when advice is the headline; GHDL's advice was the first and names none. */
@@ -259,6 +257,14 @@ interface VectorArithmetic {
   readonly rewritten: string;
 }
 
+/** Numbers of two types, `unsigned` and `signed`, calculated with into the `integer` `target`. */
+interface MixedNumbers {
+  readonly numbers: readonly { readonly name: string; readonly type: string }[];
+  readonly operator: string;
+  readonly target: string;
+  readonly rewritten: string;
+}
+
 /**
  * The advice on GHDL's type errors (typeAdvice.ts): GHDL names its own types
  * (`STD_ULOGIC_VECTOR`, `UNRESOLVED_UNSIGNED`), never the conversion to write.
@@ -289,6 +295,13 @@ export const typeText = {
       : `${code(literal)} in double quotes is a vector — a single bit is written in single quotes: ${code(`'${bit}'`)}.`,
   vectorArithmetic: ({ name, type, operator, numeric, rewritten }: VectorArithmetic): string =>
     `${code(name)} is ${typeWithArticle(type)}, which has no ${code(operator)} — calculate with ${code(numeric)}: ${code(rewritten)}.`,
+  mixedNumbers: ({ numbers, operator, target, rewritten }: MixedNumbers): string => {
+    const named = numbers.map(({ name, type }) => `${code(name)} is ${typeWithArticle(type)}`).join(' and ');
+    return `${named}, and no ${code(operator)} takes both — ${code(target)} is an ${code('integer')}, so make each an ${code('integer')} first: ${code(rewritten)}.`;
+  },
+  /** As `vectorArithmetic`, into the `integer` `target`: each vector is made a number. */
+  integerArithmetic: ({ name, type, operator, rewritten }: VectorArithmetic, target: string): string =>
+    `${code(name)} is ${typeWithArticle(type)}, which has no ${code(operator)} — ${code(target)} is an ${code('integer')}, so make each vector an ${code('integer')} first: ${code(rewritten)}.`,
   shiftCount: (count: string, type: string, operator: string, conversion: string): string =>
     `${code(operator)} needs an ${code('integer')} as the number of places, but ${code(count)} is ${typeWithArticle(type)} — convert it: ${code(conversion)}.`,
   conditionAsBit: (condition: string, type: string, statement: string): string =>
@@ -406,10 +419,6 @@ function headlineOf(message: LineMessage): string {
   return message.advice?.headline ?? message.message;
 }
 
-function truncate(text: string): string {
-  return text.length <= INLINE_MESSAGE_MAX_CHARS ? text : `${text.slice(0, INLINE_MESSAGE_MAX_CHARS - 1)}${ELLIPSIS}`;
-}
-
 function describeMessage(m: LineMessage): string {
   const details = m.details.map((d) => `${DETAIL_INDENT}${d}`);
   const headline = m.advice?.headline;
@@ -445,27 +454,15 @@ export function describeHint(from: LineDiagnostic, line: number): string {
 }
 
 /**
- * The text after the line's code: the first message (its advice headline when
- * there is one), truncated, plus how many more there are. Muted follow-ons are
- * not counted, and a line of only muted follow-ons has no inline text.
+ * The text the editor shows with the line's code: the first message (its advice
+ * headline when there is one), whole, plus how many more there are. It is never cut:
+ * when it does not fit after the code, it is wrapped on rows below (extraRows.ts).
+ * Muted follow-ons are not counted, and a line of only muted follow-ons has no text.
  */
 export function inlineText(line: LineDiagnostic): string {
-  return messageText(line, truncate);
-}
-
-/** The line's first visible message, shaped by `shape`, and how many more there are. */
-function messageText(line: LineDiagnostic, shape: (headline: string) => string): string {
   const [first, ...others] = visibleInDisplayOrder(line);
   if (first === undefined) return '';
-  return `${shape(headlineOf(first))}${others.length > 0 ? ` (+${others.length} more)` : ''}`;
-}
-
-/**
- * The text of a line's message drawn on rows of its own: as the inline text, but
- * whole, because it is wrapped instead of cut.
- */
-export function fullMessageText(line: LineDiagnostic): string {
-  return messageText(line, (headline) => headline);
+  return `${headlineOf(first)}${others.length > 0 ? ` (+${others.length} more)` : ''}`;
 }
 
 function count(n: number, noun: string): string {

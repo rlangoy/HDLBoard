@@ -9,6 +9,9 @@
 
 import type { DeclaredRange, ObjectType } from './vhdlDeclarations';
 
+/** The most bits whose numbers all fit in an `integer`, also as an `unsigned`. */
+export const INTEGER_BITS = 31;
+
 export type Family = 'logicVector' | 'unsigned' | 'signed' | 'integer' | 'logic' | 'bit' | 'bitVector' | 'boolean' | 'other';
 
 const FAMILY_OF_NAME: Readonly<Record<string, Family>> = {
@@ -43,6 +46,8 @@ export const FAMILY_NAME: Readonly<Record<Family, string>> = {
 
 export const VECTOR_FAMILIES: ReadonlySet<Family> = new Set(['logicVector', 'unsigned', 'signed', 'bitVector']);
 export const ONE_BIT_FAMILIES: ReadonlySet<Family> = new Set(['logic', 'bit']);
+/** The vectors that are numbers, with numeric_std's arithmetic. */
+export const NUMERIC_FAMILIES: ReadonlySet<Family> = new Set(['unsigned', 'signed']);
 
 /** What one element of a vector is. */
 const ELEMENT: Readonly<Partial<Record<Family, Family>>> = {

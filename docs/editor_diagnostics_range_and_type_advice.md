@@ -85,7 +85,7 @@ fail with this message, always exactly one per statement. With more than one ope
 | `bit` / `std_logic` | the other | `to_stdulogic(…)` / `to_bit(…)` | `and` … `xnor`, `not` |
 | `unsigned`, `signed` | `std_logic_vector` | `std_logic_vector(…)` | all of the above, `+ - * / mod rem`; `-` and `abs` in front of a `signed` |
 | `std_logic_vector` | `unsigned`, `signed` | `unsigned(…)`, `signed(…)` | `and` … `xnor`, `not`, the four shifts, `&` |
-| `unsigned`, `signed` | `integer` | `to_integer(…)` | message only: the result may already have wrapped |
+| `unsigned`, `signed` | `integer` | `to_integer(…)` | message only: the result may already have wrapped (vectors without the operator: § 1.4) |
 
 Wrapping the whole value is not enough when:
 
@@ -120,10 +120,61 @@ architecture count too. A function in the file with the name of a library functi
 do something else, so its calls have no known type and no conversion uses that name.
 
 `to_integer` fails at run time above 2147483647, so a number of places with more than 31
-bits gets the message without the Quick Fix.
+bits, or a number of bits that is not known (set by a generic), gets the message without
+the Quick Fix.
 
 Comparisons are not included: their result is a `boolean`, which has its own advice.
 Neither are `?=`, `**` and VHDL-2008's one-operand `and`/`or`.
+
+### 1.4 Calculating into an `integer`, and an `integer` onto the LEDs (2026-12-02)
+
+A student wrote, with `signal sum : integer range 0 to 8;`:
+
+```vhdl
+sum <= SW(3 downto 0) + SW(7 downto 4);                 -- no function declarations for operator "+"
+LEDR <= sum;                                            -- can't match "sum" with type array type "STD_ULOGIC_VECTOR"
+```
+
+Both had a message and no Quick Fix. The first message suggested
+`to_integer(unsigned(SW(3 downto 0)) + unsigned(SW(7 downto 4)))`, which compiles but adds
+in 4 bits: 15 + 15 wraps to 14 before it becomes a number. With an `integer` target each
+vector becomes an `integer` on its own, and the numbers are added:
+
+| The value | Fixed |
+|---|---|
+| `sum <= SW(3 downto 0) + SW(7 downto 4);` | `sum <= to_integer(unsigned(SW(3 downto 0))) + to_integer(unsigned(SW(7 downto 4)));` |
+| `LEDR <= sum;` | `LEDR <= std_logic_vector(to_unsigned(sum, 10));` |
+| `sum <= SW;` | `sum <= to_integer(unsigned(SW));` |
+
+A `std_logic_vector` or `bit_vector` is read as an `unsigned` (as § 1.3, `signed` when the
+value already calculates with one); an `unsigned` or `signed` only needs `to_integer`. The
+Quick Fix is offered when every converted vector is known to have at most 31 bits
+(`to_integer` fails above 2147483647). A calculation inside the value is split too:
+`sw + (u + u)` becomes `to_integer(unsigned(sw)) + (to_integer(u) + to_integer(u))`, for
+`to_integer(u + u)` would add in `u`'s bits first. The result may still be outside the target's range (`integer range 0
+to 8` gets 30); GHDL then stops the run with a bound check failure, which has its own advice.
+
+From an `integer` the fix is offered only when the number cannot be negative — a
+`natural`, or a range with a low end of 0 or more — and the target's number of bits is
+known. Measured: `to_unsigned` of a plain `integer` signal stops the run at 0 ns with a
+`bound check failure`, for its first value is -2147483648; so does `integer range -4 to
+3`. A number too large for the target only gives numeric_std's warning, *vector
+truncated*. A plain `integer`, or a range below 0, keeps the message without the fix.
+
+A `std_logic_vector` does not say whether it holds a signed number; into an `integer`
+it is read as an `unsigned`, as a beginner's switches are. Until now `n <= sw + 1` had
+no Quick Fix for that reason.
+
+The message on a marked line is never cut off with `…` in the editor any more: when it
+does not fit after the code whole, it is wrapped onto rows of its own below the line
+(the code in backticks stays code font on every row it is wrapped over).
+
+Codex reviewed the change in four rounds. Round 1: a vector whose number of bits is not
+known gets no `to_integer` fix (shift counts too); `u + u` inside the value is split; a
+long code word is cut by the characters shown, with no empty row. Round 2: the message
+names the vector of bits, not an `unsigned` next to it. Round 3: deep code in a narrow
+view moves its message rows left so they keep 20 columns; `u + s` has its own message,
+for both have a `+`, but none takes the two. Round 4: no changes needed.
 
 ## 2. How the advice is found
 

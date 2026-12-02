@@ -133,8 +133,8 @@ describe('the rows under the adder line', () => {
   test('the message, which is not seen whole after the line, gets rows of its own, wrapped', () => {
     const messages = rows.filter((row) => row.kind === 'message');
     expect(messages.map((row) => row.kind === 'message' && row.text)).toEqual([
-      '`unsigned` comes from the package `ieee.numeric_std`,',
-      'which this file does not use yet.',
+      '`unsigned` comes from the package `ieee.numeric_std`, which',
+      'this file does not use yet.',
     ]);
   });
 

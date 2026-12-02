@@ -13,6 +13,8 @@ import { canBe, isFamily, typeOfExpression, typeOfValue, type ValuePlace, type V
 import {
   callConversion,
   elementOf,
+  INTEGER_BITS,
+  NUMERIC_FAMILIES,
   ONE_BIT_FAMILIES,
   sameBitsConversion,
   VECTOR_FAMILIES,
@@ -20,7 +22,7 @@ import {
   type Family,
 } from './typeFamilies';
 import { withoutOuterParentheses } from './vhdlExpression';
-import { parseOperations, SHIFT_OPERATORS, type Expression } from './vhdlOperations';
+import { ARITHMETIC_OPERATORS, parseOperations, SHIFT_OPERATORS, type Expression } from './vhdlOperations';
 
 /** One value that is converted: all of the assigned value, or an operand in it. */
 export interface ConvertedPart {
@@ -43,6 +45,12 @@ export interface Rewrite {
 export interface RewriteSource extends ValuePlace {
   readonly value: string;
   readonly width: string;
+}
+
+/** The type a value has to get, and how its operands are converted to it. */
+interface Goal {
+  readonly wanted: Family;
+  readonly lookup: ConversionLookup;
 }
 
 /** A part to convert, and where it is in the value. */
@@ -72,20 +80,33 @@ function sourceAt(at: Expression, source: RewriteSource): RewriteSource {
 }
 
 /**
- * The largest parts of `at` to convert to make it a `wanted`. Literals and numbers
- * stay: they take their type from their neighbour, or the type check of the
- * rewritten value refuses them.
+ * A calculation that becomes an `integer` is done with `integer`s: `u + u` converted
+ * whole would add in `u`'s bits, and may wrap before it is a number.
  */
-function partsToConvert(at: Expression, wanted: Family, source: RewriteSource): PlacedPart[] {
-  const family = typeOfExpression(at, source.value, source)?.family;
-  if (family !== undefined) {
-    if (!isFamily(family) || family === 'integer') return [];
-    const needed = neededOperand(family, wanted);
-    if (family === needed) return [];
-    const part = converted(sourceAt(at, source), needed, sameBitsConversion);
-    if (part !== undefined) return [{ at, part }];
-  }
-  return at.kind === 'operand' ? [] : at.operands.flatMap((operand) => partsToConvert(operand, wanted, source));
+function isCalculationIntoInteger(at: Expression, goal: Goal): boolean {
+  return goal.wanted === 'integer' && at.kind === 'operation' && ARITHMETIC_OPERATORS.has(at.operator);
+}
+
+/**
+ * `at` as a whole, converted: `[]` when it stays as it is, undefined when its own
+ * parts have to be looked at. Literals and numbers stay: they take their type from
+ * their neighbour, or the type check of the rewritten value refuses them.
+ */
+function wholeToConvert(at: Expression, goal: Goal, source: RewriteSource): PlacedPart[] | undefined {
+  const family = isCalculationIntoInteger(at, goal) ? undefined : typeOfExpression(at, source.value, source)?.family;
+  if (family === undefined) return undefined;
+  if (!isFamily(family) || family === 'integer') return [];
+  const needed = neededOperand(family, goal.wanted);
+  if (family === needed) return [];
+  const part = converted(sourceAt(at, source), needed, goal.lookup);
+  return part && [{ at, part }];
+}
+
+/** The largest parts of `at` to convert to make it the `goal`'s type. */
+function partsToConvert(at: Expression, goal: Goal, source: RewriteSource): PlacedPart[] {
+  const whole = wholeToConvert(at, goal, source);
+  if (whole !== undefined) return whole;
+  return at.kind === 'operand' ? [] : at.operands.flatMap((operand) => partsToConvert(operand, goal, source));
 }
 
 /** `value` with its parts converted, first to last. */
@@ -99,14 +120,18 @@ function withConversions(value: string, parts: readonly PlacedPart[]): string {
   return result + value.slice(written);
 }
 
+/** The operands of `source` to convert, when that makes the whole value the `goal`'s type. */
+function convertOperandsBy(source: RewriteSource, goal: Goal): PlacedPart[] | undefined {
+  const expression = parseOperations(source.value);
+  const placed = expression === undefined ? [] : partsToConvert(expression, goal, source);
+  if (placed.length === 0) return undefined;
+  return typeOfValue(withConversions(source.value, placed), source)?.family === goal.wanted ? placed : undefined;
+}
+
 /** Each operand of another type converted to `wanted`: `sw and bv` → `sw and to_stdlogicvector(bv)`. */
 export function convertOperands(source: RewriteSource, wanted: Family): Rewrite | undefined {
-  const expression = parseOperations(source.value);
-  const placed = expression === undefined ? [] : partsToConvert(expression, wanted, source);
-  if (placed.length === 0) return undefined;
-  const text = withConversions(source.value, placed);
-  const isWanted = typeOfValue(text, source)?.family === wanted;
-  return isWanted ? { text, parts: placed.map(({ part }) => part), isSafe: true } : undefined;
+  const placed = convertOperandsBy(source, { wanted, lookup: sameBitsConversion });
+  return placed && { text: withConversions(source.value, placed), parts: placed.map(({ part }) => part), isSafe: true };
 }
 
 /** One conversion around all of a value that has a type: `bv ror 1` → `to_stdlogicvector(bv ror 1)`. */
@@ -115,8 +140,10 @@ export function convertWhole(source: RewriteSource, wanted: Family): Rewrite | u
   return part && { text: part.conversion, parts: [part], isSafe: sameBitsConversion(part.family, wanted) !== undefined };
 }
 
+type NumericFamily = 'unsigned' | 'signed';
+
 /** `unsigned` unless the value or its target is `signed`: a vector alone does not say which number it holds. */
-function numericFamilyOf(source: RewriteSource, wanted: Family): 'unsigned' | 'signed' {
+function numericFamilyOf(source: RewriteSource, wanted: Family): NumericFamily {
   const expression = parseOperations(source.value);
   const families = expression === undefined ? [] : operandFamilies(expression, source);
   if (families.includes('unsigned')) return 'unsigned';
@@ -130,12 +157,45 @@ function operandFamilies(expression: Expression, source: RewriteSource): (ValueT
 
 /** A rewritten calculation, and the type it calculates with. */
 export interface NumericRewrite extends Rewrite {
-  readonly numeric: 'unsigned' | 'signed';
+  readonly numeric: NumericFamily;
 }
 
-/** The vectors made numbers to calculate with, and the result converted back: `sw + 1` → `std_logic_vector(unsigned(sw) + 1)`. */
+/** False when `to_integer` may overflow while the design runs, or its number of bits is not known. */
+function fitsInteger({ text }: ConvertedPart, place: ValuePlace): boolean {
+  const bits = typeOfValue(text, place)?.bits;
+  return bits !== undefined && bits <= INTEGER_BITS;
+}
+
+/** A vector as an `integer`, read as a `numeric` number when it is only bits: `to_integer(unsigned(sw))`. */
+function integerLookup(numeric: NumericFamily): ConversionLookup {
+  return (from, to) => {
+    if (to !== 'integer') return undefined;
+    if (NUMERIC_FAMILIES.has(from)) return (value) => `to_integer(${value})`;
+    const asNumber = sameBitsConversion(from, numeric);
+    return asNumber && ((value, width) => `to_integer(${asNumber(value, width)})`);
+  };
+}
+
+/**
+ * Each vector made an `integer`, and the numbers calculated with: `a + b` →
+ * `to_integer(unsigned(a)) + to_integer(unsigned(b))`. Converting the result instead
+ * would calculate in the vectors' bits, where 15 + 15 is 14 in 4 bits.
+ */
+function convertToIntegers(source: RewriteSource, numeric: NumericFamily): NumericRewrite | undefined {
+  const placed = convertOperandsBy(source, { wanted: 'integer', lookup: integerLookup(numeric) });
+  if (placed === undefined) return undefined;
+  const parts = placed.map(({ part }) => part);
+  const isSafe = parts.every((part) => fitsInteger(part, source));
+  return { text: withConversions(source.value, placed), parts, isSafe, numeric };
+}
+
+/**
+ * The vectors made numbers to calculate with, and the result converted back: `sw + 1`
+ * → `std_logic_vector(unsigned(sw) + 1)`. Into an `integer`, each vector is made one.
+ */
 export function convertArithmetic(source: RewriteSource, wanted: Family): NumericRewrite | undefined {
   const numeric = numericFamilyOf(source, wanted);
+  if (wanted === 'integer') return convertToIntegers(source, numeric);
   const calculation = convertOperands(source, numeric);
   if (calculation === undefined || numeric === wanted) return calculation && { ...calculation, numeric };
   const result = convertWhole({ ...source, value: calculation.text }, wanted);
@@ -145,14 +205,6 @@ export function convertArithmetic(source: RewriteSource, wanted: Family): Numeri
 /** A number of places to shift that is not an `integer`, and the shift it belongs to. */
 interface PlacedCount extends PlacedPart {
   readonly operator: string;
-}
-
-/** The most bits whose numbers all fit in an `integer`, also as an `unsigned`. */
-const INTEGER_BITS = 31;
-
-/** False when `to_integer` may overflow while the design runs. */
-function fitsInteger({ text }: ConvertedPart, place: ValuePlace): boolean {
-  return (typeOfValue(text, place)?.bits ?? 0) <= INTEGER_BITS;
 }
 
 /** Every shift's number of places that can be converted, first to last. */

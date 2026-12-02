@@ -9,7 +9,6 @@ import {
   describeHint,
   describeLine,
   hintNote,
-  INLINE_MESSAGE_MAX_CHARS,
   inlineText,
   problemCountText,
   quickFixTitle,
@@ -29,9 +28,8 @@ describe('inlineText', () => {
     expect(inlineText(lineOf(message('a'), message('b'), message('c')))).toBe('a (+2 more)');
   });
 
-  test('S-12: a 200-character message is cut to 120 characters ending in …', () => {
-    const shown = inlineText(lineOf(message('x'.repeat(200))));
-    expect([shown.length, shown.endsWith('…')]).toEqual([INLINE_MESSAGE_MAX_CHARS, true]);
+  test('S-12: a 200-character message is shown whole, never cut with …: the editor wraps it', () => {
+    expect(inlineText(lineOf(message('x'.repeat(200))))).toBe('x'.repeat(200));
   });
 
   test('S-22: an error that arrived after a warning is shown first', () => {
