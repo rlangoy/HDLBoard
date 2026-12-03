@@ -551,6 +551,9 @@ export function Workbench() {
     recordError: recordErrorDiagnostics,
     startRun: startDiagnosticsRun,
     dismissFile: dismissDiagnostics,
+    quietFile: quietDiagnostics,
+    showLine: showDiagnosticsAt,
+    followEdit: followEditInDiagnostics,
     show: showDiagnostic,
   } = diagnostics;
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
@@ -1636,7 +1639,7 @@ export function Workbench() {
 
   const handleContentChange = (id: string, content: string) => {
     setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, content } : f)));
-    dismissDiagnostics(id);
+    followEditInDiagnostics(id, content);
   };
 
   // The next value is sent, never the inputs state variable: React state isn't updated
@@ -1913,12 +1916,16 @@ export function Workbench() {
     tool: toolCheck,
   });
   const shownDiagnostics = useMemo(() => addToFiles(diagnostics.byFile, designCheck.diagnostics), [diagnostics.byFile, designCheck.diagnostics]);
-  // A click in the editor clears the run's markers and quiets the live warnings; a console link shows them again.
-  const { quietFile: quietLiveWarnings, showFile: showLiveWarnings } = designCheck;
+  // A click in the editor quiets the run's markers and the live warnings; a click on a line number or a console link shows them again.
+  const { quietFile: quietLiveWarnings, showFile: showLiveWarnings, showLine: showLiveWarningsAt } = designCheck;
   const dismissInEditor = useCallback((fileId: string) => {
-    dismissDiagnostics(fileId);
+    quietDiagnostics(fileId);
     quietLiveWarnings(fileId);
-  }, [dismissDiagnostics, quietLiveWarnings]);
+  }, [quietDiagnostics, quietLiveWarnings]);
+  const showLineInEditor = useCallback((fileId: string, line: number) => {
+    showDiagnosticsAt(fileId, line);
+    showLiveWarningsAt(fileId, line);
+  }, [showDiagnosticsAt, showLiveWarningsAt]);
   const openConsoleLocation = useCallback((diagnostic: LocatedDiagnostic) => {
     showLiveWarnings(diagnostic.fileId);
     openConsoleDiagnostic(diagnostic);
@@ -1938,10 +1945,9 @@ export function Workbench() {
     }
   };
 
-  /** The files a board change (or its Undo) made: a renamed file's markers are about text that has changed, as after an edit. */
+  /** The files a board change (or its Undo) made: a renamed file's markers follow the change, as after an edit. */
   const replaceFilesForBoard = (next: VhdlFile[]) => {
-    const before = new Map(filesRef.current.map((file) => [file.id, file.content]));
-    for (const file of next) if (before.get(file.id) !== file.content) dismissDiagnostics(file.id);
+    for (const file of next) followEditInDiagnostics(file.id, file.content);
     setFiles(next);
   };
 
@@ -2323,7 +2329,7 @@ export function Workbench() {
               onFilesDropped={handleFilesDropped}
               diagnostics={shownDiagnostics}
               onDismissDiagnostics={dismissInEditor}
-              onShowLineDiagnostics={designCheck.showLine}
+              onShowLineDiagnostics={showLineInEditor}
               projectFiles={files}
               split={tb.editorSplit(fileMenu, designCheck.badgeFor, topSuggestion.chip)}
               emptyProject={

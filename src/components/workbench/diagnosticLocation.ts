@@ -160,9 +160,10 @@ export function locateDiagnostics(
 }
 
 /**
- * Where a console link goes: the first place the text names, as it was at Start.
- * Unlike a marker, a link stays useful after the student edits the file (fixing
- * the error is the usual edit) — landing a line or two off is fine for a jump.
+ * Where a console link goes: the first place the text names, moved by `lineNow` to
+ * where that line of the text at Start is now. A link stays useful after the
+ * student edits the file (fixing the error is the usual edit): `lineNow` leaves an
+ * edited line where it was, which is near enough for a jump.
  * Only a file deleted since breaks it, and a line past the end of a file that
  * has since got shorter goes to its last line.
  */
@@ -170,12 +171,13 @@ export function locateLink(
   diagnostics: readonly Diagnostic[],
   snapshot: RunSnapshot,
   currentFiles: RunSnapshot['files'],
+  lineNow: (fileId: string, line: number) => number = (_fileId, line) => line,
 ): LocatedDiagnostic | undefined {
   // The snapshot stands in for the current files, so an edit does not count as stale.
   const [place] = locateDiagnostics(diagnostics, snapshot, snapshot.files);
   const current = place && currentFiles.find((file) => file.id === place.fileId);
   if (current === undefined) return undefined;
-  return { ...place, line: Math.min(place.line, countLines(current.content)) };
+  return { ...place, line: Math.min(lineNow(place.fileId, place.line), countLines(current.content)) };
 }
 
 /**

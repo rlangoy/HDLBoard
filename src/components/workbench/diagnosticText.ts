@@ -22,7 +22,7 @@ import { packagePath, useClauseText, type VhdlPackage } from './vhdlPackages';
 import { code } from './codeMarkup';
 
 const DETAIL_INDENT = '  ';
-export const CLEAR_HINT = 'Click or type in the file to clear the markers.';
+export const CLEAR_HINT = 'Click in the file to hide the messages; a line keeps its marker until you edit it.';
 /** Names the compiler in front of its own sentence when advice is the headline; GHDL's advice was the first and names none. */
 const DEFAULT_COMPILER = 'GHDL';
 const DEFAULT_LANGUAGE = 'VHDL';
@@ -543,7 +543,7 @@ export function summarize(fileName: string, lines: readonly LineDiagnostic[]): s
   return `${fileName}: ${problemCountText(countSeverities(lines))}. First on line ${first.line}: ${asSentence(headlineOf(message))}${offer}${clearHint}`;
 }
 
-/** A click or an edit clears the line's markers, unless every message on it is from the live design check. */
+/** A click hides the line's messages and an edit of the line clears its marker, unless every message on it is from the live design check. */
 const isClearedByEditing = (line: LineDiagnostic): boolean => line.messages.some((m) => m.advice?.liveCheck !== true);
 
 /** "2 errors, 1 warning" — the counts a file's problem mark stands for; `''` for none. */

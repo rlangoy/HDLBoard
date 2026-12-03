@@ -632,12 +632,12 @@ Tier `ignored` wording, e.g. `after`:
 > ⚠ **`after 10 ns` is ignored on the hardware.** Synthesis drops the delay, so on the board `LEDR(0)` follows
 > `SW(0)` at once. Only the simulation shows the delay.
 
-**Dismissed by a click, shown again from the console.** A click in the editor clears a run's markers, and makes
-the file's live warnings *quiet*: the text after the line goes, the gutter's `!`, its tooltip and the SIM-only label
+**Dismissed by a click, shown again from the console.** A click in the editor makes a run's markers *dismissed*
+(the same look; `diagnosticStore.ts`: `withFileDismissed`), and makes the file's live warnings *quiet*: the text after the line goes, the gutter's `!`, its tooltip and the SIM-only label
 stay (`findingDiagnostics.ts`: `quietFile`, `withQuieted`). They are keyed by file and headline, not line, so they
 stay quiet while lines above move, and a new problem still shows. A console link to the file (the Start summary's
 *Line n*, or a compiler message) shows them again (`showFile`), and so does a click on a line number or its `!`, for
-that line (`showLine`; the gutter click no longer clears the run's markers). The `!` sits past the pane divider's
+that line (`showLine`; for a run's markers `withLineShown`, and a console link `withFileShown`). The `!` sits past the pane divider's
 grab strip, which used to cover it.
 
 **The problem card, with Copy.** A marked line number (or its `!`) has no native tooltip any more: resting the

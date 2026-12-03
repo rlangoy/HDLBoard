@@ -9,6 +9,7 @@
  */
 
 import type { Advice, AdvisedDiagnostic, QuickFix, Span } from './diagnosticAdvice';
+import { lineAfterEdit, type LineEdit } from './diagnosticEdits';
 import type { LocatedDiagnostic } from './diagnosticLocation';
 import type { DiagnosticSeverity } from './diagnostics';
 import { MAX_DIAGNOSTIC_DETAILS } from './diagnostics';
@@ -28,6 +29,8 @@ export interface LineMessage {
   readonly advice?: Advice;
   /** Shown only in the gutter and the tooltip (`Diagnostic.quiet`). */
   readonly quiet?: boolean;
+  /** The student clicked in the editor: shown only in the gutter and the tooltip, as a quiet one is. */
+  readonly dismissed?: true;
 }
 
 /** Everything reported on one line; `severity` is the worst of its messages. */
@@ -59,13 +62,18 @@ export function isFollowOnLine(line: LineDiagnostic): boolean {
   return line.messages.every(isFollowOn);
 }
 
+/** A quiet warning, or a message the student dismissed: its marker stays, its tint goes. */
+function isQuiet(message: Pick<LineMessage, 'quiet' | 'dismissed'>): boolean {
+  return message.quiet === true || message.dismissed === true;
+}
+
 /**
- * Shown only in the gutter and the tooltip: a muted follow-on error, or a quiet
- * warning. Neither has inline text or an underline, counts on the file's tab, or is
- * where the editor jumps.
+ * Shown only in the gutter and the tooltip: a muted follow-on error, a quiet
+ * warning, or a dismissed message. None has inline text or an underline, counts on
+ * the file's tab, or is where the editor jumps.
  */
-export function isMuted(message: { readonly advice?: Advice; readonly quiet?: boolean }): boolean {
-  return isFollowOn(message) || message.quiet === true;
+export function isMuted(message: Pick<LineMessage, 'advice' | 'quiet' | 'dismissed'>): boolean {
+  return isFollowOn(message) || isQuiet(message);
 }
 
 /** A line whose every message is muted. */
@@ -73,9 +81,9 @@ export function isMutedLine(line: LineDiagnostic): boolean {
   return line.messages.every(isMuted);
 }
 
-/** A line whose every message is a quiet warning: its `!` stays, its tint goes. */
+/** A line whose every message is quiet or dismissed: its `!` or `✕` stays, its tint goes. */
 export function isQuietLine(line: LineDiagnostic): boolean {
-  return line.messages.every((m) => m.quiet === true);
+  return line.messages.every(isQuiet);
 }
 
 function displayRank(message: LineMessage): number {
@@ -208,4 +216,89 @@ export function withoutFile(byFile: DiagnosticsByFile, fileId: string): Diagnost
   if (!(fileId in byFile)) return byFile;
   const { [fileId]: _removed, ...rest } = byFile;
   return rest;
+}
+
+/** The file's lines changed by `change`; `byFile` itself when they are the same array. */
+function withFileLines(
+  byFile: DiagnosticsByFile,
+  fileId: string,
+  change: (lines: readonly LineDiagnostic[]) => readonly LineDiagnostic[],
+): DiagnosticsByFile {
+  const before = byFile[fileId];
+  if (before === undefined) return byFile;
+  const after = change(before);
+  if (after === before) return byFile;
+  return after.length === 0 ? withoutFile(byFile, fileId) : { ...byFile, [fileId]: after };
+}
+
+/** Each message changed by `change`; `lines` itself when none changed. */
+function withMessages(
+  lines: readonly LineDiagnostic[],
+  change: (message: LineMessage, line: LineDiagnostic) => LineMessage,
+): readonly LineDiagnostic[] {
+  let changed = false;
+  const after = lines.map((line) => {
+    const messages = line.messages.map((message) => change(message, line));
+    if (messages.every((message, i) => message === line.messages[i])) return line;
+    changed = true;
+    return { ...line, messages };
+  });
+  return changed ? after : lines;
+}
+
+function dismissedMessage(message: LineMessage): LineMessage {
+  return message.dismissed ? message : { ...message, dismissed: true };
+}
+
+function shownMessage(message: LineMessage): LineMessage {
+  if (!message.dismissed) return message;
+  const { dismissed: _dismissed, ...shown } = message;
+  return shown;
+}
+
+/** A click in the editor: the file's messages are dismissed; their markers and tooltips stay. */
+export function withFileDismissed(byFile: DiagnosticsByFile, fileId: string): DiagnosticsByFile {
+  return withFileLines(byFile, fileId, (lines) => withMessages(lines, dismissedMessage));
+}
+
+/** A console link to the file: its dismissed messages show again. */
+export function withFileShown(byFile: DiagnosticsByFile, fileId: string): DiagnosticsByFile {
+  return withFileLines(byFile, fileId, (lines) => withMessages(lines, shownMessage));
+}
+
+/** A line of a file. */
+interface FilePlace {
+  readonly fileId: string;
+  readonly line: number;
+}
+
+/** A click on a line number or its marker: that line's dismissed messages show again. */
+export function withLineShown(byFile: DiagnosticsByFile, place: FilePlace): DiagnosticsByFile {
+  const shownOnLine = (message: LineMessage, line: LineDiagnostic) =>
+    line.line === place.line ? shownMessage(message) : message;
+  return withFileLines(byFile, place.fileId, (lines) => withMessages(lines, shownOnLine));
+}
+
+/**
+ * The message after an edit. One that points at another line is about that line's
+ * code too (a `;` missing there): it goes when that line was edited.
+ */
+function messageAfterEdit(message: LineMessage, edit: LineEdit): LineMessage[] {
+  const related = message.advice?.relatedLine;
+  if (related === undefined) return [message];
+  const moved = lineAfterEdit(related, edit);
+  if (moved === undefined) return [];
+  return [moved === related ? message : { ...message, advice: { ...message.advice, relatedLine: moved } }];
+}
+
+function lineAfterEditOf(marked: LineDiagnostic, edit: LineEdit): LineDiagnostic[] {
+  const line = lineAfterEdit(marked.line, edit);
+  if (line === undefined) return [];
+  const messages = marked.messages.flatMap((message) => messageAfterEdit(message, edit));
+  return messages.length === 0 ? [] : [lineWith(line, messages)];
+}
+
+/** The student edited the file: the edited lines lose their markers, and the lines below move with the text. */
+export function withFileEdited(byFile: DiagnosticsByFile, fileId: string, edit: LineEdit): DiagnosticsByFile {
+  return withFileLines(byFile, fileId, (lines) => lines.flatMap((marked) => lineAfterEditOf(marked, edit)));
 }

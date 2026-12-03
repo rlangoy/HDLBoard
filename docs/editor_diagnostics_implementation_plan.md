@@ -70,7 +70,7 @@ and [`ghdl_implementation_plan.md`](ghdl_implementation_plan.md).
 | D1 | **Parse in the frontend**, from the text the browser already receives: `ERROR` frames and `LOG` lines. No backend or protocol change. | The backend forwards compiler output verbatim by design (Verilog plan § 5.5). Every message that carries a location already reaches the browser (§ 2.4). A protocol change would mean editing two independent grammar implementations (`server/src/protocol.ts` and `hdlClient.ts`) and bumping the version, for no gain. |
 | D2 | **One pure parser module, driven by a table of recognizers** (one per message shape), not by a `switch` on the simulator. | Clean Code "prefer polymorphism to if/else". The repository already uses this pattern (`server/src/verilog/fileNames.ts`, its `RULES` list). The message shapes of the two tools never overlap (§ 2.5), so the parser does not need to know which tool ran. |
 | D3 | **Mark whole lines.** The tint, the gutter glyph and the inline message all apply to the whole line. Underlining GHDL's exact column is an optional later step (§ 7, phase 5). | Icarus reports no column at all (§ 2.2). Whole-line marking is consistent across both languages. |
-| D4 | **Clear a file's markers when the user clicks in or edits that file's code pane.** Starting a new run clears every marker. Nothing else clears them. | This is the requirement (R4). It also avoids the hardest problem in IDE diagnostics, stale positions after edits (§ 3, B6): once the text changes, the markers are gone, so they never point at the wrong line. |
+| D4 | **A click in a file's code pane hides its messages; an edit clears the markers of the lines it changes.** *(Changed 2026-12-03; first: a click or an edit cleared the whole file.)* After a click the inline text, tint, underline and Quick Fix go, and the gutter's ✕ or ! and its problem card stay (`dismissed`, `diagnosticStore.ts`). An edit drops the markers of the lines between its unchanged start and unchanged end; the markers below move with the text (`diagnosticEdits.ts`), and so does a console link. A click on a line number shows that line's text again, a console link the file's. Starting a new run clears every marker. | Students lost the marker the moment they clicked to fix the line. Stale positions (§ 3, B6) are still avoided: a marker never stays on a line whose text changed. A message about another line (`relatedLine`) goes when that line is edited; its text may still name the old line number after lines above it moved. |
 | D5 | **Resolve file names against a snapshot of exactly the files sent at Start**, and drop anything that does not resolve to **one** file. | The compiler names files exactly as the browser sent them (§ 2.4). `HdlClient.run` sends only the files in the run's folder, so a file in any other folder cannot be the one the compiler meant. The generated wrapper (`hdl_board_tb.vhdl`, `hdl_board_tb.v`) and the timescale file (`_hdlboard_ts.v`) are not project files, so they must never be marked (§ 2.4). A name that matches two sent files is dropped: a marker on the wrong file is worse than no marker, and the console still has the message. |
 | D6 | **After a failed compile, open and scroll to the first error.** Runtime messages mark lines but never move the view. | Beginners need to be led to the problem (§ 3, B7). Runtime assertions can arrive every clock cycle; jumping on each one would make the editor unusable. |
 | D7 | **Keep `Workbench.tsx` from growing.** New state lives in a `useDiagnostics` hook and pure modules; `Workbench` only wires it (about 25 new lines). | The clean-code review found `Workbench()` is already 494 lines (see § 5). |
@@ -514,7 +514,7 @@ wording can change without touching them):
 
 - `describeLine(lineDiagnostic): string` builds the tooltip text. It lists **every kept message** on the line (up to the cap), errors first and then warnings, each group in arrival order. Each message is `error: …` / `warning: …`, with each detail on its own line indented by two spaces.
 - `inlineText(lineDiagnostic): string` builds the text at the end of the line: the **first message in the same order** (the first error that arrived, or the first warning if the line has no error), plus ` (+N more)` when there are more messages. It is never cut (2026-12-02): when it is not seen whole after the code, `extraRows.ts` wraps it on rows of its own below the line.
-- `summarize(fileName, lines): string` builds the screen-reader and status summary: `''` when empty, else e.g. `syntax.vhdl: 2 errors, 1 warning. First on line 13: ';' expected at end of signal assignment. Click or type in the file to clear the markers.` Use singular and plural correctly.
+- `summarize(fileName, lines): string` builds the screen-reader and status summary: `''` when empty, else e.g. `syntax.vhdl: 2 errors, 1 warning. First on line 13: ';' expected at end of signal assignment. Click in the file to hide the messages; a line keeps its marker until you edit it.` Use singular and plural correctly.
 
 Position helpers (`countLines`, `isLineInFile`, `offsetOfLine`,
 `lineHeightOrFallback`) are in `diagnosticLocation.ts`, so every definition of
@@ -569,7 +569,7 @@ tooltip can be read without losing it.
 **Clear-on-click is said in the UI.** A review warned that a student may click to
 put the caret near the error and see the markers vanish before reading them. R4
 is kept as specified, and two things make it expected rather than a surprise:
-the status text ends with `Click or type in the file to clear the markers.`, and
+the status text ends with `Click in the file to hide the messages; a line keeps its marker until you edit it.`, and
 the Help dialog gets one line under the editor section saying the same.
 Changing to clear-on-edit only is open decision § 8 #7.
 
@@ -1046,7 +1046,7 @@ Build small snapshots inline (two or three files with short `content`).
 | S-21 | `addToFiles` onto a line already at `MAX_MESSAGES_PER_LINE` | returns the **same** object |
 | S-22 | `inlineText` of a line where a warning arrived before an error | the error's message (errors first, `byDisplayOrder`) |
 | S-23 | `describeLine` of warning, error, error (arrival order) | error, error, warning, and the two errors in arrival order |
-| S-24 | `summarize` with 1 error | ends with `Click or type in the file to clear the markers.` |
+| S-24 | `summarize` with 1 error | ends with `CLEAR_HINT` (`Click in the file to hide the messages; …`) |
 
 Where the rows live: S-1…S-10, S-20, S-21 in `diagnosticStore.test.ts`;
 S-11…S-15, S-22…S-24 in `diagnosticText.test.ts`; S-16…S-19 in

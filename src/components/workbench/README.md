@@ -1014,10 +1014,11 @@ or protocol change: everything is parsed in the browser from the `ERROR` and
 |---|---|
 | `diagnostics.ts` | Pure. A table of recognizers (`RECOGNIZERS`), one per message shape of GHDL and Icarus Verilog; `parseDiagnostics` turns text into `Diagnostic`s (notes and `(found: …)` continuations become `details`). |
 | `diagnosticLocation.ts` | Pure. Matches a printed file name to the file that was sent at Start (`RunSnapshot`, from `filesForRun`), drops anything ambiguous, unknown, out of range or edited since; `firstRevealTarget`. |
-| `diagnosticStore.ts` | Pure. `DiagnosticsByFile` with the dedup and caps (5 messages per line, 200 lines per file); returns the same object when nothing was added. |
+| `diagnosticStore.ts` | Pure. `DiagnosticsByFile` with the dedup and caps (5 messages per line, 200 lines per file); returns the same object when nothing was added. Dismissing, showing again and following an edit (`withFileDismissed`, `withLineShown`, `withFileShown`, `withFileEdited`). |
+| `diagnosticEdits.ts` | Pure. An edit as the lines it replaced (`lineEdit`), and where a line is after it (`lineAfterEdit`, `lineAfterEdits`). |
 | `diagnosticText.ts` | Pure. All student-facing wording: tooltip, inline text, screen-reader summary. |
 | `diagnosticAdvice.ts` | Pure. Advice on compile errors (below): the underline, the headline, and the muting of follow-on errors; `revealTarget`. Picks GHDL's or Icarus's rules by each file's extension. |
-| `useDiagnostics.ts`, `useRevealLine.ts` | The only stateful pieces: the store plus the run snapshot, and scroll-and-caret for a `RevealRequest`. |
+| `useDiagnostics.ts`, `useRevealLine.ts` | The only stateful pieces: the store plus the run snapshot and each file's edits since, and scroll-and-caret for a `RevealRequest`. |
 
 When markers change:
 
@@ -1026,8 +1027,11 @@ When markers change:
 | Start pressed | all markers cleared; a new snapshot is taken; HDLBoard's own checks add a warning on each architecture whose entity and name an earlier one has (`duplicateArchitectures.ts`: GHDL warns only within one file, and the backend drops warnings when analysis succeeds), and on each read of an `out` port in its own design (`outputReads.ts`: VHDL-2008 allows it, so GHDL is silent, but VHDL-93 tools refuse it). GHDL's `port "SW" can't be assigned` gets advice (`portModeAdvice.ts`): `SW <= LEDR;` is told to swap its two sides |
 | `ERROR` frame (`recordError`) | parse, locate, advise, add; a failed compile (`analyze`, `elaborate`) reveals the first error |
 | `LOG` frame | parse, locate, add (advice only for Icarus's implicit-wire warning); never moves the view |
-| click in the code pane (text or gutter) | the active file's markers are removed |
-| any edit of a file, or deleting it | that file's markers are removed |
+| click in the code text | the file's messages are dismissed: their text, tint, underline and Quick Fix go; the ✕ or `!` and its card stay |
+| click on a line number or its marker | that line's messages show again |
+| console link | the file's messages show again; while the file is as it ran, the linked message is added if it is not there |
+| edit of a file | the edited lines lose their markers; the lines below move with the text |
+| deleting a file | its markers are removed |
 | console Clear, showing another file, Stop, rename | no effect |
 
 A pasted architecture is checked before it goes in (`pastedArchitecture.ts`,
