@@ -1076,6 +1076,12 @@ frames; runtime `LOG` lines get none) the editor also:
   `integerRoundTrip.ts`).
   Only for an assignment whose value ends on its line, and not when the new value
   still has another number of bits than the target (the message then says so);
+- marks a check that fails inside the IEEE library on the design's line:
+  `SW(6 downto 0) and SW(9 downto 5)` stops the run in GHDL's own
+  `std_logic_1164-body.vhdl`, and only the next line, `instance: /de1_soc/P0`, names
+  the design. The parser pairs the two, `libraryCheck.ts` follows the path through
+  the concurrent statements (`vhdlConcurrent.ts`) to the statement, and
+  `operandLengthAdvice.ts` names both widths;
 - tints the line Rules D and E name (a blue hint, no glyph), and reveals it
   when it is within 10 lines of GHDL's.
 

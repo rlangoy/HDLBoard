@@ -312,6 +312,82 @@ HDLBoard's testbench starts the switches at `'0'` (`server/src/engines/vhdlBoard
 so `SW` never has one. The round trip was chosen on purpose, as the teacher asked for it;
 `resize` stays the fix for `unsigned` and `signed` values (§ 1.5).
 
+### 1.7 A check that fails inside the IEEE library (2026-12-03)
+
+`LEDR <= SW(6 downto 0) and SW(9 downto 5);` is analysed without a word and stops the
+run at 0 ns. GHDL names the place of the failed `assert`, which is in its own copy of
+`std_logic_1164`, and the design only on a later line:
+
+```
+../../src/ieee2008/std_logic_1164-body.vhdl:202:7:@0ms:(assertion failure): STD_LOGIC_1164."and": arguments of overloaded 'and' operator are not of the same length
+ghdl:error: assertion failed
+  instance: /de1_soc/P0
+ghdl:error: simulation failed
+```
+
+No project file has that name, so the console showed the message and the editor
+nothing. Measured with GHDL 6.0.0 (`--std=08` and `--std=93`):
+
+- every logical operator (`and`, `or`, `nand`, `nor`, `xor`, `xnor`) on two vectors of
+  different lengths fails the same way, for `std_logic_vector`, `unsigned` and `signed`
+  (in VHDL-2008 numeric_std hands them to `std_logic_1164`), and with severity
+  `failure`, so the run stops and the `instance:` line follows;
+- `instance:` is the path of the process that ran the operator: the top entity, then
+  the label of each instance, generate and block on the way (a for-generate adds its
+  index, `g(0)`; the branch of an if-generate adds nothing), then the process. An
+  unlabeled concurrent statement is `P<n>`, `n` counting the unlabeled concurrent
+  statements of its region from 0 in order (an `assert` and a process too); labeled ones
+  are not counted. A board run puts the design under `/hdl_board_tb/uut/`;
+- a check with severity `error` lets the run go on and prints no `instance:` line:
+  `?=` (and the other matching operators) on vectors of different lengths, which GHDL
+  even places at a bare `std_logic_1164.vhdl:58`, and `/`, `mod`, `rem` by zero
+  (`NUMERIC_STD.DIVMOD: DIV, MOD, or REM by zero`).
+
+What changes:
+
+- **Recognizing** (`libraryMessages.ts`). Only a message that has both the file name of
+  a library source (`std_logic_1164-body.vhdl`, `numeric_std-body.vhdl`, …) and the
+  words of a length check is a library check; a project file of that name still wins.
+  Library warnings (`metavalue detected`, `vector truncated`) stay in the console, as
+  before: they are often harmless at 0 ns, and name no operator.
+- **Pairing** (`diagnostics.ts`). One of severity `failure` waits for the `instance:`
+  line, as an unplaced run error waits for its backtrace; GHDL's `assertion failed`
+  between them is dropped, and any other line ends the wait (the backend's output
+  limit may have cut the path), so a later path never places the wrong one. The check
+  is then kept without a path: a project file of the printed name still gets its marker.
+- **Placing** (`libraryCheck.ts`). The path is followed through the run's files
+  (`vhdlConcurrent.ts`: the concurrent statements of each architecture, generate,
+  block and branch, with their labels, read with comments and strings blanked) to the
+  statement. A board run's `/hdl_board_tb/uut/` leads to the entity of the file that
+  ran as top (`RunSnapshot.top`). In the statement, the marker goes on the one line
+  whose operator certainly has two sides of different widths; else on the statement's
+  first line (a process with two such lines, or the `and` in a function the statement
+  calls). A process with `if`, `case`, a loop, `exit`, `next` or `return` is always
+  marked at its first line: the line that would fail may be in a branch that never ran.
+  So is any statement when a function or procedure of the design uses the operator
+  (a call may have failed first), or when it writes the operator more than once, on
+  (its widths may not be known, and it may have run first). Two statements the path may mean (an if-generate's
+  branches, two architectures) mark nothing. A path that names nothing readable, or
+  none at all (a check of severity `error`), is placed only when the whole design
+  writes the operator once and that use certainly fails: then nothing else can
+  have run it, not even code that never runs or has widths set by generics. A marker on
+  the wrong line is worse than none. A check that repeats (`?=` on every clock edge)
+  reads the design, and works out its advice, once per run, message and path. An
+  ERROR frame that ends right after a library check keeps it, without a path. Division by zero is not placed: no line shows which
+  divisor was 0.
+- **Advice** (`operandLengthAdvice.ts`). On the operator whose two sides have known
+  widths that differ: *"`SW(6 downto 0)` has 7 bits but `SW(9 downto 5)` has 5 bits —
+  `and` works bit by bit, so both sides need the same number of bits."*, underlining
+  the operation. Otherwise *"The two sides of `and` in this process (or in a function
+  it calls) have different numbers of bits — …"*. No Quick Fix: which bits were meant
+  is the student's choice.
+
+The corpus (`tools/ghdl-range-corpus.mjs`) has six such runs, measured: the student's
+case, a count past a labeled statement and an `assert` (`P2`), a labeled process with
+two operators, a for-generate (`g(0)/P1`), an instance (`u1/P0`) and a function.
+`?=` lets the run go on (exit 0), which the corpus does not capture; its case is in
+`libraryCheck.test.ts`.
+
 ## 2. How the advice is found
 
 Three pure modules read what advice needs from the source, by pattern, and give up

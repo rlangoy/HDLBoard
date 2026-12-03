@@ -402,6 +402,37 @@ const EXPECTED: Readonly<Record<string, Outcome | undefined>> = {
     headline: "`big` has 8 bits, but port `a` of `sub` has 4 bits — connect 4 bits, for example `big(3 downto 0)`.",
     underlined: "big",
   },
+  // § 1.7: GHDL places these in its std_logic_1164; the `instance:` line leads to the statement.
+  operand_length: {
+    line: 13,
+    headline: "`SW(6 downto 0)` has 7 bits but `SW(9 downto 5)` has 5 bits — `and` works bit by bit, so both sides need the same number of bits.",
+    underlined: "SW(6 downto 0) and SW(9 downto 5)",
+  },
+  operand_length_counted: {
+    line: 16,
+    headline: "`unsigned(a(3 downto 0))` has 4 bits but `unsigned(a(2 downto 0))` has 3 bits — `xor` works bit by bit, so both sides need the same number of bits.",
+    underlined: "unsigned(a(3 downto 0)) xor unsigned(a(2 downto 0))",
+  },
+  operand_length_process: {
+    line: 15,
+    headline: "`a(3 downto 0)` has 4 bits but `a(7 downto 5)` has 3 bits — `or` works bit by bit, so both sides need the same number of bits.",
+    underlined: "a(3 downto 0) or a(7 downto 5)",
+  },
+  operand_length_generate: {
+    line: 16,
+    headline: "`c` has 2 bits but `a(2 downto 0)` has 3 bits — `nand` works bit by bit, so both sides need the same number of bits.",
+    underlined: "c nand a(2 downto 0)",
+  },
+  operand_length_instance: {
+    line: 10,
+    headline: "`a` has 4 bits but `a(2 downto 0)` has 3 bits — `xnor` works bit by bit, so both sides need the same number of bits.",
+    underlined: "a xnor (a(2 downto 0))",
+  },
+  // The `and` is in the function: the marker goes on the statement that called it.
+  operand_length_function: {
+    line: 16,
+    headline: "The two sides of `and` in this statement (or in a function it calls) have different numbers of bits — `and` works bit by bit, so both sides need the same number of bits.",
+  },
 };
 
 describe('range and type corpus', () => {

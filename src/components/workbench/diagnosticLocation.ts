@@ -7,6 +7,7 @@
  */
 
 import type { Diagnostic } from './diagnostics';
+import { placeLibraryCheck } from './libraryCheck';
 import type { VhdlFile } from './files';
 
 export { normalizeFileName } from './diagnostics';
@@ -18,6 +19,11 @@ export { normalizeFileName } from './diagnostics';
  */
 export interface RunSnapshot {
   readonly files: readonly Pick<VhdlFile, 'id' | 'name' | 'content'>[];
+  /**
+   * The file that ran as top, and the unit when one was named: a board run puts the
+   * design under HDLBoard's own testbench, whose path names only `uut` (libraryCheck.ts).
+   */
+  readonly top?: { readonly fileId: string; readonly unitName?: string };
 }
 
 /** A diagnostic matched to a project file. */
@@ -105,21 +111,39 @@ export function resolveFileId(name: string, snapshot: RunSnapshot): string | und
   return caseInsensitive.length === 1 ? caseInsensitive[0].id : undefined;
 }
 
+/**
+ * The project file and line a diagnostic names; for a check GHDL placed in its own
+ * IEEE library, the place in the design it came from (libraryCheck.ts). A project
+ * file of the printed name always wins.
+ */
+function placeOf(
+  diagnostic: Diagnostic,
+  snapshot: RunSnapshot,
+): { readonly fileId: string; readonly line: number; readonly inLibrary?: true; readonly atStatement?: true } | undefined {
+  const fileId = resolveFileId(diagnostic.fileName, snapshot);
+  if (fileId !== undefined) return { fileId, line: diagnostic.line };
+  const place = diagnostic.libraryCheck ? placeLibraryCheck(diagnostic.message, diagnostic.instance, snapshot) : undefined;
+  return place && { ...place, inLibrary: true };
+}
+
 function locate(
   diagnostic: Diagnostic,
   snapshot: RunSnapshot,
   currentFiles: RunSnapshot['files'],
 ): LocatedDiagnostic | undefined {
-  const fileId = resolveFileId(diagnostic.fileName, snapshot);
-  const snapshotFile: SnapshotFile | undefined = snapshot.files.find((file) => file.id === fileId);
-  if (fileId === undefined || snapshotFile === undefined) return undefined;
-  if (!isLineInFile(diagnostic.line, snapshotFile.content)) return undefined;
+  const place = placeOf(diagnostic, snapshot);
+  const snapshotFile: SnapshotFile | undefined = snapshot.files.find((file) => file.id === place?.fileId);
+  if (place === undefined || snapshotFile === undefined) return undefined;
+  if (!isLineInFile(place.line, snapshotFile.content)) return undefined;
   // The student edited the file while it compiled: its line numbers are stale.
-  const current = currentFiles.find((file) => file.id === fileId);
+  const current = currentFiles.find((file) => file.id === place.fileId);
   const fileChangedSinceStart = current?.content !== snapshotFile.content;
   if (fileChangedSinceStart) return undefined;
-  const { fileName: _printedName, ...rest } = diagnostic;
-  return { ...rest, fileId };
+  const { fileName: _printedName, instance: _instance, ...rest } = diagnostic;
+  if (!place.inLibrary) return { ...rest, fileId: place.fileId };
+  // The library's own column means nothing on the design's line.
+  const { column: _column, ...placed } = rest;
+  return { ...placed, fileId: place.fileId, line: place.line, ...(place.atStatement && { atStatement: true }) };
 }
 
 export function locateDiagnostics(

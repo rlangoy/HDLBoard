@@ -373,6 +373,19 @@ export const typeText = {
 };
 
 /** A port assigned that the design may only read (portModeAdvice.ts). */
+/**
+ * The advice on a check that failed inside the IEEE library (operandLengthAdvice.ts):
+ * GHDL names the library's own line, and only the statement that ran it.
+ */
+export const libraryText = {
+  /** Both sides of one operator on the line have known widths, and they differ. */
+  operandLengths: (operator: string, left: string, leftBits: number, right: string, rightBits: number): string =>
+    `${code(left)} has ${bitCount(leftBits)} but ${code(right)} has ${bitCount(rightBits)} — ${code(operator)} works bit by bit, so both sides need the same number of bits.`,
+  /** The widths are not known, or the failing operator is not on this line: only the statement is. */
+  operandLengthsSomewhere: (operator: string, where: 'line' | 'process' | 'statement'): string =>
+    `The two sides of ${code(operator)} ${where === 'line' ? 'on this line' : `in this ${where}`} (or in a function it calls) have different numbers of bits — ${code(operator)} works bit by bit, so both sides need the same number of bits.`,
+};
+
 export const portText = {
   /** `SW <= LEDR;`: the two sides the wrong way round, an output on the right. */
   swapped: (input: string, fix: string): string =>

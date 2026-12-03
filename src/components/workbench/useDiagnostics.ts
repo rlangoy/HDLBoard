@@ -90,7 +90,11 @@ export function useDiagnostics(): DiagnosticsApi {
 
   const recordError = useCallback(
     (text: string, currentFiles: RunSnapshot['files']) =>
-      guarded(() => keep(adviseDiagnostics(locate(parseDiagnostics(text), currentFiles), snapshotRef.current))),
+      guarded(() => {
+        // The run ended: a library check whose `instance:` line never came is kept without one.
+        const waiting = keep(adviseLogDiagnostics(locate(logParserRef.current.finish(), currentFiles), snapshotRef.current));
+        return [...waiting, ...keep(adviseDiagnostics(locate(parseDiagnostics(text), currentFiles), snapshotRef.current))];
+      }),
     [keep, locate],
   );
 

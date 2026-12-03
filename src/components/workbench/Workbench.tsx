@@ -1668,7 +1668,8 @@ export function Workbench() {
     setRunTopName(topFile?.name ?? null);
     // The same selection `run` sends, so the markers' line numbers match what the compiler saw.
     const runFiles = filesForRun(files, topFile?.name);
-    startDiagnosticsRun({ files: runFiles });
+    const topUnit = runTarget ?? unitName;
+    startDiagnosticsRun({ files: runFiles, ...(topFile && { top: { fileId: topFile.id, ...(topUnit !== null && { unitName: topUnit }) } }) });
     lastRunError.current = null;
     waveView.runStarted({
       sources: runFiles.map((f) => f.content),

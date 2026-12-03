@@ -34,7 +34,8 @@ import {
 } from './vhdlStructure';
 import { nearestInGroups, uniqueNearest } from './nearestWord';
 import { adviseInputAssigned } from './portModeAdvice';
-import { adviseRangeCheck, isRangeCheck } from './rangeAdvice';
+import { adviseLengthCheck } from './operandLengthAdvice';
+import { adviseRangeCheck, isRangeCheck, type CheckedFile } from './rangeAdvice';
 import { adviseTypeError, type PortLookup } from './typeAdvice';
 import { splitLines } from './textLines';
 import { addUseClause, clashingPackageInUse } from './useClauseFix';
@@ -847,7 +848,7 @@ function adviseGhdlDiagnostics(located: readonly LocatedDiagnostic[], snapshot: 
   return withQuietRedefinitions(located).map((diagnostic) => {
     const file = project.files.get(diagnostic.fileId);
     if (file === undefined) return diagnostic;
-    if (isFailedRunCheck(diagnostic)) return withAdvice(diagnostic, adviseRangeCheck(diagnostic.message, diagnostic.line, file));
+    if (isFailedRunCheck(diagnostic)) return withAdvice(diagnostic, adviseRunCheck(diagnostic, file));
     if (!isAdvisable(diagnostic)) return diagnostic;
     const causeLine = muted.get(diagnostic);
     if (causeLine !== undefined) {
@@ -858,9 +859,18 @@ function adviseGhdlDiagnostics(located: readonly LocatedDiagnostic[], snapshot: 
   });
 }
 
-/** A check that failed while the design ran: GHDL names its line, never its column. */
+/**
+ * A check that failed while the design ran: GHDL names its line, never its column;
+ * or one that failed in the IEEE library, placed in the design by libraryCheck.ts.
+ */
 function isFailedRunCheck(diagnostic: LocatedDiagnostic): boolean {
+  if (diagnostic.libraryCheck) return diagnostic.severity === 'error';
   return diagnostic.severity === 'error' && diagnostic.column === undefined && isRangeCheck(diagnostic.message);
+}
+
+function adviseRunCheck(diagnostic: LocatedDiagnostic, file: CheckedFile): Advice | undefined {
+  if (diagnostic.libraryCheck) return adviseLengthCheck(diagnostic.message, diagnostic.line, file, diagnostic.atStatement === true);
+  return adviseRangeCheck(diagnostic.message, diagnostic.line, file);
 }
 
 function withAdvice(diagnostic: LocatedDiagnostic, advice: Advice | undefined): AdvisedDiagnostic {
@@ -892,18 +902,30 @@ type Advisor = (located: readonly LocatedDiagnostic[], snapshot: RunSnapshot) =>
  * A VHDL run's LOG lines: GHDL prints its failed checks there (to stdout, one line
  * a frame), and only those get advice — never the design's own reports.
  */
-const adviseGhdlRunChecks: Advisor = (located, snapshot) => {
+function adviseGhdlRunChecks(
+  located: readonly LocatedDiagnostic[],
+  snapshot: RunSnapshot,
+  known: Map<string, Advice | undefined>,
+): AdvisedDiagnostic[] {
   // Most LOG lines are the design's own output: read the project only for a failed check.
   if (!located.some(isFailedRunCheck)) return [...located];
-  const genericsSet = genericsSetIn(snapshot);
-  const contents = new Map(snapshot.files.map((file) => [file.id, file.content]));
+  let genericsSet: GenericsSetByInstances | undefined;
   return located.map((diagnostic) => {
-    const content = contents.get(diagnostic.fileId);
-    if (content === undefined || !isFailedRunCheck(diagnostic)) return diagnostic;
-    const lines = splitLines(content);
-    return withAdvice(diagnostic, adviseRangeCheck(diagnostic.message, diagnostic.line, { lines, declarations: new VhdlDeclarations(lines, genericsSet) }));
+    const file = snapshot.files.find((f) => f.id === diagnostic.fileId);
+    if (file === undefined || !isFailedRunCheck(diagnostic)) return diagnostic;
+    // A check that lets the run go on (`?=` on every clock edge) repeats: its advice is worked out once.
+    const key = `${file.id}\n${diagnostic.line}\n${diagnostic.message}`;
+    if (!known.has(key)) {
+      const lines = splitLines(file.content);
+      genericsSet ??= genericsSetIn(snapshot);
+      known.set(key, adviseRunCheck(diagnostic, { lines, declarations: new VhdlDeclarations(lines, genericsSet) }));
+    }
+    return withAdvice(diagnostic, known.get(key));
   });
-};
+}
+
+/** The advice already given on a run's failed checks, per run (the snapshot useDiagnostics keeps for it). */
+const runCheckAdvice = new WeakMap<RunSnapshot, Map<string, Advice | undefined>>();
 
 /**
  * Each file's messages go to its language's advisor, picked by the file's name
@@ -939,7 +961,9 @@ export function adviseDiagnostics(located: readonly LocatedDiagnostic[], snapsho
  * range checks. Ordinary simulation output and assertion text stay unchanged.
  */
 export function adviseLogDiagnostics(located: readonly LocatedDiagnostic[], snapshot: RunSnapshot): AdvisedDiagnostic[] {
-  return byLanguage(located, snapshot, { verilog: adviseIcarusLog, other: adviseGhdlRunChecks });
+  const known = runCheckAdvice.get(snapshot) ?? new Map<string, Advice | undefined>();
+  runCheckAdvice.set(snapshot, known);
+  return byLanguage(located, snapshot, { verilog: adviseIcarusLog, other: (own, files) => adviseGhdlRunChecks(own, files, known) });
 }
 
 /**

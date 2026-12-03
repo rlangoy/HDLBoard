@@ -8,6 +8,7 @@
  */
 
 import { languageOfName } from './fileKinds';
+import { isLibraryCheck } from './libraryMessages';
 
 export type DiagnosticSeverity = 'error' | 'warning';
 
@@ -34,6 +35,18 @@ export interface Diagnostic {
    * not on the file's tab.
    */
   readonly quiet?: boolean;
+  /**
+   * A check GHDL placed in its own IEEE library (`std_logic_1164-body.vhdl:202`) whose
+   * place in the design libraryCheck.ts can find.
+   */
+  readonly libraryCheck?: true;
+  /** GHDL's path of the process that ran a failed library check: `/de1_soc/P0`. */
+  readonly instance?: string;
+  /**
+   * Set when a library check is placed at its statement's first line, not at the
+   * operator that failed (libraryCheck.ts): the advice then names no operator on it.
+   */
+  readonly atStatement?: true;
 }
 
 export type LineResult =
@@ -45,6 +58,10 @@ export type LineResult =
   | { readonly kind: 'unplaced'; readonly message: string }
   /** A frame of the backtrace GHDL prints under an unplaced error: "  from: process … at slice.vhd:14". */
   | { readonly kind: 'callSite'; readonly fileName: string; readonly line: number }
+  /** The process a stopping run error happened in: "  instance: /de1_soc/P0". */
+  | { readonly kind: 'instance'; readonly path: string }
+  /** A failed library check that stopped the run: its place in the design is the next `instance`. */
+  | { readonly kind: 'awaitsInstance'; readonly diagnostic: Diagnostic }
   | { readonly kind: 'declined' }
   | { readonly kind: 'none' };
 
@@ -101,6 +118,8 @@ const VVP_LEVEL: Readonly<Record<string, DiagnosticSeverity | undefined>> = {
 
 /** GHDL's last line after any run error: it adds nothing to the error above it. */
 const GHDL_RUN_FAILED = 'simulation failed';
+/** GHDL's line after a failed `assert … severity failure`, before its `instance:` line. */
+const GHDL_ASSERTION_FAILED = 'assertion failed';
 
 /** GHDL compile messages that continue the previous one: "(found: 'end')". */
 function isGhdlContinuation(message: string): boolean {
@@ -160,7 +179,13 @@ const RECOGNIZERS: readonly Recognizer[] = [
   {
     // GHDL run, report/assertion: "tb.vhdl:8:9:@0ms:(assertion error): values differ"
     pattern: /^(?<file>.+?):(?<line>\d+):(?<column>\d+):@[^:]*:\((?:assertion|report) (?<level>note|warning|error|failure)\):\s*(?<message>.*)$/,
-    interpret: (groups) => byLevel(GHDL_REPORT_LEVEL, groups),
+    interpret: (groups) => {
+      const result = byLevel(GHDL_REPORT_LEVEL, groups);
+      if (result.kind !== 'diagnostic' || !isLibraryCheck(result.diagnostic.fileName, result.diagnostic.message)) return result;
+      const diagnostic: Diagnostic = { ...result.diagnostic, libraryCheck: true };
+      // A failure stops the run, and GHDL names the process on a later line.
+      return groups.level === 'failure' ? { kind: 'awaitsInstance', diagnostic } : { kind: 'diagnostic', diagnostic };
+    },
   },
   {
     // GHDL run, failed check: "ghdl:error: index (5) out of bounds (0 to 3) at bound.vhdl:9".
@@ -173,6 +198,11 @@ const RECOGNIZERS: readonly Recognizer[] = [
     // GHDL run, failed check with its place only in the backtrace below: "ghdl:error: overflow detected"
     pattern: /^(?:.*[\\/])?ghdl[^\\/:]*:error: (?<message>.+)$/,
     interpret: ({ message }) => (message === GHDL_RUN_FAILED ? { kind: 'declined' } : { kind: 'unplaced', message }),
+  },
+  {
+    // Under a run error that stopped the run: "  instance: /de1_soc/P0"
+    pattern: /^\s+instance: (?<path>\/\S+)$/,
+    interpret: ({ path }) => ({ kind: 'instance', path }),
   },
   {
     // The innermost frame comes first: "  from: process work.slice_bounds(test).P0 at slice_bounds.vhd:14"
@@ -267,7 +297,8 @@ interface Builder {
  * where the check failed; the outer frames are ignored.
  */
 export function parseDiagnostics(text: string): Diagnostic[] {
-  return new DiagnosticParser().parse(text);
+  const parser = new DiagnosticParser();
+  return [...parser.parse(text), ...parser.finish()];
 }
 
 type Note = Extract<LineResult, { kind: 'note' }>;
@@ -299,6 +330,15 @@ function withNote(builder: Builder, note: string): Diagnostic {
 export class DiagnosticParser {
   private unplaced: string | undefined;
   private pendingNote: Diagnostic | undefined;
+  /** A failed library check waiting for its `instance:` line; any other line drops it. */
+  private awaitingInstance: Diagnostic | undefined;
+
+  /** The end of the text: a library check still waiting for its path comes without one. */
+  finish(): Diagnostic[] {
+    const waiting = this.awaitingInstance;
+    this.awaitingInstance = undefined;
+    return waiting === undefined ? [] : [waiting];
+  }
 
   parse(text: string): Diagnostic[] {
     const finished: Builder[] = [];
@@ -313,7 +353,22 @@ export class DiagnosticParser {
       const result = recognizeLine(line);
       const pending = this.pendingNote;
       if (line.trim() !== '') this.pendingNote = undefined;
-      if (result.kind === 'unplaced') {
+      if (this.awaitingInstance !== undefined && line.trim() !== '') {
+        const waiting = this.awaitingInstance;
+        // GHDL's own line between the two, "ghdl:error: assertion failed", says nothing more.
+        if (result.kind === 'unplaced' && result.message === GHDL_ASSERTION_FAILED) continue;
+        this.awaitingInstance = undefined;
+        if (result.kind === 'instance') {
+          start({ ...waiting, instance: result.path });
+          continue;
+        }
+        // No path (the output limit may have cut it): the check is still placed where it can
+        // be without one — a project file of the printed name, or the one line that certainly fails.
+        start(waiting);
+      }
+      if (result.kind === 'awaitsInstance') {
+        this.awaitingInstance = result.diagnostic;
+      } else if (result.kind === 'unplaced') {
         this.unplaced = result.message;
       } else if (result.kind === 'callSite') {
         if (this.unplaced !== undefined) start(placedRunError(this.unplaced, result));
