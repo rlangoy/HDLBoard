@@ -299,11 +299,42 @@ interface MixedNumbers {
   readonly rewritten: string;
 }
 
+/** One side of an operator: as written, and its type's name, or `string literal` or `character literal`. */
+export interface TypedSide {
+  readonly text: string;
+  readonly type: string;
+}
+
+/** The two sides of `operator`, of different types, and the operation with one side converted when that is safe. */
+interface MismatchedSides {
+  readonly left: TypedSide;
+  readonly right: TypedSide;
+  readonly operator: string;
+  readonly converted?: { readonly side: TypedSide; readonly operation: string };
+}
+
+/** A literal has no type of its own: a beginner knows it by its quotes. */
+const LITERAL_KINDS: Readonly<Record<string, string>> = {
+  'string literal': 'a bit string',
+  'character literal': 'a single bit',
+};
+
+function sideType(type: string): string {
+  return LITERAL_KINDS[type] ?? typeWithArticle(type);
+}
+
 /**
  * The advice on GHDL's type errors (typeAdvice.ts): GHDL names its own types
  * (`STD_ULOGIC_VECTOR`, `UNRESOLVED_UNSIGNED`), never the conversion to write.
  */
 export const typeText = {
+  mismatchedSides: ({ left, right, operator, converted }: MismatchedSides): string => {
+    const types = `${code(left.text)} is ${sideType(left.type)} but ${code(right.text)} is ${sideType(right.type)}`;
+    const rule = `${code(operator)} needs two values of the same type`;
+    if (converted === undefined) return `${types} — ${rule}; convert one of them to the other's type.`;
+    const { side, operation } = converted;
+    return `${types} — ${rule}, so write ${code(side.text)} as ${sideType(side.type)}: ${code(operation)}.`;
+  },
   convert: (value: string, valueType: string, target: string | undefined, targetType: string, conversion: string): string =>
     `${code(value)} is ${typeWithArticle(valueType)}, but ${needs(target, targetType)} — convert it: ${code(conversion)}.`,
   /** As `convert`, into a target with more bits: the number is not cut, it gets every bit of the target. */
@@ -436,6 +467,7 @@ export function quickFixTitle(fix: QuickFix): string {
     case 'replaceEntityName':
       return `Replace with ${code(fix.entity)}`;
     case 'convertValue':
+    case 'convertOperand':
       // Both do not fit on the button; the message above it shows the conversion.
       return fix.pkg === undefined ? `Replace with ${code(fix.conversion)}` : `Convert it and add ${code(useClauseText(fix.pkg))}`;
   }

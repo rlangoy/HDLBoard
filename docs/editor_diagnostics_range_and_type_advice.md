@@ -388,6 +388,99 @@ two operators, a for-generate (`g(0)/P1`), an instance (`u1/P0`) and a function.
 `?=` lets the run go on (exit 0), which the corpus does not capture; its case is in
 `libraryCheck.test.ts`.
 
+### 1.8 Two sides of an operator of different types, anywhere (2026-12-04)
+
+`if antall = "111" then` with an `integer` `antall` got GHDL's own words, *no function
+declarations for operator "="*, which do not tell a beginner that the two sides have
+different types. Only an operator in an assigned value had advice and a Quick Fix
+(§ 1.3); an operator in a condition (`if`, `elsif`, `when`, `while`, `until`,
+`assert`), in an index, a port map or a `return` had none. Measured with GHDL 6.0.0
+(`--std=08`):
+
+- without `use ieee.numeric_std.all;` every mismatch is *no function declarations for
+  operator "="* with the column on the operator, also `antall = "111"`, `antall /=
+  x"7"`, `"111" = antall`, `v = bv`, `v = antall`, `b = "1"`, `b = 1`;
+- with numeric_std, an `integer` compared with a bit string is *operator "=" is
+  overloaded* followed by *possible interpretations are:* and two lines in
+  `numeric_std.vhdl` (the literal may be an `unsigned` or a `signed`); `antall = u`
+  is then legal, `antall = SW(2 downto 0)` is still *no function declarations*;
+- `if antall = 3 and b then` names `and`: its sides are a condition and a `std_logic`.
+
+What changes:
+
+- **Comparisons are read** (`vhdlOperations.ts`, `operationTypes.ts`). The tree of
+  operators gets the relational level (`=`, `/=`, `<`, `<=`, `>`, `>=`) between the
+  logical and the shift operators, one per relation as in VHDL. Its type is `boolean`
+  when both sides have one family (literals take theirs from the other side, as
+  before), or an `unsigned`/`signed` with an `integer`; otherwise none.
+- **The operation at GHDL's column** (`operandAdvice.ts`). The expression around the
+  column is cut at the nearest unmatched parenthesis, `,`, `;`, `=>`, `:=`, the
+  assignment's own `<=` and any reserved word that is no operator (`if`, `then`,
+  `when`, `else`, …); it is parsed, and the binary operation whose operator is at the
+  column gives the two sides.
+- **One side converted to the other's type**: the right side first, as the student
+  wrote the left side as the thing tested; when the right side cannot be, the left.
+  Only where nothing but the type changes: a bit string as the number it holds read as
+  an `unsigned` (`"111"` → `7`, `x"7"` → `7`, `b"0_111"` → `7`, below 2³¹, only digits
+  of its base), a number as the bits of a `std_logic_vector` or `bit_vector` of known
+  width it fits (`5` → `"0101"`; the same length compares as the number does), `"1"`/`1`
+  as `'1'` and `'1'` as `1`, the conversions of `typeFamilies.ts` that keep every bit
+  (never from an `unsigned` or `signed` to a vector of bits: `"1111" < "0001"` as
+  bits is not -1 < 1 as a `signed`), a vector of at most 31 bits as an `integer`
+  (`to_integer(unsigned(sw))`), an `integer` name whose declared range fits the
+  vector's known width (a `signed` one checked against -2ⁿ⁻¹ to 2ⁿ⁻¹-1), and a
+  `std_logic` or `bit` as a condition, in parentheses (`ready and (b = '1')`). The
+  original line never compiled, so no meaning of it is lost; metavalues (`X`) in a
+  converted vector compare as `to_integer` reads them, which is what a student who
+  writes the comparison by hand gets too.
+- **Checked before it is offered.** The operation with the change must get a type
+  (`operationTypes.ts`), and when the expression is the condition of an `if`, `elsif`,
+  `while`, `until`, `when` or `assert`, also inside parentheses that are no call's
+  (`if ((v and bv)) then`), the whole condition must not get another type than
+  `boolean`: `if v and bv then` would get its `and`, but stay a vector, so it has no
+  Quick Fix. The Quick Fix (`convertOperand`) replaces that side on its line, only
+  while it is still written there, and adds `use ieee.numeric_std.all;` when the
+  conversion needs it; a conversion the file's `use` clauses rule out, or that needs
+  two new ones, is neither offered nor shown (the Quick Fix adds one; this holds for
+  the assignment's Quick Fixes too).
+- **The message** names both types: *"`antall` is an `integer` but `"111"` is a bit
+  string — `=` needs two values of the same type, so write `"111"` as an `integer`:
+  `antall = 7`."* Without a safe conversion it still names them: *"… — `=` needs two
+  values of the same type; convert one of them to the other's type."* Only where the
+  two sides have different types and no operator takes them together: `u + antall`
+  is fine, and GHDL then means another operator.
+- **Order** (`typeAdvice.ts`). The assignment's own advice (§ 1.3–1.5) and *a condition
+  where a `std_logic` is needed* stay first; this rule's Quick Fix comes before the
+  older advice on a vector compared with a number and a calculation with a vector,
+  which stays for what it cannot convert (`sw = 1024` in 10 bits), and the message
+  without a fix comes last. Shift operators are left out (their sides differ by
+  design).
+- **GHDL's next line** (`diagnosticAdvice.ts`). *possible interpretations are:* at the
+  place of an *is overloaded* is made quiet: it shows in the tooltip, not under the
+  line, where it would stand as a second error next to the advice.
+
+Checked in GHDL 6.0.0: 35 statements with and without numeric_std (67 runs; `u` and
+`s` need numeric_std), each run for GHDL's real message and column, put through the
+advice, and every file with the Quick Fix made compiled again. All 56 Quick Fixes
+compile; the 11 without one are `b = antall`, `v = b`, `u = s`, `not (b = antall)`
+and `if v and bv`, also in parentheses. The
+student's program and the same with numeric_std are in the corpus
+(`integer_equals_bit_string`, `…_no_numeric_std`).
+
+Review (Codex). The plan: same bits do not mean the same comparison (a `signed`
+made a vector of bits orders differently: such conversions are now never made), a
+`signed` range is checked on its own, a converted condition goes in parentheses, the
+assignment's `<=` is told from a comparison by the assignment on the line, parentheses
+are followed by depth, and the callers of the parser were re-tested. Taken all. The
+point that `to_integer` reads metavalues as 0 is answered above: the line never
+compiled. The suggestion to check the whole statement is taken for conditions.
+
+Review of the code (Codex), round 1: a condition in parentheses (`if (v and bv) then`)
+was not found as a condition, so its fix left a vector there: parentheses that are no
+call's are now followed out to the condition. A conversion needing two packages the
+file does not use (`to_integer(unsigned(to_stdlogicvector(bv)))` with no `use`
+clause) got a fix that adds one: such a fix is now not offered. Both taken, with tests.
+
 ## 2. How the advice is found
 
 Three pure modules read what advice needs from the source, by pattern, and give up
@@ -431,8 +524,11 @@ Three pure modules read what advice needs from the source, by pattern, and give 
   the entity's declaration in any file of the project.
 - **`typeFamilies.ts`**: the families and the table of conversions, which says which of
   them keep every bit and are the only choice. Only those become a Quick Fix.
-- **`vhdlOperations.ts`**: a value as a tree of operators, with VHDL's precedence.
+- **`vhdlOperations.ts`**: a value as a tree of operators, with VHDL's precedence,
+  comparisons included (§ 1.8).
 - **`operationTypes.ts`**: the type and number of bits of each node, from § 1.3's rules.
+- **`operandAdvice.ts`**: the operation at GHDL's column anywhere on a line, and one
+  of its sides written as the other's type (§ 1.8).
 - **`valueRewrite.ts`**: the conversions written into a value. It works out the type of
   the result again, and returns nothing when that is not the type the target needs.
 

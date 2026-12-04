@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Rune Langøy
 
 import { insertBegin, replaceWithBegin } from './beginFix';
-import { convertValue } from './conversionFix';
+import { convertOperand, convertValue } from './conversionFix';
 import type { QuickFix } from './diagnosticAdvice';
 import { replaceEntityName } from './entityNameFix';
 import type { TextEdit } from './textLines';
@@ -21,5 +21,7 @@ export function quickFixEdit(content: string, fix: QuickFix, line: number): Text
       return replaceEntityName(content, line, fix);
     case 'convertValue':
       return convertValue(content, line, fix);
+    case 'convertOperand':
+      return convertOperand(content, line, fix);
   }
 }

@@ -408,6 +408,20 @@ export const RANGE_CORPUS: readonly RangeCorpusCase[] = [
     output: "vector_equals_number.vhd:12:22:error: no function declarations for operator \"=\"\n  led <= '1' when sw = 5 else '0';\n                     ^\n",
   },
   {
+    id: "integer_equals_bit_string",
+    fileName: "integer_equals_bit_string.vhd",
+    stage: "analyze",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\nuse ieee.numeric_std.all;\n\nentity integer_equals_bit_string is\nend entity;\n\narchitecture rtl of integer_equals_bit_string is\n  signal antall : integer range 0 to 9 := 0;\n  signal led : std_logic;\nbegin\n  process(antall)\n  begin\n    if antall = \"111\" then\n      led <= '1';\n    end if;\n  end process;\nend architecture;\n",
+    output: "integer_equals_bit_string.vhd:14:15:error: operator \"=\" is overloaded\n    if antall = \"111\" then\n              ^\ninteger_equals_bit_string.vhd:14:15:error: possible interpretations are:\n../../src/ieee2008/numeric_std.vhdl:573:13:error: function \"=\" [integer, unresolved_signed return boolean]\n../../src/ieee2008/numeric_std.vhdl:567:13:error: function \"=\" [natural, unresolved_unsigned return boolean]\n",
+  },
+  {
+    id: "integer_equals_bit_string_no_numeric_std",
+    fileName: "integer_equals_bit_string_no_numeric_std.vhd",
+    stage: "analyze",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\n\nentity integer_equals_bit_string_no_numeric_std is\nend entity;\n\narchitecture rtl of integer_equals_bit_string_no_numeric_std is\n  signal antall : integer range 0 to 9 := 0;\n  signal led : std_logic;\nbegin\n  process(antall)\n  begin\n    if antall = \"111\" then\n      led <= '1';\n    end if;\n  end process;\nend architecture;\n",
+    output: "integer_equals_bit_string_no_numeric_std.vhd:13:15:error: no function declarations for operator \"=\"\n    if antall = \"111\" then\n              ^\n",
+  },
+  {
     id: "vector_as_condition",
     fileName: "vector_as_condition.vhd",
     stage: "analyze",

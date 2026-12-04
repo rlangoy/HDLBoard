@@ -335,8 +335,18 @@ const EXPECTED: Readonly<Record<string, Outcome | undefined>> = {
   },
   vector_equals_number: {
     line: 12,
-    headline: "`sw` is a `std_logic_vector`, not a number — compare it as a number, `unsigned(sw) = 5`, or with bits, `sw = \"0101\"`.",
+    headline: "`sw` is a `std_logic_vector` but `5` is an `integer` — `=` needs two values of the same type, so write `5` as a `std_logic_vector`: `sw = \"0101\"`.",
     underlined: "sw = 5",
+  },
+  integer_equals_bit_string: {
+    line: 14,
+    headline: "`antall` is an `integer` but `\"111\"` is a bit string — `=` needs two values of the same type, so write `\"111\"` as an `integer`: `antall = 7`.",
+    underlined: "antall = \"111\"",
+  },
+  integer_equals_bit_string_no_numeric_std: {
+    line: 13,
+    headline: "`antall` is an `integer` but `\"111\"` is a bit string — `=` needs two values of the same type, so write `\"111\"` as an `integer`: `antall = 7`.",
+    underlined: "antall = \"111\"",
   },
   vector_as_condition: {
     line: 14,

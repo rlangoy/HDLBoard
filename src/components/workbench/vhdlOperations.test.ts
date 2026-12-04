@@ -28,6 +28,12 @@ describe('parseOperations', () => {
     ['- a * b + c', '[[- [a * b]] + c]'],
     ['a XOR b', '[a xor b]'],
     ['a+1', '[a + 1]'],
+    ['a = b', '[a = b]'],
+    ['a <= b + 1', '[a <= [b + 1]]'],
+    ['a /= b', '[a /= b]'],
+    ['a = 3 and b', '[[a = 3] and b]'],
+    ['a sll 1 >= b', '[[a sll 1] >= b]'],
+    ['(a = b) = c', '[[a = b] = c]'],
   ])('%s', (text, tree) => {
     expect(parsed(text)).toBe(tree);
   });
@@ -41,7 +47,7 @@ describe('parseOperations', () => {
   });
 
   test.each([
-    'a = b', 'a <= b', 'a ** 2', 'a +', '+ a', 'a b', '(a', 'a)', 'sw(1', '', "a'length", 'rec.field + 1', 'mem(1)(2)', '1.5 * a',
+    'a = b = c', 'a ?= b', 'a => b', 'a ** 2', 'a +', '+ a', 'a b', '(a', 'a)', 'sw(1', '', "a'length", 'rec.field + 1', 'mem(1)(2)', '1.5 * a',
     "(others => '0')", 'transport a', 'a, b',
   ])('`%s` is not read', (text) => {
     expect(parsed(text)).toBeUndefined();

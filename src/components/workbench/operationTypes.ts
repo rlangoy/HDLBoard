@@ -12,7 +12,14 @@
 import type { VhdlDeclarations } from './vhdlDeclarations';
 import { isRangeText, namedParts, splitTopLevel, widthOf, withoutOuterParentheses, type NamedPart } from './vhdlExpression';
 import { elementOf, NUMERIC_FAMILIES, ONE_BIT_FAMILIES, standardFamily, VECTOR_FAMILIES, type Family } from './typeFamilies';
-import { LOGICAL_OPERATORS, MULTIPLYING_OPERATORS, parseOperations, SHIFT_OPERATORS, type Expression } from './vhdlOperations';
+import {
+  LOGICAL_OPERATORS,
+  MULTIPLYING_OPERATORS,
+  parseOperations,
+  RELATIONAL_OPERATORS,
+  SHIFT_OPERATORS,
+  type Expression,
+} from './vhdlOperations';
 
 /** A literal takes its type from what is next to it: `"01"` and `'1'` may be bits or std_logic. */
 export type Literal = 'string literal' | 'character literal';
@@ -133,6 +140,16 @@ function multiplying(operator: string, left: ValueType, right: ValueType): Value
   return { family: vector.family, bits: combinedBits(sized(left), sized(right), MULTIPLYING_BITS[operator]) };
 }
 
+/**
+ * `a = b`, `count < 5`: two values of one type, or numeric_std's `unsigned` or
+ * `signed` with an `integer`. A literal on both sides has no type to take.
+ */
+const relation = eitherOrder((left, right) => {
+  const isSameType = left.family === right.family && isFamily(left.family);
+  const isNumberWithVector = isNumeric(left) && right.family === 'integer';
+  return isSameType || isNumberWithVector ? { family: 'boolean' } : undefined;
+});
+
 const VECTOR_OF_BIT: Readonly<Partial<Record<ValueType['family'], Family>>> = { logic: 'logicVector', bit: 'bitVector' };
 
 /** `value` as the type its neighbour gives it, when it is a literal. */
@@ -149,6 +166,7 @@ function readAs(value: ValueType, neighbour: ValueType): ValueType {
 }
 
 function binaryResult(operator: string, left: ValueType, right: ValueType): ValueType | undefined {
+  if (RELATIONAL_OPERATORS.has(operator)) return relation(left, right);
   if (LOGICAL_OPERATORS.has(operator)) return logical(left, right);
   if (SHIFT_OPERATORS.has(operator)) return shift(operator, left, right);
   if (MULTIPLYING_OPERATORS.has(operator)) return multiplying(operator, left, right);
@@ -162,7 +180,8 @@ function binaryType(operator: string, writtenLeft: ValueType, writtenRight: Valu
   // One vector that has its own type is enough to give the others theirs.
   const vectors = [left, right].filter((operand) => isVector(operand) || operand.family === 'string literal');
   const needsContext = operator === '&' || (vectors.length > 0 && vectors.every((vector) => vector.needsContext));
-  return result && { ...result, needsContext };
+  // A comparison is a `boolean` wherever it is.
+  return result && (RELATIONAL_OPERATORS.has(operator) ? result : { ...result, needsContext });
 }
 
 /** Not `-1`: numeric_std's `unsigned` takes no negative number, and only a run would tell. */

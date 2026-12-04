@@ -1080,6 +1080,14 @@ frames; runtime `LOG` lines get none) the editor also:
   `integerRoundTrip.ts`).
   Only for an assignment whose value ends on its line, and not when the new value
   still has another number of bits than the target (the message then says so);
+- names both types when the two sides of an operator differ, wherever it is (a
+  condition, an index, a port map): `if antall = "111" then` gets *"`antall` is an
+  `integer` but `"111"` is a bit string — `=` needs two values of the same type, so
+  write `"111"` as an `integer`: `antall = 7`."* and a Quick Fix (`convertOperand`)
+  that writes the right side as the left one's type, else the left as the right
+  one's, only when that keeps its value (`operandAdvice.ts`). GHDL's `operator "="
+  is overloaded` (with numeric_std) is read the same way, and its `possible
+  interpretations are:` line is made quiet;
 - marks a check that fails inside the IEEE library on the design's line:
   `SW(6 downto 0) and SW(9 downto 5)` stops the run in GHDL's own
   `std_logic_1164-body.vhdl`, and only the next line, `instance: /de1_soc/P0`, names

@@ -211,6 +211,11 @@ const ANALYSIS_CASES = {
   std_logic_to_bit: design('std_logic_to_bit', '  b <= s;\n', '  signal b : bit;\n  signal s : std_logic;\n'),
   std_logic_to_integer: design('std_logic_to_integer', '  n <= s;\n', '  signal n : integer;\n  signal s : std_logic;\n'),
   vector_equals_number: design('vector_equals_number', "  led <= '1' when sw = 5 else '0';\n", '  signal sw : std_logic_vector(3 downto 0);\n  signal led : std_logic;\n'),
+  integer_equals_bit_string: design('integer_equals_bit_string', "  process(antall)\n  begin\n    if antall = \"111\" then\n      led <= '1';\n    end if;\n  end process;\n", '  signal antall : integer range 0 to 9 := 0;\n  signal led : std_logic;\n'),
+  integer_equals_bit_string_no_numeric_std: design('integer_equals_bit_string_no_numeric_std', "  process(antall)\n  begin\n    if antall = \"111\" then\n      led <= '1';\n    end if;\n  end process;\n", '  signal antall : integer range 0 to 9 := 0;\n  signal led : std_logic;\n').replace(
+    'use ieee.numeric_std.all;\n',
+    '',
+  ),
   vector_as_condition: design('vector_as_condition', "  process(sw)\n  begin\n    if sw then\n      led <= '1';\n    end if;\n  end process;\n", '  signal sw : std_logic_vector(3 downto 0);\n  signal led : std_logic;\n'),
   to_integer_of_vector: design('to_integer_of_vector', '  n <= to_integer(sw);\n', `  signal n : integer;\n  signal sw : ${SLV8};\n`),
   cast_integer_to_vector: design('cast_integer_to_vector', '  leds <= std_logic_vector(n);\n', `  signal n : integer;\n  signal leds : ${SLV8};\n`),

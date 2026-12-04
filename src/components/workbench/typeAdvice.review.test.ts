@@ -34,13 +34,15 @@ function headline(statement: string, operator: string): string | undefined {
 
 describe('a vector compared with a number', () => {
   test('keeps the number first when the student wrote it first', () => {
-    expect(headline("  led <= '1' when 5 < a else '0';", '<')).toBe(
-      '`a` is a `std_logic_vector`, not a number — compare it as a number, `5 < unsigned(a)`, or with bits, `"0101" < a`.',
-    );
+    expect(headline("  led <= '1' when 5 < a else '0';", '<')).toMatch(/`5 < to_integer\(unsigned\(a\)\)`/);
   });
 
   test('keeps the vector first when the student wrote it first', () => {
-    expect(headline("  led <= '1' when a < 5 else '0';", '<')).toMatch(/`unsigned\(a\) < 5`, or with bits, `a < "0101"`/);
+    expect(headline("  led <= '1' when a < 5 else '0';", '<')).toMatch(/`a < "0101"`/);
+  });
+
+  test('a number that does not fit in the bits: the vector becomes a number', () => {
+    expect(headline("  led <= '1' when a < 16 else '0';", '<')).toMatch(/`to_integer\(unsigned\(a\)\) < 16`/);
   });
 });
 
