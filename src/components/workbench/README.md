@@ -867,6 +867,14 @@ Every `run` sends `WAVE`, then `BOARD` (the active board's port names), then `RU
 older than the `BOARD` frame answers it with `ERROR protocol`; the client then calls
 `onOldBackend` once and sends no more `BOARD` frames on that connection.
 
+A run that stops on a runtime error is replayed on the server for its values (protocol 10,
+[`impl_values_at_error.md`](../../../docs/impl_values_at_error.md)): `VALUES-PENDING` comes
+before the `ERROR`, and the socket stays open until `VALUES` (handed to `onValues`),
+`VALUES-NONE` or `VALUES_ANSWER_WAIT_MS`. `Workbench` puts the values in
+`StoppedValuesContext`; `EditorSurface` adds `StoppedValueTip` beside the resting pointer
+(`stoppedValues/valueTip.ts` finds and formats the hovered name's value). The tooltip takes
+no pointer events, so the hover, the highlight and the problem card work as before.
+
 ### Boards: `useBoards`, `useBoardChange`, `BoardIoPanel`, `BoardChangeDialog`
 
 The board's port names (docs/board_io_config_spec.md, and [`docs/BOARDS.md`](../../../docs/BOARDS.md)

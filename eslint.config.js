@@ -14,6 +14,9 @@
 import tseslint from 'typescript-eslint';
 
 const NEW_CODE = [
+  // The values at a runtime error, in a tooltip (docs/impl_values_at_error.md § 5).
+  'src/components/workbench/stoppedValues/**/*.ts',
+  'src/components/workbench/stoppedValues/**/*.tsx',
   'src/components/waveform/**/*.ts',
   'src/components/waveform/**/*.tsx',
   // The waveform view saved in the project file (docs/imp_wave_rearange.md § 11).

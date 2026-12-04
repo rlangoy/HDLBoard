@@ -37,7 +37,9 @@ import {
 // the simulation; `SYNTH-RESULT <id> <outcome>` answers it (docs/impl_sim_only_warnings.md § 7).
 // 9: the RS232 terminal — `UART` before RUN, `UART-SEND`; `UART-PINS`, `UART-SENT`,
 // `UART-REFUSED` and `UART-RECV` back (docs/impl_rs232_terminal.md § 6).
-const PROTOCOL_VERSION = '9';
+// 10: `VALUES` — a run's last values before its runtime error, for a client that said
+// `HELLO 10` or later (docs/impl_values_at_error.md § 4.6).
+const PROTOCOL_VERSION = '10';
 /**
  * How long a socket told to go gets to close before it is cut. A proxy may hold the close
  * frame back (Render's did: the tab kept a dead socket open), and cutting the connection
@@ -131,7 +133,7 @@ export class ClientConnection implements OpenSession, Peer {
   private ended = false;
 
   private readonly handlers: FrameHandlers = {
-    HELLO: () => this.hello(),
+    HELLO: (frame) => this.hello(frame.version),
     RUN: (frame) => this.run(frame),
     STIM: (frame) => this.session.handleStim(frame.steps),
     WAVE: (frame) => this.session.handleWave(frame.on),
@@ -240,8 +242,9 @@ export class ClientConnection implements OpenSession, Peer {
     this.session.refuseSynthCheck();
   }
 
-  private hello(): void {
+  private hello(version: string): void {
     this.helloed = true;
+    this.session.handleHello(version);
     this.send({ verb: 'WELCOME', version: PROTOCOL_VERSION });
   }
 

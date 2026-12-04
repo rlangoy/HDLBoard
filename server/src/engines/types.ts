@@ -32,6 +32,8 @@ export interface BoardFiles {
   readonly pacing?: string;
   /** The RS232 terminal's files (docs/impl_rs232_terminal.md § 3); absent when the run has no model. */
   readonly uart?: UartFileNames;
+  /** Where the testbench logs each input it applies, with its time, for a replay (docs/impl_values_at_error.md § 4.1). */
+  readonly stimLog?: string;
 }
 
 /**
@@ -155,6 +157,24 @@ export interface SimEngine {
   startBatchRun(plan: RunPlan, run: BatchRunOptions): BatchHandle;
   /** The synthesis check of `target` after `plan`'s compile; absent, the engine has no such check. */
   synthCommand?(inputs: SynthInputs, target: SynthTarget): SynthCommand;
+  /** Runs `plan` once more after a runtime error, recording its values (docs/impl_values_at_error.md § 4.2); absent, the engine has no replay. */
+  startValuesRun?(plan: RunPlan, replay: ValuesReplay, run: BatchRunOptions): BatchHandle;
+}
+
+/** How a replay records the values of a run that stopped on an error; files relative to `plan.dir`. */
+export interface ValuesReplay {
+  /** Where GHDL writes the VCD: the name of a pipe the session reads. */
+  readonly vcd: string;
+  /** The `--read-wave-opt` file that keeps the VCD to the signals recorded; none records every signal. */
+  readonly waveOptions?: string;
+  /** Where GHDL lists every signal (`--write-wave-opt`): the survey's (docs/impl_values_at_error.md § 4.7). */
+  readonly listSignals?: string;
+  /** A board run's input log, applied again at the same times. */
+  readonly inputLog?: string;
+  /** Where a board replay stops at the latest, in ms of simulated time. */
+  readonly stopTimeMs?: number;
+  /** A file for the RS232 receiver model to write into, when the testbench has one. */
+  readonly uartLog?: string;
 }
 
 /** How one start of a batch run is wired. */

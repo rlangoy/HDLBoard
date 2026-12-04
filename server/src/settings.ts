@@ -84,6 +84,13 @@ export const WAVE_CHECK_MS: IntSetting = { name: 'HDL_WAVE_CHECK_MS', fallback: 
 export const SYNTH_TIMEOUT_MS: IntSetting = { name: 'HDL_SYNTH_TIMEOUT_MS', fallback: 4000, minimum: 100 };
 /** How many synthesis checks may run at once on the whole server; one more is answered `busy`. 0: none run. */
 export const SYNTH_MAX_CONCURRENT: IntSetting = { name: 'HDL_SYNTH_MAX_CONCURRENT', fallback: 2 };
+/**
+ * How long the replay after a runtime error may take (docs/impl_values_at_error.md D8): about
+ * as long as the run took to reach its error. Past it the values are not shown.
+ */
+export const VALUES_TIMEOUT_MS: IntSetting = { name: 'HDL_VALUES_TIMEOUT_MS', fallback: 60_000, minimum: 1000 };
+/** How many such replays may run at once on the whole server; one more is not started. 0: none run. */
+export const VALUES_MAX_CONCURRENT: IntSetting = { name: 'HDL_VALUES_MAX_CONCURRENT', fallback: 2 };
 
 const WHOLE_NUMBER = /^\d+$/;
 

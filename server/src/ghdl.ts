@@ -53,6 +53,8 @@ export interface BoardGenerics {
   readonly pacingFile: string;
   /** The RS232 terminal's files, absolute; only those of a model the testbench has (docs/impl_rs232_terminal.md § 7.1). */
   readonly uart?: { readonly inFile?: string; readonly ackFile?: string; readonly rxFile?: string };
+  /** Where the testbench logs the inputs it applies, for a replay after an error (docs/impl_values_at_error.md § 4.1). */
+  readonly stimLogFile?: string;
 }
 
 /** `-guart_in_file=…` and its kin, for each file given: GHDL rejects a generic passed empty. */
@@ -88,6 +90,7 @@ export function startPersistentRun({ cwd, entityName, flags }: GhdlRunTarget, ge
       // the "no FIFO" state.
       ...(generics.pacingFile ? [`-gpacing_file=${generics.pacingFile}`] : []),
       ...uartGenericArgs(generics.uart),
+      ...(generics.stimLogFile ? [`-gstim_log_file=${generics.stimLogFile}`] : []),
     ],
     { cwd, env: childEnv() },
   );

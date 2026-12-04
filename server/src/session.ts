@@ -53,9 +53,10 @@ import {
   type SimulatorExit,
   type SimulatorReport,
 } from './runFailure.js';
-import { MAX_WAVE_BYTES, SYNTH_TIMEOUT_MS, WAVE_CHECK_MS, readIntSetting, readVhdlWaveFormat } from './settings.js';
+import { MAX_WAVE_BYTES, SYNTH_TIMEOUT_MS, VALUES_TIMEOUT_MS, WAVE_CHECK_MS, readIntSetting, readVhdlWaveFormat } from './settings.js';
 import { SessionSynthCheck } from './sessionSynthCheck.js';
 import { SERVER_SYNTH_SLOTS, type SynthSlots } from './synthCheck.js';
+import { SERVER_VALUES_SLOTS, SessionValues, VALUES_PROTOCOL } from './values/sessionValues.js';
 import { isOwnDumpNotice, OWN_DUMP_MISSING_MESSAGE, sizeLimitMessage } from './wave/waveConsole.js';
 import { sendWaveFile, type WaveSink } from './wave/waveTransfer.js';
 
@@ -214,6 +215,15 @@ export interface SessionOptions {
   readonly synthTimeoutMs?: number;
   /** The checks that may run at once; defaults to the server's (`HDL_SYNTH_MAX_CONCURRENT`). */
   readonly synthSlots?: SynthSlots;
+  /** How long a replay after a runtime error may take; defaults to `HDL_VALUES_TIMEOUT_MS`. */
+  readonly valuesTimeoutMs?: number;
+  /** The replays that may run at once; defaults to the server's (`HDL_VALUES_MAX_CONCURRENT`). */
+  readonly valuesSlots?: SynthSlots;
+}
+
+/** How long a replay may take, and how many may run at once: the options', else the server's. */
+function valuesLimitsOf(options: SessionOptions): { readonly timeoutMs: number; readonly slots: SynthSlots } {
+  return { timeoutMs: options.valuesTimeoutMs ?? readIntSetting(VALUES_TIMEOUT_MS), slots: options.valuesSlots ?? SERVER_VALUES_SLOTS };
 }
 
 /** How long a synthesis check may take, and how many may run at once: the options', else the server's. */
@@ -334,6 +344,12 @@ export class Session {
   private uartLeftovers: string[] = [];
   /** The highest `UART-SEND` id this connection has used; refused ones count too (§ 6.1). */
   private lastUartSendId = 0;
+  /** The values at a runtime error, from a replay of the run (docs/impl_values_at_error.md § 4.5). */
+  private readonly values: SessionValues;
+  /** The board run's input log, relative to the session folder; removed when the next run starts. */
+  private stimLog: string | null = null;
+  /** The board run going got RS232 bytes: it cannot be replayed (D7). */
+  private uartInputSent = false;
 
   /** `chooseEngine` is replaceable so tests can drive a run without a real simulator. */
   constructor(
@@ -353,6 +369,12 @@ export class Session {
     this.memoryCapMb = memoryCapOf(options);
     this.idleSinceMs = this.now();
     this.synthCheck = new SessionSynthCheck({ dir: this.dir, send, ...synthLimitsOf(options) });
+    this.values = new SessionValues({ send, ...valuesLimitsOf(options) });
+  }
+
+  /** `HELLO <version>`: a client that reads `VALUES` gets the values at a runtime error (protocol 10). */
+  handleHello(version: string): void {
+    this.values.enabled = Number(version) >= VALUES_PROTOCOL;
   }
 
   /** Every state change goes through here, so `idleSince` cannot miss the end of a run. */
@@ -394,7 +416,29 @@ export class Session {
       heartbeat: this.heartbeatName(),
       // No FIFO with stdin pacing: the testbench reads its grants from stdin instead.
       pacing: plan.pacing === 'fifo' ? this.pacingName() : undefined,
+      stimLog: this.stimLog ?? undefined,
     };
+  }
+
+  /**
+   * A fresh input log for the run starting now (docs/impl_values_at_error.md § 4.1): named
+   * for the run, as the heartbeat is, so a killed run's last write never lands in it. The
+   * last run's goes, unless Windows still holds it; the session folder goes at teardown.
+   */
+  private beginStimLog(): void {
+    this.removeStimLog();
+    this.stimLog = `stimlog-${this.runSeq}.txt`;
+    this.uartInputSent = false;
+  }
+
+  private removeStimLog(): void {
+    if (this.stimLog === null) return;
+    try {
+      rmSync(join(this.dir, this.stimLog), { force: true });
+    } catch {
+      // Still held by the killed simulator: the session folder goes at teardown.
+    }
+    this.stimLog = null;
   }
 
   /** The board run's files: the board's, and the terminal's when its testbench has a model (§ 7.2). */
@@ -437,7 +481,8 @@ export class Session {
     const uart = this.uartRun;
     const isCurrentRun = uart !== null && uart.run === run && this.state === 'running';
     const result = isCurrentRun ? uart.send(id, bytes) : 'idle';
-    if (result !== 'ok') this.send({ verb: 'UART-REFUSED', id, reason: result });
+    if (result === 'ok') this.uartInputSent = true;
+    else this.send({ verb: 'UART-REFUSED', id, reason: result });
   }
 
   /** `SYNTH-CHECK`: check the next RUN's hardware top for synthesis, beside the simulation (protocol 8). */
@@ -559,6 +604,7 @@ export class Session {
     const synth = this.synthCheck.takeForRun();
     // Cleared first: the run being replaced is not offered, its waveform is obsolete (W10).
     this.clearWave();
+    this.values.cancel();
     this.stopActive('stopped');
     this.setState('compiling');
     const request = ++this.runRequest;
@@ -691,7 +737,8 @@ export class Session {
    * before it; one superseded meanwhile (a newer RUN, Stop, a closed tab) never starts.
    */
   private async prepareInTurn(engine: SimEngine, request: number, prepare: PrepareRequest): Promise<PrepareResult | undefined> {
-    await this.compiling;
+    // A replay of the last run reads the work library this compile rewrites: it is killed, then awaited.
+    await Promise.all([this.compiling, this.values.settled]);
     if (this.destroyed || request !== this.runRequest) return undefined;
     const preparing = engine.prepare(prepare);
     this.compiling = preparing.then(
@@ -719,6 +766,7 @@ export class Session {
     // corrected by this run's first real one.
     this.runSeq++;
     this.removeStaleOutput();
+    this.beginStimLog();
     // A fresh process starts having applied nothing, so the queue restarts
     // as the one current input state rather than replaying the old run's
     // backlog — what `input.txt` surviving across runs used to give for
@@ -759,7 +807,7 @@ export class Session {
       // A board design that ends the simulation itself (`$finish`, `std.env.finish`)
       // is a completed run, not a crash: the student asked for it.
       if (code === 0) this.send({ verb: 'DONE', reason: 'completed' });
-      else this.reportFailedRun(engine.language, { code, stderr, signal });
+      else this.reportFailedRun({ engine, plan }, { code, stderr, signal });
     });
     // The design's own report/assert/$display output — the simulator writes this to
     // stdout, not the result file, so it needs its own forwarding path
@@ -856,12 +904,27 @@ export class Session {
    * even after a report, since a design can print its error and then crash; and of a
    * run that died with no word at all, since its student gets only a guess.
    */
-  private reportFailedRun(language: SimEngine['language'], exit: SimulatorExit): void {
+  private reportFailedRun({ engine, plan }: { engine: SimEngine; plan: RunPlan }, exit: SimulatorExit): void {
     const crash = crashBeyondReport(exit, this.simulatorReport);
     const report = crash === undefined ? this.simulatorReport : null;
     const logged = crash ?? (report === null ? silentExitOf(exit) : undefined);
-    if (logged !== undefined) this.onCrash?.(`${simulatorName(language)} ${logged}`);
+    if (logged !== undefined) this.onCrash?.(`${simulatorName(engine.language)} ${logged}`);
+    // Before the ERROR: its `VALUES-PENDING` keeps the page's socket open for the values.
+    this.offerValues(engine, plan, report);
     this.send({ verb: 'ERROR', stage: 'runtime', text: failedRunText(exit.stderr, report, this.memoryCapMb) });
+  }
+
+  /** A run that stopped on its own report is replayed for its values (docs/impl_values_at_error.md § 4.5). */
+  private offerValues(engine: SimEngine, plan: RunPlan, report: SimulatorReport | null): void {
+    const board = plan.mode === 'board';
+    this.values.start({
+      engine,
+      plan,
+      report,
+      inputLog: board ? (this.stimLog ?? undefined) : undefined,
+      heartbeat: board ? this.heartbeatName() : undefined,
+      hadUartInput: board && this.uartInputSent,
+    });
   }
 
   /** Reports what the budget dropped in the last window, then stops budgeting. */
@@ -1048,12 +1111,12 @@ export class Session {
       const wasRunning = this.state === 'running';
       this.setState('stopped');
       this.endOutput();
-      if (wasRunning) this.reportBatchEnd(engine.language, result); // otherwise already reported via handleStop's own DONE
+      if (wasRunning) this.reportBatchEnd(engine, plan, result); // otherwise already reported via handleStop's own DONE
     });
   }
 
   /** How a batch run that ended on its own – or was ended by the size guard – is reported. */
-  private reportBatchEnd(language: SimEngine['language'], { code, timedOut, stderr, signal }: BatchResult): void {
+  private reportBatchEnd(engine: SimEngine, plan: RunPlan, { code, timedOut, stderr, signal }: BatchResult): void {
     // A run that ended by itself – passing or failing – closed its waveform normally.
     this.announceWave(this.waveLimitHit ? 'size-limit' : timedOut ? 'timeout' : 'complete');
     if (this.waveLimitHit) {
@@ -1066,7 +1129,7 @@ export class Session {
         text: `Simulation exceeded ${BATCH_TIMEOUT_MS / MS_PER_SECOND}s and was stopped. Check for a process with no wait statement, or a wait condition that never becomes true.`,
       });
     } else if (code !== 0) {
-      this.reportFailedRun(language, { code, stderr, signal: signal ?? null });
+      this.reportFailedRun({ engine, plan }, { code, stderr, signal: signal ?? null });
     } else {
       this.send({ verb: 'DONE', reason: 'completed' });
     }
@@ -1149,6 +1212,7 @@ export class Session {
   }
 
   handleReset(): void {
+    this.values.cancel();
     if (this.state !== 'running' || !this.engine || !this.plan) return;
     this.stopActive(null);
     this.clearWave();
@@ -1157,6 +1221,7 @@ export class Session {
   }
 
   handleStop(): void {
+    this.values.cancel();
     if (this.state === 'compiling') this.abandonCompile();
     else this.stopActive('stopped');
   }
@@ -1208,6 +1273,7 @@ export class Session {
     this.destroyed = true;
     this.compileAbort.abort();
     this.synthCheck.close();
+    this.values.close();
     this.stopWaveWatchdog();
     this.stopOutputPolling();
     this.stopPacing();

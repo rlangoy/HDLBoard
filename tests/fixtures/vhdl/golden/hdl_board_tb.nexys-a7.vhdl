@@ -9,7 +9,9 @@ entity hdl_board_tb is
     poll_interval_ns : integer := 1000;
     min_dwell_ns     : integer := 0;
     heartbeat_file   : string  := "";
-    pacing_file      : string  := ""
+    pacing_file      : string  := "";
+    stim_log_file    : string  := "";
+    replay_file      : string  := ""
   );
 end entity;
 
@@ -196,7 +198,41 @@ begin
     variable last_seq : integer := -1;
     variable now_bits : string(1 to 80);
     variable word : std_logic_vector(7 downto 0);
+    -- The input log and its replay (docs/impl_values_at_error.md § 4.1).
+    file flog : text;
+    variable log_status : file_open_status;
+    variable llog : line;
+    variable at_ms, at_ns : integer;
+    variable at : time;
   begin
+    if replay_file'length > 0 then
+      file_open(status, fin, replay_file, read_mode);
+      if status = open_ok then
+        while not endfile(fin) loop
+          readline(fin, lin);
+          read(lin, at_ms, ok);
+          next when not ok;
+          read(lin, at_ns, ok);
+          next when not ok;
+          read(lin, sep, ok);
+          next when not ok or lin'length < 22;
+          read(lin, rec);
+          at := at_ms * 1 ms + at_ns * 1 ns;
+          if at > now then
+            wait for at - now;
+          end if;
+          for i in 0 to 15 loop
+            sw_sig(15 - i) <= '1' when rec(1 + i) = '1' else '0';
+          end loop;
+          for i in 0 to 4 loop
+            key_sig(4 - i) <= '1' when rec(17 + i) = '1' else '0';
+          end loop;
+          rstbtn_sig <= '1' when rec(22) = '1' else '0';
+        end loop;
+        file_close(fin);
+      end if;
+      wait;
+    end if;
     loop
       -- A plain time-based wait, not clock edges (§ 5.8) — this process
       -- has nothing to do with whatever clock, if any, the DUT itself
@@ -236,6 +272,17 @@ begin
               key_sig(4 - i) <= '1' when rec(17 + i) = '1' else '0';
             end loop;
             rstbtn_sig <= '1' when rec(22) = '1' else '0';
+            if stim_log_file'length > 0 then
+              file_open(log_status, flog, stim_log_file, append_mode);
+              if log_status = open_ok then
+                write(llog, now / 1 ms);
+                write(llog, ' ');
+                write(llog, (now - (now / 1 ms) * 1 ms) / 1 ns);
+                write(llog, ' ' & rec);
+                writeline(flog, llog);
+                file_close(flog);
+              end if;
+            end if;
             applied_seq := seq;
             applied_at := now;
             if hold_ns > 0 then

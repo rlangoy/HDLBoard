@@ -32,6 +32,7 @@ import type { FileSymbols } from './symbols/fileSymbols';
 import type { HdlSymbol, Occurrence, OccurrenceKind } from './symbols/types';
 import { useCaretSymbol } from './symbols/useCaretSymbol';
 import { useHoveredSymbol } from './symbols/useHoveredSymbol';
+import { StoppedValueTip } from './stoppedValues/StoppedValueTip';
 import { usePinnedSymbol } from './symbols/usePinnedSymbol';
 
 /** The file a surface edits. */
@@ -485,6 +486,8 @@ export function EditorSurface({
         <LineProblemCard card={{ ...card, state: card.state }} fileName={file.name} lines={lines} linesByNumber={linesByNumber} hints={hints} />
       )}
     </div>
+    {/* After a run stopped on an error: the hovered name's last value, beside the pointer (docs/impl_values_at_error.md § 5). */}
+    <StoppedValueTip symbol={hovered.symbol} lines={lines} at={hovered.restPoint} />
     {/* Outside the body: a click in the dialog is not a click in the code. */}
     {pastedArchitecture.pending && (
       <PasteArchitectureDialog

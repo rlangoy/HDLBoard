@@ -24,6 +24,7 @@ import { MAX_STATE_BITS, MAX_STIM_BITS, MAX_STIM_HOLD_NS, MAX_STIM_STEPS } from 
 import { decodeUartBody, encodeUartBody, type DecodedUart } from './uart/uartFrame.js';
 import { decodeUartItem, encodeUartItem, type UartItem } from './uart/uartItems.js';
 import { MAX_UART_RECV_ITEMS, MAX_UART_SEND_BYTES } from './uart/uartLimits.js';
+import type { StoppedValues } from './values/valuesRun.js';
 
 export interface VhdlFileInput {
   name: string;
@@ -155,6 +156,12 @@ export type ServerFrame =
   | { verb: 'UART-REFUSED'; id: number; reason: UartRefusal }
   // What the terminal received, oldest first.
   | { verb: 'UART-RECV'; items: readonly UartItem[] }
+  // Before a runtime ERROR: the run is replayed for its values; VALUES or VALUES-NONE follows (protocol 10).
+  | { verb: 'VALUES-PENDING' }
+  // The run's last values before its runtime error, JSON (docs/impl_values_at_error.md § 4.6).
+  | { verb: 'VALUES'; values: StoppedValues }
+  // No values after VALUES-PENDING; a LOG before it said why.
+  | { verb: 'VALUES-NONE' }
   | { verb: 'PONG' };
 
 export interface ProtocolError {
@@ -504,6 +511,11 @@ export function decodeServerFrame(text: string): ServerFrame | ProtocolError {
     }
     case 'UART-RECV':
       return decodeUartRecv(inline);
+    case 'VALUES':
+      return decodeValues(body);
+    case 'VALUES-PENDING':
+    case 'VALUES-NONE':
+      return { verb };
     case 'PONG':
       return { verb: 'PONG' };
     default:
@@ -516,6 +528,21 @@ function decodeUartPins(inline: string): ServerFrame | ProtocolError {
   const run = runNumber(runText);
   if (run === undefined || !isUartPinState(rx) || !isUartPinState(tx) || rest.length > 0) return { message: `UART-PINS has a bad run or pin state: ${JSON.stringify(inline)}` };
   return { verb: 'UART-PINS', run, rx, tx };
+}
+
+/** `VALUES`' JSON body; only its outline is checked, as the server wrote it (§ 4.6). */
+function decodeValues(body: string): ServerFrame | ProtocolError {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return { message: 'VALUES body is not JSON' };
+  }
+  const values = parsed as Partial<StoppedValues> | null;
+  if (!Array.isArray(values?.signals) || !Array.isArray(values.scopes) || !Array.isArray(values.unrecorded)) {
+    return { message: 'VALUES body lacks its signals, scopes or unrecorded names' };
+  }
+  return { verb: 'VALUES', values: values as StoppedValues };
 }
 
 function decodeUartRecv(inline: string): ServerFrame | ProtocolError {
@@ -559,6 +586,11 @@ export function encodeServerFrame(frame: ServerFrame): string {
       return `UART-REFUSED ${frame.id} ${frame.reason}`;
     case 'UART-RECV':
       return `UART-RECV ${frame.items.map(encodeUartItem).join(' ')}`;
+    case 'VALUES':
+      return `VALUES\n${JSON.stringify(frame.values)}`;
+    case 'VALUES-PENDING':
+    case 'VALUES-NONE':
+      return frame.verb;
     case 'PONG':
       return 'PONG';
   }

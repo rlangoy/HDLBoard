@@ -24,7 +24,7 @@ const verilog = (uart?: { rx?: string; tx?: string }) => buildBoardTestbench({ t
 describe('the VHDL testbench with the terminal', () => {
   test('both pins: the generics, the lines, the port map and both models', () => {
     const text = vhdl({ rx: 'UART_RXD', tx: 'Uart_Txd' });
-    assert.match(text, /pacing_file      : string  := "";\n    uart_in_file     : string  := "";\n    uart_ack_file    : string  := "";\n    uart_rx_file     : string  := "";\n    uart_max_events  : integer := 1000000\n  \);/);
+    assert.match(text, /replay_file      : string  := "";\n    uart_in_file     : string  := "";\n    uart_ack_file    : string  := "";\n    uart_rx_file     : string  := "";\n    uart_max_events  : integer := 1000000\n  \);/);
     assert.match(text, /signal uart_rxd_sig : std_logic := '1';/);
     assert.match(text, /constant UART_BIT   : time := 8680556 ps;/);
     assert.match(text, /uart_rxd => uart_rxd_sig,\n      uart_txd => uart_txd_sig\n    \)/);

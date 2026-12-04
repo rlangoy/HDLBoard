@@ -19,7 +19,7 @@ const DEFAULT_TOP_PORTS = new Set(['clock_50', 'sw', 'key_n', 'ledr', 'hex0_n', 
 const DE1_SOC_TOP_PORTS = new Set(['clock_50', 'sw', 'key', 'ledr', 'hex0', 'hex1', 'hex2', 'hex3', 'hex4', 'hex5']);
 
 describe('generateTestbench', () => {
-  // Captured from the generator before boards were configurable: the Default board must not change a byte.
+  // Captured from the generator before boards were configurable; it changes only on purpose (the input log and replay, docs/impl_values_at_error.md § 4.1).
   test('on the Default board is the testbench it always was', () => {
     assert.equal(generateTestbench('DE1_SoC', DEFAULT_TOP_PORTS, DEFAULT_BOARD_IO), readFixture('vhdl', 'golden/hdl_board_tb.DE1_SoC.vhdl'));
   });

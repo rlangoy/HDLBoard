@@ -175,6 +175,8 @@ import { filesBesideProject, pathBeside, type Placed, type TaggedFile } from './
 import { NO_PROJECT_FILE_MESSAGE } from '../../project/selectProjectFile';
 import { PANE_IDS, PANE_SHORTCUT, usePaneLayout } from './usePaneLayout';
 import { BOARD_SETTINGS_MIN_W, EDITOR_MIN_W, SETTINGS_PAGE_MIN_W } from './paneLayout';
+import { StoppedValuesContext } from './stoppedValues/StoppedValuesContext';
+import type { StoppedValues } from './stoppedValues/stoppedValues';
 import './Workbench.css';
 
 
@@ -396,9 +398,12 @@ export function Workbench() {
   const { board: activeBoard, installed: boardInstalled } = findBoard(catalog, project.board);
   // Bumped whenever another project replaces the open one: the waveform of the old one goes (waveform spec § 8.7).
   const [projectGeneration, setProjectGeneration] = useState(0);
+  // The last run's values before its runtime error, for the editor's tooltips (docs/impl_values_at_error.md § 5).
+  const [stoppedValues, setStoppedValues] = useState<StoppedValues | null>(null);
   const projectGenerationRef = useRef(0);
   const replaceProject = useCallback((next: OpenProject) => {
     projectGenerationRef.current += 1;
+    setStoppedValues(null);
     setProject(next);
     setProjectGeneration(projectGenerationRef.current);
   }, []);
@@ -695,6 +700,7 @@ export function Workbench() {
         },
         onOldBackend: () => appendLog(BOARD_TEXT.oldBackend, 'error'),
         onSynthResult: (result) => synthResultRef.current(result),
+        onValues: setStoppedValues,
         wave: waveHandlers,
         uart: uartHandlers,
       });
@@ -1691,6 +1697,7 @@ export function Workbench() {
       compilerOptions: project.compilerOptions,
       backend: hdlBackendUrl(HDL_WS_PORT),
     });
+    setStoppedValues(null);
     getClient().run(files, topFile?.name, runTarget, {
       recordWave: waveView.waveform.recording,
       board: activeBoard.ports,
@@ -2324,6 +2331,7 @@ export function Workbench() {
             <div className="wb-center__editor" {...(overlay !== null ? { inert: '' } : {})}>
             {/* A design turning RTL or SIM-only as the student types (docs/impl_sim_only_warnings.md § 5.3). */}
             <p className="wb-sr-only" role="status" aria-live="polite">{designCheck.announcement}</p>
+            <StoppedValuesContext.Provider value={stoppedValues}>
             <CodeEditor
               onChange={handleContentChange}
               onFilesDropped={handleFilesDropped}
@@ -2338,6 +2346,7 @@ export function Workbench() {
                 )
               }
             />
+            </StoppedValuesContext.Provider>
             </div>
             {settingsPage.section !== null && (
               <SettingsPage
