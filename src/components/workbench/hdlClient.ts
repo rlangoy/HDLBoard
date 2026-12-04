@@ -23,6 +23,7 @@ import { BOARD_TEXT } from './boardText';
 import type { TimedStim } from './bouncyButtons';
 import { WaveRunNumbers } from './waveRunNumbers';
 import { decodeUartItems, type UartItem } from './uart/uartItems';
+import { parseStoppedValues, type StoppedValues } from './stoppedValues/stoppedValues';
 
 /** `<bits>`, or `<bits>/<holdNs>` for a step that holds a set time. */
 function stimStepText({ bits, holdNs }: TimedStim): string {
@@ -38,7 +39,9 @@ function stimStepText({ bits, holdNs }: TimedStim): string {
 // simulation; `SYNTH-RESULT <id> <outcome>` answers it (docs/impl_sim_only_warnings.md § 7).
 // 9: the RS232 terminal — `UART` before RUN, `UART-SEND`; `UART-PINS`, `UART-SENT`,
 // `UART-REFUSED` and `UART-RECV` back (docs/impl_rs232_terminal.md § 6).
-const PROTOCOL_VERSION = '9';
+// 10: `VALUES-PENDING` before a runtime ERROR, then `VALUES` (a run's last values before
+// the error) or `VALUES-NONE` (docs/impl_values_at_error.md § 4.6).
+const PROTOCOL_VERSION = '10';
 /**
  * The `ERROR` stage of a full server (server/src/sessionLimit.ts): this connection was
  * refused, or closed to make room for another student. The server closes the socket next.
@@ -79,6 +82,12 @@ function uartFrame(uart: UartRunSettings): string {
  * the server's own limit (HDL_SYNTH_TIMEOUT_MS, 4 s), so a check that ends there is still heard.
  */
 export const SYNTH_ANSWER_WAIT_MS = 10_000;
+/**
+ * How long a run that stopped on an error keeps its socket open for its values
+ * (`VALUES-PENDING`, protocol 10): longer than the server's own limit on the replay
+ * (HDL_VALUES_TIMEOUT_MS, 60 s), so a replay that ends there is still heard.
+ */
+export const VALUES_ANSWER_WAIT_MS = 90_000;
 /** A backend that answers WELCOME without a number is the oldest one. */
 const OLDEST_PROTOCOL = 1;
 /** What a backend older than the BOARD frame answers it with: it then runs with the Default names. */
@@ -186,6 +195,8 @@ export interface HdlClientHandlers {
   onClosed(): void;
   /** A synthesis check's answer (protocol 8), or the page's own when none can come. */
   onSynthResult?(result: SynthResult): void;
+  /** The last run's values before its runtime error (protocol 10, docs/impl_values_at_error.md). */
+  onValues?(values: StoppedValues): void;
   /**
    * The backend does not know the BOARD frame, so it simulates with the Default names.
    * Called once per connection; no more BOARD frames are sent on it.
@@ -312,8 +323,10 @@ export class HdlClient {
   private readonly waveRuns = new WaveRunNumbers();
   // The synthesis check whose answer this socket waits for, and its timer once compilation is over.
   private synthAwaited: { readonly id: number; readonly timer?: ReturnType<typeof setTimeout> } | null = null;
-  // The run ended while its check was still out: the socket closes once the answer is in.
-  private closeAfterSynth = false;
+  // The run stopped on an error and its values are on their way (VALUES-PENDING): the timer that gives up on them.
+  private valuesAwaited: ReturnType<typeof setTimeout> | null = null;
+  // The run ended while its check or its values were still out: the socket closes once both are in.
+  private closeWhenAnswered = false;
 
   constructor(url: string, handlers: HdlClientHandlers) {
     this.url = url;
@@ -399,6 +412,15 @@ export class HdlClient {
       case 'UART-RECV':
         this.handleUartFrame(verb, inline);
         break;
+      case 'VALUES-PENDING':
+        this.awaitValues();
+        break;
+      case 'VALUES':
+        this.handleValues(body);
+        break;
+      case 'VALUES-NONE':
+        this.valuesAnswered();
+        break;
       case 'PONG':
         break;
       default:
@@ -435,9 +457,45 @@ export class HdlClient {
   private runEnded(): void {
     this.startSynthTimer();
     if (this.waveOffered) return;
-    // Its session on the server runs the check; closing now would kill it unanswered.
-    if (this.synthAwaited !== null) this.closeAfterSynth = true;
+    // Its session on the server runs the check and the replay; closing now would kill them unanswered.
+    if (this.awaitsAnswer()) this.closeWhenAnswered = true;
     else this.detachSocket()?.close();
+  }
+
+  private awaitsAnswer(): boolean {
+    return this.synthAwaited !== null || this.valuesAwaited !== null;
+  }
+
+  /** A check or the values answered (or given up on): a finished run's socket closes once nothing more is awaited. */
+  private answered(): void {
+    if (!this.closeWhenAnswered || this.awaitsAnswer()) return;
+    this.closeWhenAnswered = false;
+    this.detachSocket()?.close();
+  }
+
+  /** `VALUES-PENDING`: the run that is stopping is replayed on the server for its values. */
+  private awaitValues(): void {
+    this.forgetValuesWait();
+    this.valuesAwaited = setTimeout(() => this.valuesAnswered(), VALUES_ANSWER_WAIT_MS);
+  }
+
+  /** `VALUES`: handed on when awaited, then the socket of the finished run may close. */
+  private handleValues(body: string): void {
+    const values = parseStoppedValues(body);
+    if (values === undefined) console.warn('HdlClient: dropped a malformed VALUES frame');
+    else if (this.valuesAwaited !== null) this.handlers.onValues?.(values);
+    this.valuesAnswered();
+  }
+
+  private valuesAnswered(): void {
+    this.forgetValuesWait();
+    this.answered();
+  }
+
+  /** Stops waiting for the values without a word: a newer run, or the socket is gone. */
+  private forgetValuesWait(): void {
+    if (this.valuesAwaited !== null) clearTimeout(this.valuesAwaited);
+    this.valuesAwaited = null;
   }
 
   /** A `SYNTH-RESULT`: handed on, and the socket of a finished run closes once its own check is answered. */
@@ -469,15 +527,14 @@ export class HdlClient {
   private synthAnswered(): void {
     if (this.synthAwaited !== null) clearTimeout(this.synthAwaited.timer);
     this.synthAwaited = null;
-    if (!this.closeAfterSynth) return;
-    this.closeAfterSynth = false;
-    this.detachSocket()?.close();
+    this.answered();
   }
 
-  /** The socket is gone: its check can no longer be answered. */
+  /** The socket is gone: its check can no longer be answered, nor its values come. */
   private stopAwaitingSynth(): void {
     const id = this.synthAwaited?.id;
     this.forgetSynthWait();
+    this.forgetValuesWait();
     if (id !== undefined) this.handlers.onSynthResult?.({ id, outcome: { kind: 'no-answer' }, text: '' });
   }
 
@@ -488,7 +545,7 @@ export class HdlClient {
   private forgetSynthWait(): void {
     if (this.synthAwaited !== null) clearTimeout(this.synthAwaited.timer);
     this.synthAwaited = null;
-    this.closeAfterSynth = false;
+    this.closeWhenAnswered = false;
   }
 
   /** Sends the run's SYNTH-CHECK when this backend takes one; an older backend's run goes unchecked, and says so. */
@@ -645,8 +702,9 @@ export class HdlClient {
     const { recordWave, board, compilerOptions, synthCheck, uart } = settings;
     // The last run's waveform goes when this run starts (W10), on the server too.
     this.waveOffered = false;
-    // This run uses the socket, and the last run's check will never be answered.
+    // This run uses the socket, and the last run's check and values will never be answered.
     this.forgetSynthWait();
+    this.forgetValuesWait();
     const ws = this.ensureSocket();
     const sourceFiles = filesForRun(files, topFileName);
     const body = sourceFiles.map((f) => `@@FILE ${f.name}@@\n${f.content}`).join('\n');

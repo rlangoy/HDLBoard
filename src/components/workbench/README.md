@@ -867,6 +867,14 @@ Every `run` sends `WAVE`, then `BOARD` (the active board's port names), then `RU
 older than the `BOARD` frame answers it with `ERROR protocol`; the client then calls
 `onOldBackend` once and sends no more `BOARD` frames on that connection.
 
+A run that stops on a runtime error is replayed on the server for its values (protocol 10,
+[`impl_values_at_error.md`](../../../docs/impl_values_at_error.md)): `VALUES-PENDING` comes
+before the `ERROR`, and the socket stays open until `VALUES` (handed to `onValues`),
+`VALUES-NONE` or `VALUES_ANSWER_WAIT_MS`. `Workbench` puts the values in
+`StoppedValuesContext`; `EditorSurface` adds `StoppedValueTip` beside the resting pointer
+(`stoppedValues/valueTip.ts` finds and formats the hovered name's value). The tooltip takes
+no pointer events, so the hover, the highlight and the problem card work as before.
+
 ### Boards: `useBoards`, `useBoardChange`, `BoardIoPanel`, `BoardChangeDialog`
 
 The board's port names (docs/board_io_config_spec.md, and [`docs/BOARDS.md`](../../../docs/BOARDS.md)
@@ -1014,10 +1022,11 @@ or protocol change: everything is parsed in the browser from the `ERROR` and
 |---|---|
 | `diagnostics.ts` | Pure. A table of recognizers (`RECOGNIZERS`), one per message shape of GHDL and Icarus Verilog; `parseDiagnostics` turns text into `Diagnostic`s (notes and `(found: …)` continuations become `details`). |
 | `diagnosticLocation.ts` | Pure. Matches a printed file name to the file that was sent at Start (`RunSnapshot`, from `filesForRun`), drops anything ambiguous, unknown, out of range or edited since; `firstRevealTarget`. |
-| `diagnosticStore.ts` | Pure. `DiagnosticsByFile` with the dedup and caps (5 messages per line, 200 lines per file); returns the same object when nothing was added. |
+| `diagnosticStore.ts` | Pure. `DiagnosticsByFile` with the dedup and caps (5 messages per line, 200 lines per file); returns the same object when nothing was added. Dismissing, showing again and following an edit (`withFileDismissed`, `withLineShown`, `withFileShown`, `withFileEdited`). |
+| `diagnosticEdits.ts` | Pure. An edit as the lines it replaced (`lineEdit`), and where a line is after it (`lineAfterEdit`, `lineAfterEdits`). |
 | `diagnosticText.ts` | Pure. All student-facing wording: tooltip, inline text, screen-reader summary. |
 | `diagnosticAdvice.ts` | Pure. Advice on compile errors (below): the underline, the headline, and the muting of follow-on errors; `revealTarget`. Picks GHDL's or Icarus's rules by each file's extension. |
-| `useDiagnostics.ts`, `useRevealLine.ts` | The only stateful pieces: the store plus the run snapshot, and scroll-and-caret for a `RevealRequest`. |
+| `useDiagnostics.ts`, `useRevealLine.ts` | The only stateful pieces: the store plus the run snapshot and each file's edits since, and scroll-and-caret for a `RevealRequest`. |
 
 When markers change:
 
@@ -1026,8 +1035,11 @@ When markers change:
 | Start pressed | all markers cleared; a new snapshot is taken; HDLBoard's own checks add a warning on each architecture whose entity and name an earlier one has (`duplicateArchitectures.ts`: GHDL warns only within one file, and the backend drops warnings when analysis succeeds), and on each read of an `out` port in its own design (`outputReads.ts`: VHDL-2008 allows it, so GHDL is silent, but VHDL-93 tools refuse it). GHDL's `port "SW" can't be assigned` gets advice (`portModeAdvice.ts`): `SW <= LEDR;` is told to swap its two sides |
 | `ERROR` frame (`recordError`) | parse, locate, advise, add; a failed compile (`analyze`, `elaborate`) reveals the first error |
 | `LOG` frame | parse, locate, add (advice only for Icarus's implicit-wire warning); never moves the view |
-| click in the code pane (text or gutter) | the active file's markers are removed |
-| any edit of a file, or deleting it | that file's markers are removed |
+| click in the code text | the file's messages are dismissed: their text, tint, underline and Quick Fix go; the ✕ or `!` and its card stay |
+| click on a line number or its marker | that line's messages show again |
+| console link | the file's messages show again; while the file is as it ran, the linked message is added if it is not there |
+| edit of a file | the edited lines lose their markers; the lines below move with the text |
+| deleting a file | its markers are removed |
 | console Clear, showing another file, Stop, rename | no effect |
 
 A pasted architecture is checked before it goes in (`pastedArchitecture.ts`,
@@ -1076,6 +1088,20 @@ frames; runtime `LOG` lines get none) the editor also:
   `integerRoundTrip.ts`).
   Only for an assignment whose value ends on its line, and not when the new value
   still has another number of bits than the target (the message then says so);
+- names both types when the two sides of an operator differ, wherever it is (a
+  condition, an index, a port map): `if antall = "111" then` gets *"`antall` is an
+  `integer` but `"111"` is a bit string — `=` needs two values of the same type, so
+  write `"111"` as an `integer`: `antall = 7`."* and a Quick Fix (`convertOperand`)
+  that writes the right side as the left one's type, else the left as the right
+  one's, only when that keeps its value (`operandAdvice.ts`). GHDL's `operator "="
+  is overloaded` (with numeric_std) is read the same way, and its `possible
+  interpretations are:` line is made quiet;
+- marks a check that fails inside the IEEE library on the design's line:
+  `SW(6 downto 0) and SW(9 downto 5)` stops the run in GHDL's own
+  `std_logic_1164-body.vhdl`, and only the next line, `instance: /de1_soc/P0`, names
+  the design. The parser pairs the two, `libraryCheck.ts` follows the path through
+  the concurrent statements (`vhdlConcurrent.ts`) to the statement, and
+  `operandLengthAdvice.ts` names both widths;
 - tints the line Rules D and E name (a blue hint, no glyph), and reveals it
   when it is within 10 lines of GHDL's.
 

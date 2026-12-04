@@ -3,8 +3,8 @@
 
 /**
  * A VHDL value as a tree of operators (`(a and b) ror 1`), with VHDL's precedence
- * (IEEE 1076-2008 § 9.2). Comparisons, `**`, attributes, aggregates and anything
- * else not read here give `undefined` for the whole value. Pure.
+ * (IEEE 1076-2008 § 9.2). `**`, `?=`, attributes, aggregates and anything else not
+ * read here give `undefined` for the whole value. Pure.
  */
 
 import { closingParenthesis, codeShape } from './vhdlExpression';
@@ -32,6 +32,7 @@ export interface Operation extends Place {
 export type Expression = Operand | Operation;
 
 export const LOGICAL_OPERATORS: ReadonlySet<string> = new Set(['and', 'or', 'nand', 'nor', 'xor', 'xnor']);
+export const RELATIONAL_OPERATORS: ReadonlySet<string> = new Set(['=', '/=', '<', '<=', '>', '>=']);
 export const SHIFT_OPERATORS: ReadonlySet<string> = new Set(['sll', 'srl', 'sla', 'sra', 'rol', 'ror']);
 export const MULTIPLYING_OPERATORS: ReadonlySet<string> = new Set(['*', '/', 'mod', 'rem']);
 const ADDING_OPERATORS: ReadonlySet<string> = new Set(['+', '-', '&']);
@@ -39,12 +40,19 @@ const ADDING_OPERATORS: ReadonlySet<string> = new Set(['+', '-', '&']);
 export const ARITHMETIC_OPERATORS: ReadonlySet<string> = new Set(['+', '-', ...MULTIPLYING_OPERATORS]);
 
 /** The binary operators; those that bind loosest come first. */
-const PRECEDENCE: readonly ReadonlySet<string>[] = [LOGICAL_OPERATORS, SHIFT_OPERATORS, ADDING_OPERATORS, MULTIPLYING_OPERATORS];
+const PRECEDENCE: readonly ReadonlySet<string>[] = [
+  LOGICAL_OPERATORS,
+  RELATIONAL_OPERATORS,
+  SHIFT_OPERATORS,
+  ADDING_OPERATORS,
+  MULTIPLYING_OPERATORS,
+];
 /** A sign goes in front of a whole term: `-a * b` is `-(a * b)`. */
 const SIGNS: ReadonlySet<string> = new Set(['-']);
 const TIGHT_UNARY_OPERATORS: ReadonlySet<string> = new Set(['not', 'abs']);
 
-const OPERATOR = /\s*(?<operator>[A-Za-z]\w*|[-+&*/])/y;
+/** Two-character comparisons first: `/=` is not `/`. */
+const OPERATOR = /\s*(?<operator>[A-Za-z]\w*|\/=|<=|>=|[-+&*/=<>])/y;
 /** A bit string (`x"AB"`), a string, a character, a whole number or a name, in a code shape. */
 const OPERAND = /\s*(?<operand>[A-Za-z]*"[^"]*"|'.'|\d\w*|[A-Za-z]\w*)/y;
 const NAME = /^[A-Za-z]\w*$/;
@@ -75,6 +83,8 @@ class OperationParser {
       if (operator === undefined) return left;
       const right = this.binary(level + 1);
       left = right && { kind: 'operation', operator, operands: [left, right], start: left.start, end: right.end };
+      // A relation has one comparison: `a = b = c` is no VHDL.
+      if (operators === RELATIONAL_OPERATORS) return left;
     }
     return undefined;
   }

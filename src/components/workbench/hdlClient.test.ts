@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Rune Langøy
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { HdlClient, SYNTH_ANSWER_WAIT_MS, busyNotice, parseSynthResult } from './hdlClient';
+import { HdlClient, SYNTH_ANSWER_WAIT_MS, VALUES_ANSWER_WAIT_MS, busyNotice, parseSynthResult } from './hdlClient';
 import type { VhdlFile } from './files';
 import { builtInBoard, DEFAULT_BOARD } from '../../boards/boardCatalog';
 import { encodeBoardFrame, encodeV1BoardFrame } from '../../boards/boardFrame';
@@ -67,7 +67,7 @@ const PROJECT: VhdlFile[] = [
 ];
 
 /** What a backend of this release answers HELLO with; a run waits for it. */
-const WELCOME_CURRENT = 'WELCOME 9';
+const WELCOME_CURRENT = 'WELCOME 10';
 
 const lastFrame = (): string => {
   const sent = FakeSocket.last?.sent ?? [];
@@ -658,5 +658,78 @@ describe('a run after a checked one', () => {
     client.run(PROJECT, 'top.vhd', null, settings);
     socket?.receive('DONE completed');
     expect(socket?.closed).toBe(true);
+  });
+});
+
+describe('the values at a runtime error (protocol 10)', () => {
+  const VALUES = { timeFs: '30000000', scopes: [{ path: '', entity: 'tb' }], signals: [{ path: 'count', type: 'integer', width: 32, value: '11' }], unrecorded: [] };
+
+  beforeEach(() => {
+    FakeSocket.last = undefined;
+    FakeSocket.initialState = FakeSocket.OPEN;
+    vi.stubGlobal('WebSocket', FakeSocket);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** A run that stops on a runtime error, its values announced before the ERROR. */
+  function stoppedRun() {
+    const handlers = { ...recordingHandlers(), onValues: vi.fn() };
+    const client = new HdlClient('ws://test', handlers);
+    client.run(PROJECT, 'top.vhd', null, { recordWave: false, board: DEFAULT_BOARD.ports });
+    const socket = FakeSocket.last;
+    socket?.receive(WELCOME_CURRENT);
+    socket?.receive('READY');
+    socket?.receive('VALUES-PENDING');
+    socket?.receive('ERROR runtime\ntb.vhd:9:5:@30ns:(report failure): boom');
+    return { client, handlers, socket };
+  }
+
+  test('the client says it reads them', () => {
+    FakeSocket.initialState = FakeSocket.CONNECTING;
+    new HdlClient('ws://test', recordingHandlers()).run(PROJECT, 'top.vhd', null, { recordWave: false, board: DEFAULT_BOARD.ports });
+    FakeSocket.last?.open();
+    expect(FakeSocket.last?.sent[0]).toBe('HELLO 10');
+  });
+
+  test('keeps the stopped run\'s socket open until they come, hands them on, then closes it', () => {
+    const { socket, handlers } = stoppedRun();
+    expect(socket?.closed).toBe(false);
+    socket?.receive(`VALUES\n${JSON.stringify(VALUES)}`);
+    expect({ values: handlers.onValues.mock.calls, closed: socket?.closed }).toEqual({ values: [[VALUES]], closed: true });
+  });
+
+  test('closes the socket when there are none', () => {
+    const { socket, handlers } = stoppedRun();
+    socket?.receive('LOG\nNo values: the run read bytes from the RS232 terminal.');
+    socket?.receive('VALUES-NONE');
+    expect({ values: handlers.onValues.mock.calls.length, closed: socket?.closed }).toEqual({ values: 0, closed: true });
+  });
+
+  test('gives up after VALUES_ANSWER_WAIT_MS', () => {
+    vi.useFakeTimers();
+    const { socket } = stoppedRun();
+    vi.advanceTimersByTime(VALUES_ANSWER_WAIT_MS - 1);
+    expect(socket?.closed).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(socket?.closed).toBe(true);
+  });
+
+  test('drops a malformed frame, and still closes the socket', () => {
+    const { socket, handlers } = stoppedRun();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    socket?.receive('VALUES\n{"signals": 3}');
+    warn.mockRestore();
+    expect({ values: handlers.onValues.mock.calls.length, closed: socket?.closed }).toEqual({ values: 0, closed: true });
+  });
+
+  test('a new run forgets the last run\'s values, which no longer reach the page', () => {
+    const { client, socket, handlers } = stoppedRun();
+    client.run(PROJECT, 'top.vhd', null, { recordWave: false, board: DEFAULT_BOARD.ports });
+    socket?.receive(`VALUES\n${JSON.stringify(VALUES)}`);
+    expect(handlers.onValues).not.toHaveBeenCalled();
   });
 });

@@ -13,6 +13,7 @@
 import { rewriteFix } from './assignmentFix';
 import type { Advice, QuickFix, Span } from './diagnosticAdvice';
 import { typeText } from './diagnosticText';
+import { adviseMismatchedSides } from './operandAdvice';
 import type { CheckedFile } from './rangeAdvice';
 import { isFamily, typeOfValue } from './operationTypes';
 import {
@@ -43,7 +44,7 @@ import {
 import { boundsOf, lengthOf, type PortMode } from './vhdlDeclarations';
 import { assignmentOn, codeShape, namedParts, widthOf, withoutOuterParentheses, type Assignment } from './vhdlExpression';
 import { tokenizeVhdlLine, type Token } from './vhdlHighlight';
-import { ARITHMETIC_OPERATORS } from './vhdlOperations';
+import { ARITHMETIC_OPERATORS, RELATIONAL_OPERATORS } from './vhdlOperations';
 import { isReservedWord } from './vhdlWords';
 
 /** A port of an entity in the project: a port map's widths, and which way it goes. */
@@ -288,8 +289,8 @@ const cantMatch: TypeRule = (place) => {
 
 // ------------------------------------------------------------ operators
 
-const NO_OPERATOR = /^no function declarations for operator "(?<operator>[^"]+)"$/;
-const RELATIONAL: ReadonlySet<string> = new Set(['=', '/=', '<', '<=', '>', '>=']);
+/** GHDL's words when no operator takes the two sides, or (with numeric_std) more than one might. */
+const NO_OPERATOR = /^(?:no function declarations for operator "(?<operator>[^"]+)"|operator "(?<overloaded>[^"]+)" is overloaded)$/;
 const OPERAND_TYPES: ReadonlySet<Token['type']> = new Set(['identifier', 'type', 'number', 'string']);
 
 /** A name or a literal, the whole operand: not `resize` in `resize(u, 8)`, nor `srl` in `a srl - b`. */
@@ -473,14 +474,25 @@ function vectorWithNumber(operator: string, place: TypeErrorPlace): Advice | und
   return { headline: typeText.compareVectorWithNumber(vector.text, type.name, asNumber, asBits), span };
 }
 
-const noOperator: TypeRule = (place) => {
-  const operator = NO_OPERATOR.exec(place.message)?.groups?.operator;
-  if (operator === undefined) return undefined;
-  const advice = assignedOperationAdvice(operator, place);
-  if (advice !== undefined) return advice;
+/** The advice that shows another way to write an operation, when neither side can be converted. */
+function rewrittenOperation(operator: string, place: TypeErrorPlace): Advice | undefined {
   if (ARITHMETIC_OPERATORS.has(operator)) return vectorArithmetic(operator, place);
-  if (RELATIONAL.has(operator)) return conditionAsBit(operator, place) ?? vectorWithNumber(operator, place);
-  return undefined;
+  return RELATIONAL_OPERATORS.has(operator) ? vectorWithNumber(operator, place) : undefined;
+}
+
+/** An operator outside an assigned value, or in one whose target does not say which type it needs. */
+function operandAdvice(operator: string, place: TypeErrorPlace): Advice | undefined {
+  const condition = RELATIONAL_OPERATORS.has(operator) ? conditionAsBit(operator, place) : undefined;
+  if (condition !== undefined) return condition;
+  const sides = adviseMismatchedSides(place);
+  return sides?.fix === undefined ? (rewrittenOperation(operator, place) ?? sides) : sides;
+}
+
+const noOperator: TypeRule = (place) => {
+  const found = NO_OPERATOR.exec(place.message)?.groups;
+  const operator = found?.operator ?? found?.overloaded;
+  if (operator === undefined) return undefined;
+  return assignedOperationAdvice(operator, place) ?? operandAdvice(operator, place);
 };
 
 // ------------------------------------------------------------ calls and casts

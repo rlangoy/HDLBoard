@@ -36,6 +36,7 @@ import {
   vhdlActual,
 } from './engines/vhdlBoardText.js';
 import type { UartConnection } from './engines/uartPins.js';
+import { REPLAY_GENERICS, REPLAY_VARIABLES, replayBranch, STDIN_PACED_INIT, STIM_LOG_WRITE } from './engines/vhdlReplayText.js';
 import { uartAssociations, uartGenerics, uartProcesses, uartSignals } from './engines/vhdlUartText.js';
 
 const TB_ENTITY = 'hdl_board_tb';
@@ -116,7 +117,7 @@ export function generateTestbench(
   const stdinPacing = options.pacingFromStdin === true;
   // The three places the heartbeat process differs between the two pacing
   // sources. The FIFO strings are the original text, verbatim.
-  const pacedInit = stdinPacing ? 'true' : 'false';
+  const pacedInit = stdinPacing ? STDIN_PACED_INIT : 'false';
   const pacingOpen = stdinPacing
     ? ''
     : `    if pacing_file'length > 0 then
@@ -137,7 +138,7 @@ entity ${TB_ENTITY} is
     poll_interval_ns : integer := 1000;
     min_dwell_ns     : integer := 0;
     heartbeat_file   : string  := "";
-    pacing_file      : string  := ""${uartGenerics(options.uart)}
+    pacing_file      : string  := ""${REPLAY_GENERICS}${uartGenerics(options.uart)}
   );
 end entity;
 
@@ -263,9 +264,9 @@ ${pacingOpen}    loop
     variable wait_ns  : integer := poll_interval_ns;
     variable last : string(1 to ${state}) := (others => ' ');
     variable last_seq : integer := -1;
-    variable now_bits : string(1 to ${state});${ioVariables(board)}
+    variable now_bits : string(1 to ${state});${ioVariables(board)}${REPLAY_VARIABLES}
   begin
-    loop
+${replayBranch(stim, stimApply(board))}    loop
       -- A plain time-based wait, not clock edges (§ 5.8) — this process
       -- has nothing to do with whatever clock, if any, the DUT itself
       -- runs on; tying it to CLOCK_50's own 20 ns period was what made a
@@ -298,7 +299,7 @@ ${pacingOpen}    loop
               hold_ns := 0;
             end if;
 ${stimApply(board)}
-            applied_seq := seq;
+${STIM_LOG_WRITE}            applied_seq := seq;
             applied_at := now;
             if hold_ns > 0 then
               dwell_ns := hold_ns;

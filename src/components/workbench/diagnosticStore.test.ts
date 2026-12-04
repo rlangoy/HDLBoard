@@ -14,7 +14,12 @@ import {
   MAX_MARKED_LINES_PER_FILE,
   MAX_MESSAGES_PER_LINE,
   NO_DIAGNOSTICS,
+  isQuietLine,
   visibleSpans,
+  withFileDismissed,
+  withFileEdited,
+  withFileShown,
+  withLineShown,
   withoutFile,
   type DiagnosticsByFile,
 } from './diagnosticStore';
@@ -141,5 +146,65 @@ describe('advice in the store', () => {
   test('a line that is marked itself gets no hint', () => {
     const lines = addToFiles(NO_DIAGNOSTICS, [at(40, 'own'), advised(41, 'x', { relatedLine: 40 })]).a;
     expect(hintLines(lines).has(40)).toBe(false);
+  });
+});
+
+describe('dismissed messages', () => {
+  const marked = addToFiles(NO_DIAGNOSTICS, [at(3, 'x'), at(5, 'y')]);
+  const dismissed = withFileDismissed(marked, 'a');
+
+  test('keep their line marked', () => {
+    expect(dismissed.a.map((line) => line.line)).toEqual([3, 5]);
+  });
+
+  test('lose their text and tint', () => {
+    expect(dismissed.a.every(isQuietLine)).toBe(true);
+  });
+
+  test('are not counted', () => {
+    expect(countSeverities(dismissed.a)).toEqual({ errors: 0, warnings: 0 });
+  });
+
+  test('dismissing again changes nothing', () => {
+    expect(withFileDismissed(dismissed, 'a')).toBe(dismissed);
+  });
+
+  test('a repeat of a dismissed message stays dismissed', () => {
+    expect(addToFiles(dismissed, [at(3, 'x')]).a[0].messages[0].dismissed).toBe(true);
+  });
+
+  test('show again on a click on their line', () => {
+    expect(withLineShown(dismissed, { fileId: 'a', line: 3 }).a.map(isQuietLine)).toEqual([false, true]);
+  });
+
+  test('show again, all of the file, from a console link', () => {
+    expect(withFileShown(dismissed, 'a').a.some(isQuietLine)).toBe(false);
+  });
+});
+
+describe('withFileEdited', () => {
+  const marked = addToFiles(NO_DIAGNOSTICS, [at(3, 'x'), at(5, 'y')]);
+
+  test('an edited line loses its marker', () => {
+    expect(withFileEdited(marked, 'a', { first: 3, last: 3, shift: 0 }).a.map((line) => line.line)).toEqual([5]);
+  });
+
+  test('a line added above moves the markers below it', () => {
+    expect(withFileEdited(marked, 'a', { first: 4, last: 3, shift: 1 }).a.map((line) => line.line)).toEqual([3, 6]);
+  });
+
+  test('the file goes once its last marked line is edited', () => {
+    const one = addToFiles(NO_DIAGNOSTICS, [at(3)]);
+    expect(withFileEdited(one, 'a', { first: 3, last: 3, shift: 0 })).toEqual(NO_DIAGNOSTICS);
+  });
+
+  test('a message about another line goes when that line is edited', () => {
+    const pointing = addToFiles(NO_DIAGNOSTICS, [{ ...at(5), advice: { headline: 'h', relatedLine: 4 } }]);
+    expect(withFileEdited(pointing, 'a', { first: 4, last: 4, shift: 0 })).toEqual(NO_DIAGNOSTICS);
+  });
+
+  test('a message about another line follows it when it moves', () => {
+    const pointing = addToFiles(NO_DIAGNOSTICS, [{ ...at(5), advice: { headline: 'h', relatedLine: 4 } }]);
+    expect(withFileEdited(pointing, 'a', { first: 1, last: 0, shift: 2 }).a[0].messages[0].advice?.relatedLine).toBe(6);
   });
 });

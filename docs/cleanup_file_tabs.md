@@ -209,7 +209,7 @@ The split's pane headers keep their role tint, accent line, Play and role badge
 | Change | Target |
 |---|---|
 | Role icon | A quiet grey chip for a design, the violet flask for a testbench, the plain file icon for a file with no code yet. |
-| Problem mark | After the name: a red dot for errors, an amber ring for warnings only. The tooltip says *2 errors, 1 warning*. It lives as long as the editor's own markers: until the student clicks in or edits that file, or the next run. |
+| Problem mark | After the name: a red dot for errors, an amber ring for warnings only. The tooltip says *2 errors, 1 warning*. It counts the messages the editor shows: a click in the file hides them (the gutter markers stay until their lines are edited), and the next run replaces them. |
 | Shown | The file in each visible pane gets the light blue highlight. The top file keeps its blue dot, so "shown" and "runs on Start" stay visibly different (F6). |
 | Full names | At rest the name has the whole row. On hover, Download / Rename / Delete appear at the row's end on the row's own background, and the name ellipsizes before them, never under them. The tooltip is the full name. |
 

@@ -4,7 +4,8 @@
 /**
  * The Quick Fix that writes a new value in place of an assigned one, with the
  * `use` clause it needs: shared by the advice on type errors (typeAdvice.ts) and
- * on failed range checks (rangeAdvice.ts). Pure.
+ * on failed range checks (rangeAdvice.ts). The `use` clause check is shared with
+ * the Quick Fix that converts one side of an operator (operandAdvice.ts). Pure.
  */
 
 import type { QuickFix } from './diagnosticAdvice';
@@ -13,9 +14,9 @@ import type { Family } from './typeFamilies';
 import { lacksUseClause, mayUseName } from './useClauseFix';
 import type { VhdlDeclarations } from './vhdlDeclarations';
 import { namedParts, widthOf, type Assignment } from './vhdlExpression';
-import { packageDeclaring, type VhdlPackage } from './vhdlPackages';
+import { isSamePackage, packageDeclaring, type VhdlPackage } from './vhdlPackages';
 
-/** The line an assignment is on, in its file. */
+/** A line, in its file. */
 export interface AssignmentPlace {
   readonly lines: readonly string[];
   readonly declarations: VhdlDeclarations;
@@ -37,6 +38,25 @@ function libraryCallsIn(value: string): { readonly pkg: VhdlPackage; readonly na
   });
 }
 
+/** The package whose `use` clause new code needs, if any. */
+export interface LibraryUse {
+  readonly pkg?: VhdlPackage;
+}
+
+/**
+ * What `code` needs to call its library functions on `place`'s line: the `use`
+ * clause the file lacks. Undefined when the file's `use` clauses rule a call out,
+ * or when it lacks two: a Quick Fix adds one.
+ */
+export function libraryUseOf(code: string, { lines, line }: AssignmentPlace): LibraryUse | undefined {
+  const calls = libraryCallsIn(code);
+  if (!calls.every((call) => mayUseName(lines, line, call))) return undefined;
+  const missing = calls.filter((call) => lacksUseClause(lines, line, call.pkg)).map((call) => call.pkg);
+  const [pkg] = missing;
+  if (pkg === undefined) return {};
+  return missing.every((other) => isSamePackage(other, pkg)) ? { pkg } : undefined;
+}
+
 /**
  * The Quick Fix that writes `rewritten.text` as the assigned value, with the `use` clause
  * it needs. Only when all of the old value is on this line, and the new one has
@@ -45,11 +65,8 @@ function libraryCallsIn(value: string): { readonly pkg: VhdlPackage; readonly na
  */
 export function rewriteFix({ text: rewritten, wanted }: Rewritten, assignment: Assignment, place: AssignmentPlace): QuickFix | undefined {
   const { target, value, isComplete } = assignment;
-  const { lines, line, declarations } = place;
   const type = typeOfValue(rewritten, place);
-  const fitsTarget = canBe(type, wanted) && mayHaveSameBits(type?.bits, widthOf(target.text, line, declarations));
-  const calls = libraryCallsIn(rewritten);
-  if (!isComplete || !fitsTarget || !calls.every((call) => mayUseName(lines, line, call))) return undefined;
-  const pkg = calls.find((call) => lacksUseClause(lines, line, call.pkg))?.pkg;
-  return { kind: 'convertValue', written: value.text, start: value.start, conversion: rewritten, ...(pkg && { pkg }) };
+  const fitsTarget = canBe(type, wanted) && mayHaveSameBits(type?.bits, widthOf(target.text, place.line, place.declarations));
+  const use = isComplete && fitsTarget ? libraryUseOf(rewritten, place) : undefined;
+  return use && { kind: 'convertValue', written: value.text, start: value.start, conversion: rewritten, ...use };
 }

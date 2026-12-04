@@ -215,17 +215,30 @@ describe('no conversion is suggested', () => {
     ["the student's own array type as the target", 'ror', 'own <= test ror 1;'],
     ["the student's own array type in the value", 'and', 'LEDR <= own and SW;'],
     ['a shift std_logic_vector does not have', 'sra', 'LEDR <= SW sra 1;'],
-    ['an unsigned with a signed: only the student knows which', '+', 'LEDR <= count + level;'],
     ['a name that is not declared here', 'ror', 'LEDR <= elsewhere ror 1;'],
-    ['part of a call, in a condition', '+', "l <= '1' when SW + resize(count, 4) = other else '0';"],
   ])('%s', (_, operator, statement) => {
     expect(adviceOn({ statement, operator }).headline).toBeUndefined();
+  });
+
+  test('an unsigned with a signed: the message names both, only the student knows which to convert', () => {
+    const { headline, fixed } = adviceOn({ statement: 'LEDR <= count + level;', operator: '+' });
+    expect({ headline, fixed }).toEqual({
+      headline: "`count` is an `unsigned` but `level` is a `signed` — `+` needs two values of the same type; convert one of them to the other's type.",
+      fixed: undefined,
+    });
+  });
+});
+
+describe('an operator in a condition', () => {
+  test('a vector next to a call: the vector becomes the type of the call', () => {
+    const { fixedLine } = adviceOn({ statement: "l <= '1' when SW + resize(count, 4) = other else '0';", operator: '+' });
+    expect(fixedLine).toBe("l <= '1' when unsigned(SW) + resize(count, 4) = other else '0';");
   });
 });
 
 describe('a bit_vector as a number', () => {
   test('compared', () => {
-    const { headline } = adviceOn({ statement: "l <= '1' when test = 5 else '0';", operator: '=' });
-    expect(headline).toContain('`unsigned(to_stdlogicvector(test)) = 5`');
+    const { fixedLine } = adviceOn({ statement: "l <= '1' when test = 5 else '0';", operator: '=' });
+    expect(fixedLine).toBe(`l <= '1' when test = "0000000101" else '0';`);
   });
 });

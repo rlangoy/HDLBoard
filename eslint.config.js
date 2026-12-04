@@ -14,6 +14,9 @@
 import tseslint from 'typescript-eslint';
 
 const NEW_CODE = [
+  // The values at a runtime error, in a tooltip (docs/impl_values_at_error.md § 5).
+  'src/components/workbench/stoppedValues/**/*.ts',
+  'src/components/workbench/stoppedValues/**/*.tsx',
   'src/components/waveform/**/*.ts',
   'src/components/waveform/**/*.tsx',
   // The waveform view saved in the project file (docs/imp_wave_rearange.md § 11).
@@ -138,6 +141,9 @@ const NEW_CODE = [
   'src/components/workbench/integerRoundTrip.ts',
   'src/components/workbench/integerRoundTrip.test.ts',
   'src/components/workbench/operationFix.test.ts',
+  // One side of an operator of another type, wherever it is (operandAdvice.ts).
+  'src/components/workbench/operandAdvice.ts',
+  'src/components/workbench/operandAdvice.test.ts',
   // Simulation-only code in designs: the design check (docs/impl_sim_only_warnings.md).
   'src/components/workbench/simOnly/**/*.ts',
   'src/components/workbench/simOnly/**/*.tsx',

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Rune Langøy
 
-import { useCallback, useEffect, useMemo, useRef, type PointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { keepIfSameSymbol } from './keepIfSameSymbol';
 import { cellAtPointer, type TextCell, type TextMetrics, type TextRows } from './pointerPosition';
 import { measureText } from './textMetrics';
@@ -24,6 +24,8 @@ export interface HoveredSymbol {
   handlers: HoverHandlers;
   /** Drops the highlight; call it when the text scrolls under a still pointer. */
   clear: () => void;
+  /** Where the pointer came to rest on the symbol, in client coordinates: for a tooltip beside it. */
+  restPoint: { readonly x: number; readonly y: number } | undefined;
 }
 
 /**
@@ -43,6 +45,9 @@ export function useHoveredSymbol(fileId: string, text: TextRows, index: SymbolIn
   textRef.current = text;
   const indexRef = useRef(index);
   indexRef.current = index;
+  const cellRef = useRef(cell);
+  cellRef.current = cell;
+  const [restPoint, setRestPoint] = useState<HoveredSymbol['restPoint']>(undefined);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
@@ -65,18 +70,24 @@ export function useHoveredSymbol(fileId: string, text: TextRows, index: SymbolIn
       metrics.current,
       textRef.current,
     );
+    const point = { x: event.clientX, y: event.clientY };
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
-      setCell((previous) => keepIfSameSymbol(previous, next, (cell) => indexRef.current.symbolAt(cell.line, cell.offset)));
+      const kept = keepIfSameSymbol(cellRef.current, next, (cell) => indexRef.current.symbolAt(cell.line, cell.offset));
+      // The point moves only with the symbol, so a tooltip beside it stays put while the pointer wanders over the name.
+      if (kept === cellRef.current) return;
+      setCell(kept);
+      setRestPoint(point);
     }, HOVER_DELAY_MS);
   }, [setCell]);
 
   const clear = useCallback(() => {
     window.clearTimeout(timer.current);
     setCell(undefined);
+    setRestPoint(undefined);
   }, [setCell]);
 
   const symbol = useMemo(() => (cell ? index.symbolAt(cell.line, cell.offset) : undefined), [cell, index]);
   const handlers = useMemo(() => ({ onPointerEnter, onPointerMove, onPointerLeave: clear }), [onPointerEnter, onPointerMove, clear]);
-  return { symbol, handlers, clear };
+  return { symbol, handlers, clear, restPoint };
 }

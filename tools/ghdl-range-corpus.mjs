@@ -156,6 +156,33 @@ const RUN_CASES = {
   division_by_zero: design('division_by_zero', waitThen('    variable a : integer := 10;\n    variable b : integer := 0;\n', '    a := a / b;\n')),
   static_slice: design('static_slice', '  y <= a(7 downto 4);\n', '  signal a : std_logic_vector(3 downto 0);\n  signal y : std_logic_vector(3 downto 0);\n'),
   static_slice_length: design('static_slice_length', '  y <= a(7 downto 2);\n', `  signal a : ${SLV8};\n  signal y : std_logic_vector(3 downto 0);\n`),
+  // § 1.7: checks that fail inside the IEEE library, which GHDL places in std_logic_1164.
+  operand_length: design(
+    'operand_length',
+    "  LEDR <= SW(6 downto 0) and SW(9 downto 5);\n  HEX0 <= (others => '1');\n  HEX1 <= (others => '1');\n",
+    "  signal SW : std_logic_vector(9 downto 0) := (others => '0');\n  signal LEDR : std_logic_vector(9 downto 0);\n  signal HEX0, HEX1 : std_logic_vector(6 downto 0);\n",
+  ),
+  operand_length_counted: design(
+    'operand_length_counted',
+    "  first: y(0) <= a(0);\n  assert true report \"never\";\n  y(1) <= a(1);\n  u <= unsigned(a(3 downto 0)) xor unsigned(a(2 downto 0));\n",
+    `  signal a : ${SLV8} := x"0F";\n  signal y : ${SLV8};\n  signal u : unsigned(3 downto 0);\n`,
+  ),
+  operand_length_process: design(
+    'operand_length_process',
+    '  calc: process (a)\n  begin\n    y(3 downto 0) <= a(3 downto 0) and a(7 downto 4);\n    y(7 downto 4) <= a(3 downto 0) or a(7 downto 5);\n  end process;\n',
+    `  signal a : ${SLV8} := x"0F";\n  signal y : ${SLV8};\n`,
+  ),
+  operand_length_generate: design(
+    'operand_length_generate',
+    '  g : for i in 0 to 1 generate\n    signal c : std_logic_vector(1 downto 0);\n  begin\n    c <= a(1 downto 0);\n    y(2 * i + 1 downto 2 * i) <= c nand a(2 downto 0);\n  end generate;\n',
+    `  signal a : ${SLV8} := x"0F";\n  signal y : ${SLV8};\n`,
+  ),
+  operand_length_instance: `${IEEE}entity leaf is\n  port (a : in std_logic_vector(3 downto 0); y : out std_logic_vector(3 downto 0));\nend entity;\narchitecture rtl of leaf is\nbegin\n  y <= a xnor (a(2 downto 0));\nend architecture;\n\nlibrary ieee;\nuse ieee.std_logic_1164.all;\nentity operand_length_instance is\nend entity;\narchitecture rtl of operand_length_instance is\n  signal a, y : std_logic_vector(3 downto 0) := x"5";\nbegin\n  y(0) <= a(0);\n  u1 : entity work.leaf port map (a => a, y => y);\nend architecture;\n`,
+  operand_length_function: design(
+    'operand_length_function',
+    '  y <= masked(a);\n',
+    `  function masked(v : ${SLV8}) return std_logic_vector is\n  begin\n    return v and v(3 downto 0);\n  end function;\n  signal a : ${SLV8} := x"0F";\n  signal y : ${SLV8};\n`,
+  ),
 };
 
 /** Mistakes analysis finds: a value of the wrong type, or a static value out of range. */
@@ -184,6 +211,11 @@ const ANALYSIS_CASES = {
   std_logic_to_bit: design('std_logic_to_bit', '  b <= s;\n', '  signal b : bit;\n  signal s : std_logic;\n'),
   std_logic_to_integer: design('std_logic_to_integer', '  n <= s;\n', '  signal n : integer;\n  signal s : std_logic;\n'),
   vector_equals_number: design('vector_equals_number', "  led <= '1' when sw = 5 else '0';\n", '  signal sw : std_logic_vector(3 downto 0);\n  signal led : std_logic;\n'),
+  integer_equals_bit_string: design('integer_equals_bit_string', "  process(antall)\n  begin\n    if antall = \"111\" then\n      led <= '1';\n    end if;\n  end process;\n", '  signal antall : integer range 0 to 9 := 0;\n  signal led : std_logic;\n'),
+  integer_equals_bit_string_no_numeric_std: design('integer_equals_bit_string_no_numeric_std', "  process(antall)\n  begin\n    if antall = \"111\" then\n      led <= '1';\n    end if;\n  end process;\n", '  signal antall : integer range 0 to 9 := 0;\n  signal led : std_logic;\n').replace(
+    'use ieee.numeric_std.all;\n',
+    '',
+  ),
   vector_as_condition: design('vector_as_condition', "  process(sw)\n  begin\n    if sw then\n      led <= '1';\n    end if;\n  end process;\n", '  signal sw : std_logic_vector(3 downto 0);\n  signal led : std_logic;\n'),
   to_integer_of_vector: design('to_integer_of_vector', '  n <= to_integer(sw);\n', `  signal n : integer;\n  signal sw : ${SLV8};\n`),
   cast_integer_to_vector: design('cast_integer_to_vector', '  leds <= std_logic_vector(n);\n', `  signal n : integer;\n  signal leds : ${SLV8};\n`),

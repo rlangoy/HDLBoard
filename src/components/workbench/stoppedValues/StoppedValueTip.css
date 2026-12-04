@@ -1,0 +1,38 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Copyright (C) 2026 Rune Langøy */
+
+/* A name's last value before the run stopped on an error (StoppedValueTip.tsx): beside
+   the resting pointer, never in its way. */
+.wb-valuetip {
+  position: fixed;
+  z-index: 1000;
+  max-width: 420px;
+  padding: 6px 10px;
+  border: 1px solid var(--wb-border);
+  border-radius: 6px;
+  background: var(--wb-menu-bg);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.2); /* theme-exempt: shadow */
+  color: var(--wb-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+
+.wb-valuetip__name,
+.wb-valuetip__value {
+  font-family: var(--wb-code-font);
+}
+
+.wb-valuetip__name {
+  font-weight: 600;
+}
+
+.wb-valuetip__instance {
+  color: var(--wb-text-muted);
+}
+
+.wb-valuetip__note {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--wb-text-muted);
+}

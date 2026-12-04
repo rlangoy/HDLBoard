@@ -74,6 +74,9 @@ const NEW_CODE = [
   'src/uart/**/*.ts',
   'src/session.uart.test.ts',
   'src/integration/uart.test.ts',
+  // The values at a runtime error (docs/impl_values_at_error.md).
+  'src/values/**/*.ts',
+  'src/integration/valuesAtError.test.ts',
 ];
 
 const MAX_FUNCTION_LINES = 40;

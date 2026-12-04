@@ -22,7 +22,7 @@ import { packagePath, useClauseText, type VhdlPackage } from './vhdlPackages';
 import { code } from './codeMarkup';
 
 const DETAIL_INDENT = '  ';
-export const CLEAR_HINT = 'Click or type in the file to clear the markers.';
+export const CLEAR_HINT = 'Click in the file to hide the messages; a line keeps its marker until you edit it.';
 /** Names the compiler in front of its own sentence when advice is the headline; GHDL's advice was the first and names none. */
 const DEFAULT_COMPILER = 'GHDL';
 const DEFAULT_LANGUAGE = 'VHDL';
@@ -299,11 +299,42 @@ interface MixedNumbers {
   readonly rewritten: string;
 }
 
+/** One side of an operator: as written, and its type's name, or `string literal` or `character literal`. */
+export interface TypedSide {
+  readonly text: string;
+  readonly type: string;
+}
+
+/** The two sides of `operator`, of different types, and the operation with one side converted when that is safe. */
+interface MismatchedSides {
+  readonly left: TypedSide;
+  readonly right: TypedSide;
+  readonly operator: string;
+  readonly converted?: { readonly side: TypedSide; readonly operation: string };
+}
+
+/** A literal has no type of its own: a beginner knows it by its quotes. */
+const LITERAL_KINDS: Readonly<Record<string, string>> = {
+  'string literal': 'a bit string',
+  'character literal': 'a single bit',
+};
+
+function sideType(type: string): string {
+  return LITERAL_KINDS[type] ?? typeWithArticle(type);
+}
+
 /**
  * The advice on GHDL's type errors (typeAdvice.ts): GHDL names its own types
  * (`STD_ULOGIC_VECTOR`, `UNRESOLVED_UNSIGNED`), never the conversion to write.
  */
 export const typeText = {
+  mismatchedSides: ({ left, right, operator, converted }: MismatchedSides): string => {
+    const types = `${code(left.text)} is ${sideType(left.type)} but ${code(right.text)} is ${sideType(right.type)}`;
+    const rule = `${code(operator)} needs two values of the same type`;
+    if (converted === undefined) return `${types} — ${rule}; convert one of them to the other's type.`;
+    const { side, operation } = converted;
+    return `${types} — ${rule}, so write ${code(side.text)} as ${sideType(side.type)}: ${code(operation)}.`;
+  },
   convert: (value: string, valueType: string, target: string | undefined, targetType: string, conversion: string): string =>
     `${code(value)} is ${typeWithArticle(valueType)}, but ${needs(target, targetType)} — convert it: ${code(conversion)}.`,
   /** As `convert`, into a target with more bits: the number is not cut, it gets every bit of the target. */
@@ -373,6 +404,19 @@ export const typeText = {
 };
 
 /** A port assigned that the design may only read (portModeAdvice.ts). */
+/**
+ * The advice on a check that failed inside the IEEE library (operandLengthAdvice.ts):
+ * GHDL names the library's own line, and only the statement that ran it.
+ */
+export const libraryText = {
+  /** Both sides of one operator on the line have known widths, and they differ. */
+  operandLengths: (operator: string, left: string, leftBits: number, right: string, rightBits: number): string =>
+    `${code(left)} has ${bitCount(leftBits)} but ${code(right)} has ${bitCount(rightBits)} — ${code(operator)} works bit by bit, so both sides need the same number of bits.`,
+  /** The widths are not known, or the failing operator is not on this line: only the statement is. */
+  operandLengthsSomewhere: (operator: string, where: 'line' | 'process' | 'statement'): string =>
+    `The two sides of ${code(operator)} ${where === 'line' ? 'on this line' : `in this ${where}`} (or in a function it calls) have different numbers of bits — ${code(operator)} works bit by bit, so both sides need the same number of bits.`,
+};
+
 export const portText = {
   /** `SW <= LEDR;`: the two sides the wrong way round, an output on the right. */
   swapped: (input: string, fix: string): string =>
@@ -423,6 +467,7 @@ export function quickFixTitle(fix: QuickFix): string {
     case 'replaceEntityName':
       return `Replace with ${code(fix.entity)}`;
     case 'convertValue':
+    case 'convertOperand':
       // Both do not fit on the button; the message above it shows the conversion.
       return fix.pkg === undefined ? `Replace with ${code(fix.conversion)}` : `Convert it and add ${code(useClauseText(fix.pkg))}`;
   }
@@ -530,7 +575,7 @@ export function summarize(fileName: string, lines: readonly LineDiagnostic[]): s
   return `${fileName}: ${problemCountText(countSeverities(lines))}. First on line ${first.line}: ${asSentence(headlineOf(message))}${offer}${clearHint}`;
 }
 
-/** A click or an edit clears the line's markers, unless every message on it is from the live design check. */
+/** A click hides the line's messages and an edit of the line clears its marker, unless every message on it is from the live design check. */
 const isClearedByEditing = (line: LineDiagnostic): boolean => line.messages.some((m) => m.advice?.liveCheck !== true);
 
 /** "2 errors, 1 warning" — the counts a file's problem mark stands for; `''` for none. */

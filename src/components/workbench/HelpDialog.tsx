@@ -293,8 +293,8 @@ export function HelpDialog({ open, onClose, board }: HelpDialogProps) {
         <p className="wb-dialog__lead">
           Red and amber lines show where the compiler found a problem. In VHDL a wavy line marks the word GHDL points
           at, and where GHDL&apos;s words can mislead, the line says what the mistake probably is; hover the line
-          number for GHDL&apos;s own text. Grey lines are probably caused by an earlier error. Click or type in the file
-          to clear them; the full text stays in the console.
+          number for GHDL&apos;s own text. Grey lines are probably caused by an earlier error. A click in the file hides
+          the messages; a line keeps its marker and its card until you edit that line, and the full text stays in the console.
         </p>
       </section>
 

@@ -11,7 +11,7 @@
  * the run GHDL's stdout, which arrives one LOG frame per line.
  */
 
-export const RANGE_CORPUS_GHDL_VERSIONS: readonly string[] = ["GHDL 6.0.0 (6.0.0.r0.ge589c698c.dirty) [Dunoon edition]","GHDL 6.0.0 (6.0.0.r0.ge589c698c.dirty) [Dunoon edition]"];
+export const RANGE_CORPUS_GHDL_VERSIONS: readonly string[] = ["GHDL 6.0.0 (6.0.0.r0.ge589c698c.dirty) [Dunoon edition]"];
 
 export interface RangeCorpusCase {
   readonly id: string;
@@ -198,6 +198,48 @@ export const RANGE_CORPUS: readonly RangeCorpusCase[] = [
     output: "ghdl:error: bound check failure at static_slice_length.vhd:12\n  instance: /static_slice_length/P0\nghdl:error: simulation failed\n",
   },
   {
+    id: "operand_length",
+    fileName: "operand_length.vhd",
+    stage: "runtime",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\nuse ieee.numeric_std.all;\n\nentity operand_length is\nend entity;\n\narchitecture rtl of operand_length is\n  signal SW : std_logic_vector(9 downto 0) := (others => '0');\n  signal LEDR : std_logic_vector(9 downto 0);\n  signal HEX0, HEX1 : std_logic_vector(6 downto 0);\nbegin\n  LEDR <= SW(6 downto 0) and SW(9 downto 5);\n  HEX0 <= (others => '1');\n  HEX1 <= (others => '1');\nend architecture;\n",
+    output: "../../src/ieee2008/std_logic_1164-body.vhdl:202:7:@0ms:(assertion failure): STD_LOGIC_1164.\"and\": arguments of overloaded 'and' operator are not of the same length\nghdl:error: assertion failed\n  instance: /operand_length/P0\nghdl:error: simulation failed\n",
+  },
+  {
+    id: "operand_length_counted",
+    fileName: "operand_length_counted.vhd",
+    stage: "runtime",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\nuse ieee.numeric_std.all;\n\nentity operand_length_counted is\nend entity;\n\narchitecture rtl of operand_length_counted is\n  signal a : std_logic_vector(7 downto 0) := x\"0F\";\n  signal y : std_logic_vector(7 downto 0);\n  signal u : unsigned(3 downto 0);\nbegin\n  first: y(0) <= a(0);\n  assert true report \"never\";\n  y(1) <= a(1);\n  u <= unsigned(a(3 downto 0)) xor unsigned(a(2 downto 0));\nend architecture;\n",
+    output: "../../src/ieee2008/std_logic_1164-body.vhdl:282:7:@0ms:(assertion failure): STD_LOGIC_1164.\"xor\": arguments of overloaded 'xor' operator are not of the same length\nghdl:error: assertion failed\n  instance: /operand_length_counted/P2\nghdl:error: simulation failed\n",
+  },
+  {
+    id: "operand_length_process",
+    fileName: "operand_length_process.vhd",
+    stage: "runtime",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\nuse ieee.numeric_std.all;\n\nentity operand_length_process is\nend entity;\n\narchitecture rtl of operand_length_process is\n  signal a : std_logic_vector(7 downto 0) := x\"0F\";\n  signal y : std_logic_vector(7 downto 0);\nbegin\n  calc: process (a)\n  begin\n    y(3 downto 0) <= a(3 downto 0) and a(7 downto 4);\n    y(7 downto 4) <= a(3 downto 0) or a(7 downto 5);\n  end process;\nend architecture;\n",
+    output: "../../src/ieee2008/std_logic_1164-body.vhdl:242:7:@0ms:(assertion failure): STD_LOGIC_1164.\"or\": arguments of overloaded 'or' operator are not of the same length\nghdl:error: assertion failed\n  instance: /operand_length_process/calc\nghdl:error: simulation failed\n",
+  },
+  {
+    id: "operand_length_generate",
+    fileName: "operand_length_generate.vhd",
+    stage: "runtime",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\nuse ieee.numeric_std.all;\n\nentity operand_length_generate is\nend entity;\n\narchitecture rtl of operand_length_generate is\n  signal a : std_logic_vector(7 downto 0) := x\"0F\";\n  signal y : std_logic_vector(7 downto 0);\nbegin\n  g : for i in 0 to 1 generate\n    signal c : std_logic_vector(1 downto 0);\n  begin\n    c <= a(1 downto 0);\n    y(2 * i + 1 downto 2 * i) <= c nand a(2 downto 0);\n  end generate;\nend architecture;\n",
+    output: "../../src/ieee2008/std_logic_1164-body.vhdl:222:7:@0ms:(assertion failure): STD_LOGIC_1164.\"nand\": arguments of overloaded 'nand' operator are not of the same length\nghdl:error: assertion failed\n  instance: /operand_length_generate/g(0)/P1\nghdl:error: simulation failed\n",
+  },
+  {
+    id: "operand_length_instance",
+    fileName: "operand_length_instance.vhd",
+    stage: "runtime",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\nuse ieee.numeric_std.all;\n\nentity leaf is\n  port (a : in std_logic_vector(3 downto 0); y : out std_logic_vector(3 downto 0));\nend entity;\narchitecture rtl of leaf is\nbegin\n  y <= a xnor (a(2 downto 0));\nend architecture;\n\nlibrary ieee;\nuse ieee.std_logic_1164.all;\nentity operand_length_instance is\nend entity;\narchitecture rtl of operand_length_instance is\n  signal a, y : std_logic_vector(3 downto 0) := x\"5\";\nbegin\n  y(0) <= a(0);\n  u1 : entity work.leaf port map (a => a, y => y);\nend architecture;\n",
+    output: "../../src/ieee2008/std_logic_1164-body.vhdl:302:7:@0ms:(assertion failure): STD_LOGIC_1164.\"xnor\": arguments of overloaded 'xnor' operator are not of the same length\nghdl:error: assertion failed\n  instance: /operand_length_instance/u1/P0\nghdl:error: simulation failed\n",
+  },
+  {
+    id: "operand_length_function",
+    fileName: "operand_length_function.vhd",
+    stage: "runtime",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\nuse ieee.numeric_std.all;\n\nentity operand_length_function is\nend entity;\n\narchitecture rtl of operand_length_function is\n  function masked(v : std_logic_vector(7 downto 0)) return std_logic_vector is\n  begin\n    return v and v(3 downto 0);\n  end function;\n  signal a : std_logic_vector(7 downto 0) := x\"0F\";\n  signal y : std_logic_vector(7 downto 0);\nbegin\n  y <= masked(a);\nend architecture;\n",
+    output: "../../src/ieee2008/std_logic_1164-body.vhdl:202:7:@0ms:(assertion failure): STD_LOGIC_1164.\"and\": arguments of overloaded 'and' operator are not of the same length\nghdl:error: assertion failed\n  instance: /operand_length_function/P0\nghdl:error: simulation failed\n",
+  },
+  {
     id: "integer_to_vector",
     fileName: "integer_to_vector.vhd",
     stage: "analyze",
@@ -364,6 +406,20 @@ export const RANGE_CORPUS: readonly RangeCorpusCase[] = [
     stage: "analyze",
     source: "library ieee;\nuse ieee.std_logic_1164.all;\nuse ieee.numeric_std.all;\n\nentity vector_equals_number is\nend entity;\n\narchitecture rtl of vector_equals_number is\n  signal sw : std_logic_vector(3 downto 0);\n  signal led : std_logic;\nbegin\n  led <= '1' when sw = 5 else '0';\nend architecture;\n",
     output: "vector_equals_number.vhd:12:22:error: no function declarations for operator \"=\"\n  led <= '1' when sw = 5 else '0';\n                     ^\n",
+  },
+  {
+    id: "integer_equals_bit_string",
+    fileName: "integer_equals_bit_string.vhd",
+    stage: "analyze",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\nuse ieee.numeric_std.all;\n\nentity integer_equals_bit_string is\nend entity;\n\narchitecture rtl of integer_equals_bit_string is\n  signal antall : integer range 0 to 9 := 0;\n  signal led : std_logic;\nbegin\n  process(antall)\n  begin\n    if antall = \"111\" then\n      led <= '1';\n    end if;\n  end process;\nend architecture;\n",
+    output: "integer_equals_bit_string.vhd:14:15:error: operator \"=\" is overloaded\n    if antall = \"111\" then\n              ^\ninteger_equals_bit_string.vhd:14:15:error: possible interpretations are:\n../../src/ieee2008/numeric_std.vhdl:573:13:error: function \"=\" [integer, unresolved_signed return boolean]\n../../src/ieee2008/numeric_std.vhdl:567:13:error: function \"=\" [natural, unresolved_unsigned return boolean]\n",
+  },
+  {
+    id: "integer_equals_bit_string_no_numeric_std",
+    fileName: "integer_equals_bit_string_no_numeric_std.vhd",
+    stage: "analyze",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\n\nentity integer_equals_bit_string_no_numeric_std is\nend entity;\n\narchitecture rtl of integer_equals_bit_string_no_numeric_std is\n  signal antall : integer range 0 to 9 := 0;\n  signal led : std_logic;\nbegin\n  process(antall)\n  begin\n    if antall = \"111\" then\n      led <= '1';\n    end if;\n  end process;\nend architecture;\n",
+    output: "integer_equals_bit_string_no_numeric_std.vhd:13:15:error: no function declarations for operator \"=\"\n    if antall = \"111\" then\n              ^\n",
   },
   {
     id: "vector_as_condition",

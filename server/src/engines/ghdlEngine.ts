@@ -27,7 +27,7 @@ import { sameNameNotes } from './sameNameNotes.js';
 import { resolveUartPins, withUartModels, type UartConnection, type UartPortCandidate } from './uartPins.js';
 import type { UartPinNames } from '../uart/uartFrame.js';
 import type {
-  BoardFiles, BoardTiming, PlannedWave, PrepareRequest, PrepareResult, RunPlan, SimEngine, SynthCommand, SynthInputs, SynthTarget, WaveRequest,
+  BoardFiles, BoardTiming, PlannedWave, PrepareRequest, PrepareResult, RunPlan, SimEngine, SynthCommand, SynthInputs, SynthTarget, ValuesReplay, WaveRequest,
 } from './types.js';
 import type { WaveFormat } from '../protocol.js';
 
@@ -366,6 +366,7 @@ function startBoardRun(plan: RunPlan, files: BoardFiles) {
     // Empty when there is no FIFO (stdin pacing): see `startPersistentRun`.
     pacingFile: files.pacing === undefined ? '' : absolute(files.pacing),
     uart: uartGenerics(plan, files, absolute),
+    stimLogFile: files.stimLog === undefined ? undefined : absolute(files.stimLog),
   });
 }
 
@@ -376,6 +377,26 @@ function uartGenerics(plan: RunPlan, files: BoardFiles, absolute: (name: string)
   return { ...(plan.uart.rx ? { inFile: absolute(queue), ackFile: absolute(ack) } : {}), ...(plan.uart.tx ? { rxFile: absolute(log) } : {}) };
 }
 
+/** The board testbench's generics in a replay: its input log, and the run's own timing (docs/impl_values_at_error.md § 4.2). */
+function replayGenerics(plan: RunPlan, replay: ValuesReplay): string[] {
+  if (plan.mode !== 'board' || replay.inputLog === undefined) return [];
+  const { pollIntervalNs, minDwellNs } = plan.timing;
+  const uartLog = replay.uartLog === undefined ? [] : [`-guart_rx_file=${replay.uartLog}`];
+  return [`-greplay_file=${replay.inputLog}`, `-gpoll_interval_ns=${pollIntervalNs}`, `-gmin_dwell_ns=${minDwellNs}`, ...uartLog];
+}
+
+/**
+ * The run options of a replay: the testbench's generics, where it stops at the latest, and
+ * a VCD of the design with enumerations by name, after GHDL's instance tree (§ 2).
+ */
+export function valuesRunArguments(plan: RunPlan, replay: ValuesReplay): string[] {
+  const stop = replay.stopTimeMs === undefined ? [] : [`--stop-time=${replay.stopTimeMs}ms`];
+  const recording = [`--vcd=${replay.vcd}`, '--vcd-enums', '--vcd-nodate', '--disp-tree=inst'];
+  const filter = replay.waveOptions === undefined ? [] : [`--read-wave-opt=${replay.waveOptions}`];
+  const list = replay.listSignals === undefined ? [] : [`--write-wave-opt=${replay.listSignals}`];
+  return [...replayGenerics(plan, replay), ...stop, ...recording, ...filter, ...list];
+}
+
 export const ghdlEngine: SimEngine = {
   language: 'vhdl',
   prepare,
@@ -383,4 +404,6 @@ export const ghdlEngine: SimEngine = {
   startBatchRun: (plan, { onOutput, timeoutMs, waveFile }) =>
     runBatch(runTargetOf(plan), onOutput, timeoutMs, waveArguments(plan.wave, waveFile)),
   synthCommand: ghdlSynthCommand,
+  startValuesRun: (plan, replay, { onOutput, timeoutMs }) =>
+    runBatch(runTargetOf(plan), onOutput, timeoutMs, valuesRunArguments(plan, replay)),
 };
