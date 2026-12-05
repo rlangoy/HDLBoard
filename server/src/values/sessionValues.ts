@@ -112,10 +112,20 @@ export class SessionValues {
     this.running = { outcome: Promise.resolve({ ok: false, failure: 'failed' }), cancel: () => clearImmediate(launch) };
   }
 
-  /** A new Run, Stop or Reset: the replay is killed, and its outcome never sent. */
+  /** A new Run: the replay is killed, and its outcome never sent. */
   cancel(): void {
     this.running?.cancel();
     this.running = null;
+  }
+
+  /**
+   * Stop or Reset: the replay is killed, and a page still waiting for it hears `VALUES-NONE`,
+   * as its `VALUES-PENDING` may have crossed the STOP or RESET on the way.
+   */
+  withdraw(): void {
+    const announced = this.running !== null;
+    this.cancel();
+    if (announced) this.send({ verb: 'VALUES-NONE' });
   }
 
   /** The replay itself, when the run qualifies (D7) and a slot is free. */

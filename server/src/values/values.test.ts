@@ -109,6 +109,16 @@ describe('a value wider than one chunk of the pipe', () => {
     for (let start = 0; start < text.length; start += 4096) reader.push(text.slice(start, start + 4096));
     assert.deepEqual(Object.fromEntries(reader.changeCounts()), { bus: 2 });
   });
+
+  test('is dropped up to its newline when too wide to keep: its end is no change of its own', () => {
+    const head = ['$scope module tb $end', '$var string 80 ! text $end', '$var reg 1 " slow $end', '$upscope $end', '$enddefinitions $end', '#0', '0"', ''].join('\n');
+    // Cut so that the next chunk starts `1"`, which on its own would set `slow`.
+    const tooWide = `s${'x'.repeat(400)}1"`;
+    const reader = new VcdLastValues({ maxSignals: 10, maxValueChars: 20, maxTotalChars: 1000 });
+    reader.push(head + tooWide.slice(0, -2));
+    reader.push(`${tooWide.slice(-2)}\n#10\n`);
+    assert.deepEqual([valueAt(reader.result(), 'slow'), reader.result().timeFs], ['0', '10']);
+  });
 });
 
 describe("GHDL's instance tree", () => {

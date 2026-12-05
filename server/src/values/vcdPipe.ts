@@ -25,7 +25,7 @@ export interface VcdPipe {
   readonly name: string;
   /** Resolves true when everything written was read to its end; false on an error, or when closed first. */
   readonly ended: Promise<boolean>;
-  /** The replay has exited: what it wrote is read to the end, then the pipe ends. */
+  /** The replay has exited: what it wrote is read to the end, then the pipe ends (on Windows it ends with its connection). */
   writerExited(): void;
   /** Ends the pipe now and removes it. */
   close(): void;
@@ -77,8 +77,10 @@ function openNamedPipe(onText: (text: string) => void): Promise<VcdPipe> {
     server.once('error', reject);
     server.listen(name, () => {
       server.off('error', reject);
-      // A replay that exits without opening the pipe never connects: nothing more will come.
-      resolve({ name, ended, writerExited: () => socket === undefined && close(), close });
+      // The replay's exit says nothing here: one that connected just before it exited may not be
+      // accepted yet, and its VCD is still to come. The pipe ends with its connection, or is closed
+      // when the caller stops waiting for it to drain.
+      resolve({ name, ended, writerExited: () => undefined, close });
     });
   });
 }

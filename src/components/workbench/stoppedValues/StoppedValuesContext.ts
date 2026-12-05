@@ -7,7 +7,7 @@ import type { StoppedValues } from './stoppedValues';
 /**
  * The last run's values before its runtime error (docs/impl_values_at_error.md § 5),
  * from the Workbench to every editor pane; null when the last run did not stop on an
- * error, or a new run, Stop or another project has come since.
+ * error, or a new run or another project has come since.
  */
 export const StoppedValuesContext = createContext<StoppedValues | null>(null);
 

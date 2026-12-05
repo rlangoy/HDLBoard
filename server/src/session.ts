@@ -424,11 +424,18 @@ export class Session {
    * A fresh input log for the run starting now (docs/impl_values_at_error.md § 4.1): named
    * for the run, as the heartbeat is, so a killed run's last write never lands in it. The
    * last run's goes, unless Windows still holds it; the session folder goes at teardown.
+   * It starts empty, since the testbench writes it only when it applies an input: a run
+   * that stops before its first input is then replayed with none, not given up on.
    */
   private beginStimLog(): void {
     this.removeStimLog();
     this.stimLog = `stimlog-${this.runSeq}.txt`;
     this.uartInputSent = false;
+    try {
+      writeFileSync(join(this.dir, this.stimLog), '');
+    } catch {
+      // Left to the testbench: a run that stops before its first input then gets no values.
+    }
   }
 
   private removeStimLog(): void {
@@ -1212,7 +1219,7 @@ export class Session {
   }
 
   handleReset(): void {
-    this.values.cancel();
+    this.values.withdraw();
     if (this.state !== 'running' || !this.engine || !this.plan) return;
     this.stopActive(null);
     this.clearWave();
@@ -1221,7 +1228,7 @@ export class Session {
   }
 
   handleStop(): void {
-    this.values.cancel();
+    this.values.withdraw();
     if (this.state === 'compiling') this.abandonCompile();
     else this.stopActive('stopped');
   }

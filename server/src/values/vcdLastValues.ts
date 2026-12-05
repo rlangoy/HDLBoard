@@ -67,6 +67,8 @@ export class VcdLastValues {
   private totalChars = 0;
   private timeFs: string | undefined;
   private rest = '';
+  /** A line too long to keep is being skipped up to its newline. */
+  private dropping = false;
 
   constructor(limits: VcdLimits = VCD_LIMITS) {
     this.limits = limits;
@@ -76,8 +78,16 @@ export class VcdLastValues {
   push(text: string): void {
     const lines = (this.rest + text).split('\n');
     this.rest = lines.pop() ?? '';
+    // The end of a line already dropped, up to its newline, is no line of its own.
+    if (this.dropping && lines.length > 0) {
+      lines.shift();
+      this.dropping = false;
+    }
     // A line longer than any value kept is dropped as it streams in, so memory stays bounded.
-    if (this.rest.length > this.limits.maxValueChars + LINE_OVERHEAD_CHARS) this.rest = '';
+    if (this.dropping || this.rest.length > this.limits.maxValueChars + LINE_OVERHEAD_CHARS) {
+      this.rest = '';
+      this.dropping = true;
+    }
     for (const line of lines) this.readLine(line.trim());
   }
 
