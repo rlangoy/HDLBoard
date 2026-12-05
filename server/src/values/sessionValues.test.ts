@@ -56,6 +56,21 @@ describe('a session and the values at a runtime error', () => {
     assert.deepEqual({ sent: verbs(), launched: (run.engine as SimEngine & { launched: number }).launched }, { sent: ['VALUES-PENDING'], launched: 0 });
   });
 
+  test('a Stop or Reset during the replay ends it with VALUES-NONE, once', async () => {
+    const { values, verbs } = session();
+    values.start(failed());
+    values.withdraw();
+    values.withdraw();
+    await nextTurn();
+    assert.deepEqual(verbs(), ['VALUES-PENDING', 'VALUES-NONE']);
+  });
+
+  test('a Stop or Reset with no replay under way says nothing', () => {
+    const { values, verbs } = session();
+    values.withdraw();
+    assert.deepEqual(verbs(), []);
+  });
+
   for (const [name, change] of [
     ['an older client', (values: SessionValues) => { values.enabled = false; }],
     ['a closed session', (values: SessionValues) => values.close()],

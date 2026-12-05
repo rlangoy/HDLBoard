@@ -127,6 +127,8 @@ export interface ValuesRun {
 interface PassControl {
   cancelled: boolean;
   handle?: BatchHandle;
+  /** Ends the wait for a pass's pipe to drain: a cancelled replay waits for nothing. */
+  stopWaiting?: () => void;
 }
 
 /** The replay's files, named by `id`, relative to the run's folder. */
@@ -181,7 +183,11 @@ async function runPass(run: StoppedRun, replay: Omit<ValuesReplay, 'vcd'>, { con
     if (control.cancelled) handle.kill();
     const result = await handle.done;
     pipe.writerExited();
-    const drained = await Promise.race([pipe.ended, delay(PIPE_DRAIN_MS).then(() => false)]);
+    const cancelled = new Promise<boolean>((resolve) => {
+      control.stopWaiting = () => resolve(false);
+      if (control.cancelled) resolve(false);
+    });
+    const drained = await Promise.race([pipe.ended, delay(PIPE_DRAIN_MS).then(() => false), cancelled]);
     const exitedCleanly = exitedAsARun({ code: result.code, stderr: result.stderr, signal: result.signal ?? null }, output.report);
     return { timedOut: result.timedOut, exitedCleanly, output, vcd, drained };
   } finally {
@@ -222,6 +228,9 @@ async function survey(run: StoppedRun, files: ReplayFiles, control: PassControl)
   const waveLines = surveyComplete(pass) ? signalLines(join(dir, files.signalList)) : undefined;
   // A survey that did not finish, or listed no signal, says nothing: the whole design is recorded.
   if (waveLines === undefined || !waveLines.some((line) => waveLineKey(line) !== undefined)) return { waveOptions: waveOptionsText(run.plan), fast: [] };
+  // A survey that stopped on a report went as far as the replay will: the replay costs what it did,
+  // so the whole design is recorded. Its rates would not do: a few first values in a moment are no rate.
+  if (pass.output.report !== null) return { waveOptions: waveOptionsText(run.plan), fast: [] };
   const surveyResult = { waveLines, changes: pass.vcd.changeCounts(), surveyedMs: msOf(pass.vcd.result().timeFs) };
   return recordingPlan(surveyResult, { root: run.plan.mode === 'board' ? BOARD_ROOT : '', durationMs: durationOf(base, pass) });
 }
@@ -245,6 +254,7 @@ export function startValuesRun(run: StoppedRun, options: ValuesRunOptions): Valu
     cancel: () => {
       control.cancelled = true;
       control.handle?.kill();
+      control.stopWaiting?.();
     },
   };
 }

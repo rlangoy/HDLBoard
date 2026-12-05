@@ -726,6 +726,20 @@ describe('the values at a runtime error (protocol 10)', () => {
     expect({ values: handlers.onValues.mock.calls.length, closed: socket?.closed }).toEqual({ values: 0, closed: true });
   });
 
+  test.each(['stop', 'reset'] as const)('%s, which cancels them on the server, ends the wait and closes the socket', (verb) => {
+    vi.useFakeTimers();
+    const { client, socket } = stoppedRun();
+    client[verb]();
+    expect({ sent: socket?.sent.at(-1), closed: socket?.closed, timers: vi.getTimerCount() }).toEqual({ sent: verb.toUpperCase(), closed: true, timers: 0 });
+  });
+
+  test('close ends the wait', () => {
+    vi.useFakeTimers();
+    const { client } = stoppedRun();
+    client.close();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   test('a new run forgets the last run\'s values, which no longer reach the page', () => {
     const { client, socket, handlers } = stoppedRun();
     client.run(PROJECT, 'top.vhd', null, { recordWave: false, board: DEFAULT_BOARD.ports });

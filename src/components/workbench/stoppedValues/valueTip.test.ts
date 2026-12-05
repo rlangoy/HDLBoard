@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { tokenizeSource } from '../highlight';
 import { buildSymbolIndex } from '../symbols/symbolIndex';
 import type { StoppedValues } from './stoppedValues';
-import { formatValue, nestingLabels, stoppedValueTip, timeText } from './valueTip';
+import { entityAround, formatValue, nestingLabels, stoppedValueTip, timeText } from './valueTip';
 
 const DESIGN = `library ieee;
 use ieee.std_logic_1164.all;
@@ -231,5 +231,38 @@ end architecture;
 
   test('a generate head on the declaration\'s own line counts', () => {
     expect(nestingLabels(['architecture rtl of top is', 'begin', '    gen : if true generate signal count : integer;'], { line: 2, start: 37 })).toEqual(['gen']);
+  });
+});
+
+describe('the entity a line belongs to', () => {
+  const WITH_COMPONENT = `architecture rtl of top is
+    component counter is
+        port (q : out std_logic); -- line 2
+    end component;
+    signal q : std_logic; -- line 4
+begin
+end architecture;`.split('\n');
+
+  test('a port in a component declaration belongs to the component', () => {
+    expect(entityAround(WITH_COMPONENT, 2)).toBe('counter');
+  });
+
+  test('a signal after a component declaration belongs to the architecture', () => {
+    expect(entityAround(WITH_COMPONENT, 4)).toBe('top');
+  });
+
+  test('a component that ends on the line of its ports', () => {
+    const lines = ['architecture rtl of top is', '    component counter', '        port (q : out std_logic); end component;', '    signal q : std_logic;', 'begin'];
+    expect([entityAround(lines, 2), entityAround(lines, 3)]).toEqual(['counter', 'top']);
+  });
+
+  test('"end component" in a string is no end', () => {
+    const lines = ['architecture rtl of top is', '    component counter', '        generic (note : string := "end component"); -- end component', '        port (q : out std_logic);', '    end component;', 'begin'];
+    expect(entityAround(lines, 3)).toBe('counter');
+  });
+
+  test('a component declared on one line', () => {
+    const lines = ['architecture rtl of top is', '    component counter port (q : out std_logic); end component;', '    signal q : std_logic;', 'begin'];
+    expect(entityAround(lines, 2)).toBe('top');
   });
 });

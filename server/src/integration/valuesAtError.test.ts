@@ -76,6 +76,48 @@ end architecture;
 `,
 };
 
+/** Steps 100 at each rising edge of the 500 Hz clock: the second edge leaves the range, before any input. */
+const STEPPER = {
+  name: 'stepper.vhdl',
+  content: `library ieee;
+use ieee.std_logic_1164.all;
+entity stepper is
+    port (CLOCK_500Hz : in std_logic; LEDR : out std_logic_vector(9 downto 0));
+end entity;
+architecture rtl of stepper is
+    signal counter : integer range 0 to 124 := 0;
+begin
+    process (CLOCK_500Hz) begin
+        if rising_edge(CLOCK_500Hz) then counter <= counter + 100; end if;
+    end process;
+    LEDR <= (others => '0');
+end architecture;
+`,
+};
+
+/** Leaves its range at 1 ns, in the survey too: a survey that stopped on the error keeps every signal. */
+const AT_ZERO = {
+  name: 'at_zero.vhdl',
+  content: `library ieee;
+use ieee.std_logic_1164.all;
+entity at_zero is
+    port (CLOCK_500Hz : in std_logic; LEDR : out std_logic_vector(9 downto 0));
+end entity;
+architecture rtl of at_zero is
+    signal level : std_logic := '1';
+    signal counter : integer range 0 to 124 := 0;
+begin
+    process begin
+        wait for 1 ns;
+        level <= '0';
+        counter <= 125;
+        wait;
+    end process;
+    LEDR <= (others => level);
+end architecture;
+`,
+};
+
 /** A testbench that counts to 3 and then fails its own check. */
 const FAILING_TESTBENCH = {
   name: 'count_tb.vhdl',
@@ -144,6 +186,24 @@ describe('GHDL: the values at a runtime error', { skip: ghdl.skip }, () => {
       // A short replay fits the budget with its 50 MHz clock: it is recorded (recordingPlan.test.ts has the long one).
       assert.deepEqual({ fast: values.fast, clockRecorded: valueAt(values, 'uut.clock_50') !== undefined }, { fast: [], clockRecorded: true });
       assert.deepEqual(values.scopes.slice(0, 2), [{ path: '', entity: 'hdl_board_tb' }, { path: 'uut', entity: 'de1_soc' }]);
+    }));
+
+  test('a board run that stops before its first input is replayed with none', () =>
+    withSession(backend.port, async (client) => {
+      await helloTen(client);
+      client.run([STEPPER], STEPPER.name);
+      await client.until((frame) => frame.verb === 'ERROR' && frame.stage === 'runtime', VALUES_WAIT_MS);
+      const values = await valuesOf(client);
+      assert.equal(valueAt(values, 'uut.counter'), '1100100');
+    }));
+
+  test('a board run that stops within its survey gets the values of every signal', () =>
+    withSession(backend.port, async (client) => {
+      await helloTen(client);
+      client.run([AT_ZERO], AT_ZERO.name);
+      await client.until((frame) => frame.verb === 'ERROR' && frame.stage === 'runtime', VALUES_WAIT_MS);
+      const values = await valuesOf(client);
+      assert.deepEqual({ fast: values.fast, level: valueAt(values, 'uut.level') }, { fast: [], level: '1' });
     }));
 
   test('a testbench that fails is run again, with its values', () =>

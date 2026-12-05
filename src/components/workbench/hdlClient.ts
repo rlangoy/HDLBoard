@@ -765,16 +765,20 @@ export class HdlClient {
     else this.handlers.wave?.onNone(run);
   }
 
+  // RESET and STOP cancel the values on the server, which then never answers them (§ 4.6).
   reset(): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send('RESET');
+    this.valuesAnswered();
   }
 
   stop(): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send('STOP');
+    this.valuesAnswered();
   }
 
   close(): void {
     this.forgetSynthWait();
+    this.forgetValuesWait();
     this.detachSocket()?.close();
   }
 }

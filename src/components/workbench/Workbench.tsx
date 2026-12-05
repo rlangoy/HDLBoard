@@ -401,6 +401,8 @@ export function Workbench() {
   // The last run's values before its runtime error, for the editor's tooltips (docs/impl_values_at_error.md § 5).
   const [stoppedValues, setStoppedValues] = useState<StoppedValues | null>(null);
   const projectGenerationRef = useRef(0);
+  // The project the last run was started in: values that arrive after another one is open are not its.
+  const runProjectGenerationRef = useRef(0);
   const replaceProject = useCallback((next: OpenProject) => {
     projectGenerationRef.current += 1;
     setStoppedValues(null);
@@ -700,7 +702,9 @@ export function Workbench() {
         },
         onOldBackend: () => appendLog(BOARD_TEXT.oldBackend, 'error'),
         onSynthResult: (result) => synthResultRef.current(result),
-        onValues: setStoppedValues,
+        onValues: (values) => {
+          if (runProjectGenerationRef.current === projectGenerationRef.current) setStoppedValues(values);
+        },
         wave: waveHandlers,
         uart: uartHandlers,
       });
@@ -1698,6 +1702,7 @@ export function Workbench() {
       backend: hdlBackendUrl(HDL_WS_PORT),
     });
     setStoppedValues(null);
+    runProjectGenerationRef.current = projectGenerationRef.current;
     getClient().run(files, topFile?.name, runTarget, {
       recordWave: waveView.waveform.recording,
       board: activeBoard.ports,

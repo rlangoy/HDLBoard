@@ -260,6 +260,29 @@ last values are kept either way; the rest of the wait is GHDL simulating up to t
 
 NO FINDINGS. The review loop ends here.
 
+### Follow-up, 2026-12-05 (a student's report, Claude's code review, Codex)
+
+A board design that steps an `integer range 0 to 124` by 100 at each 500 Hz edge stopped at
+3 ms, before any input, and the console said "The values before the error could not be read."
+
+| # | Finding | Decision |
+|---|---|---|
+| 1 | The testbench writes the input log only when it applies an input, so a run that stops before its first one has no log, and `stoppedRunOf` gave up (the reported bug; found by all three). | Taken: `beginStimLog` creates it empty. Integration test (fails without the fix). |
+| 2 | A survey that stopped on its own report extrapolated a few first values over a moment into rates: at an error at 1 ns every signal was left out as fast. | Taken: such a survey went as far as the replay will, so the whole design is recorded. Integration test. |
+| 3 | Windows: a replay that exits before its pipe connection is accepted lost its VCD (`writerExited` closed the pipe). A 500 ms grace (round 2: narrows, does not close the race). | Taken: on Windows `writerExited` does nothing; the pipe ends with its connection or at `PIPE_DRAIN_MS`. |
+| 4 | The tail of a VCD line too long to keep was read as a line of its own. | Taken: skipped up to its newline. Unit test. |
+| 5 | Values that arrive after another project was opened came back. | Taken: dropped unless the run was started in the open project. |
+| 6 | Stop or Reset kill the replay without a word: the page waited 90 s; a `VALUES-PENDING` could cross the STOP. | Taken: `withdraw()` sends `VALUES-NONE` when a replay was announced; the page ends its wait on stop/reset, `close()` clears its timer. Tests. |
+| 7 | A port in a component declaration took the architecture's entity; then `end component` after the ports, and in a string. | Taken: `entityAround` stops at a component and passes over a whole one above; literals are ignored. Tests. |
+| 8 | A cancelled replay still waited up to 5 s for its pipe, holding its slot and the next compile. | Taken: `cancel()` ends that wait. |
+| 9 | The context comment said Stop clears the values. | Taken: corrected. Values stay while the code is edited, as § 5 intends. |
+| — | Require the replay to stop at the same simulated time. | Not taken: with the same inputs at the same times the replay is deterministic and stops at the first failure, as the run did. Codex agreed. |
+| — | Make a run whose log lost an append ineligible. | Not taken: a failed append to a file in the session folder is rare; noted. |
+| — | `HDL_VALUES_TIMEOUT_MS` has no upper bound against the page's 90 s. | Not taken: an operator setting; the default leaves margin. |
+| — | An error during initialization at 0 ns has no values. | GHDL writes nothing to the VCD before time 0 ends: there is nothing to read. |
+
+Codex reviewed the fixes in three more rounds (items 3, 6, 7 and 8 came from them); the last said NO CHANGES NEEDED.
+
 ## 12. Memory and CPU
 
 - **A run that does not fail costs what it did:** the testbench writes one line to the input

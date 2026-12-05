@@ -35,14 +35,39 @@ const BOARD_TOP_SCOPE = 'uut';
 /** `architecture rtl of top`, `entity top is`, or a package, which has no instance. */
 const DESIGN_UNIT = /^\s*(?:architecture\s+\w+\s+of\s+(?<arch>\w+)|entity\s+(?<entity>\w+)\s+is|package\s+(?:body\s+)?\w+)\b/i;
 
-/** The entity whose architecture or declaration holds `line` (0-based), lower case, as GHDL names it. */
+/** `component counter is`, or without `is`: its ports are the ports of entity `counter`. */
+const COMPONENT_START = /^\s*component\s+(?<name>\w+)\b/i;
+/** `end component;`, anywhere in a line: also after the ports, or on the line the component starts. */
+const COMPONENT_END = /\bend\s+component\b/i;
+
+/**
+ * The entity whose architecture or declaration holds `line` (0-based), lower case, as GHDL
+ * names it; inside a component declaration, the component's. A whole component declaration
+ * above `line` is passed over, so a signal after it belongs to the architecture.
+ */
 export function entityAround(lines: readonly string[], line: number): string | undefined {
+  let inComponentAbove = false;
   for (let index = line; index >= 0; index--) {
-    const code = (lines[index] ?? '').replace(/--.*$/, '');
-    const groups = DESIGN_UNIT.exec(code)?.groups;
-    if (groups !== undefined) return (groups.arch ?? groups.entity)?.toLowerCase();
+    const code = codeOf(lines[index] ?? '');
+    if (index < line && COMPONENT_END.test(code)) inComponentAbove = true;
+    const unit = unitStartedBy(code);
+    if (unit === undefined) continue;
+    if (!unit.component) return unit.name;
+    if (!inComponentAbove) return unit.name;
+    inComponentAbove = false;
   }
   return undefined;
+}
+
+/** A line without its string and character literals and its comment: `"end component"` is no end. */
+const codeOf = (line: string): string => line.replace(/'.'|"(?:[^"]|"")*"/g, '""').replace(/--.*$/, '');
+
+/** The design unit or component declaration `code` starts, its name lower case (undefined for a package). */
+function unitStartedBy(code: string): { readonly name: string | undefined; readonly component: boolean } | undefined {
+  const component = COMPONENT_START.exec(code)?.groups;
+  if (component !== undefined) return { name: component.name.toLowerCase(), component: true };
+  const groups = DESIGN_UNIT.exec(code)?.groups;
+  return groups === undefined ? undefined : { name: (groups.arch ?? groups.entity)?.toLowerCase(), component: false };
 }
 
 /** The type mark after the declared name: `integer`, `std_logic_vector`, `unsigned`; undefined when not on that line. */
