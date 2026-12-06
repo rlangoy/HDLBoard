@@ -88,9 +88,14 @@ Only the GHDL engine has it (D7).
 ### 4.3 The pipe (`server/src/values/vcdPipe.ts`)
 
 - Windows: a `net` server on `\\.\pipe\hdlboard-values-<random>`, one connection.
-- POSIX: `mkfifo <session dir>/values-<n>.vcd`, read with a read stream. If the replay
-  exits before opening it, the backend opens it for writing once without blocking and
-  closes it, which ends the pending read. The FIFO is removed afterwards.
+- POSIX: `mkfifo <session dir>/values-<n>.vcd`, opened by the backend first, for reading
+  and, as a keeper, for writing, both without blocking. The read end is polled (`readSync`,
+  64 KiB at a time; after data, an empty read is retried on the next 64 turns of the event
+  loop, then waits 1 ms, doubling up to 16 ms), not read through a socket:
+  macOS's kqueue never wakes a reader when the last writer of a FIFO closes it, so a socket
+  there never ends (§ 11, "Follow-up, 2026-12-06"). Once the replay has exited the keeper is
+  closed; a read that returns nothing is then the end, whether or not the replay opened the
+  FIFO. The FIFO is removed afterwards.
 
 ### 4.4 Readers (pure)
 
@@ -282,6 +287,24 @@ A board design that steps an `integer range 0 to 124` by 100 at each 500 Hz edge
 | — | An error during initialization at 0 ns has no values. | GHDL writes nothing to the VCD before time 0 ends: there is nothing to read. |
 
 Codex reviewed the fixes in three more rounds (items 3, 6, 7 and 8 came from them); the last said NO CHANGES NEEDED.
+
+### Follow-up, 2026-12-06 (the macOS release build)
+
+The v1.9.1 macOS workflow failed: every replay in `valuesAtError.test.ts` ended in
+`VALUES-NONE` on both processors, while Linux and Windows passed. On macOS, kqueue never
+reports that the last writer of a FIFO closed it, so the socket over the FIFO never ended,
+the 5 s drain limit passed, and `judge` gave `failed`.
+
+| # | Finding | Decision |
+|---|---|---|
+| 1 | A socket over a FIFO never ends on macOS. | Taken: the FIFO is polled with non-blocking reads (§ 4.3); a read of nothing is the end on every POSIX system. |
+| 2 | Nothing tested the pipe outside the integration tests, which the macOS workflow runs only at a release. | Taken: `vcdPipe.test.ts` writes into the pipe from another process (a short VCD, megabytes of one, no writer, an early close); it runs in every workflow's unit tests. |
+| 3 | Found while testing: `clearImmediate` given a `setTimeout` handle unlinks it from Node's queue of immediates, and the next pipe's first read never ran. | Taken: the two handles are kept apart. |
+| 4 | Codex: a cleanup step that throws in the poll's timer ends the server, and `ended` never resolves. | Taken: each step is tried on its own; `ended` always resolves. |
+| 5 | Codex: a 1 ms wait per FIFO's worth throttles a replay (measured on Linux: 52 MB/s, the 64 KiB FIFO a millisecond; macOS's FIFO may start at 16 KiB). | Taken: after data, an empty read is retried on the next turns of the event loop first. Measured on Linux: 556 MB/s in 4 KiB writes, 877 MB/s in 64 KiB writes. |
+| 6 | Codex: the new tests wait for the writer with no limit, and leave the pipe open when an assertion fails. | Taken: the writer is killed after 10 s; each pipe is closed in a `finally`. |
+
+Codex's second round on the fixes said NO CHANGES NEEDED.
 
 ## 12. Memory and CPU
 

@@ -26,6 +26,8 @@ import { normalizeState, type BoardState } from './boardState.js';
 const PROTOCOL_VERSION = '1';
 const BACKEND_PATH = '/hdlsim';
 const DEFAULT_WAIT_MS = 10_000;
+/** How much of a LOG's or an ERROR's text a timeout names, per frame. */
+const SEEN_TEXT_CHARS = 200;
 
 type FramePredicate = (frame: ServerFrame) => boolean;
 
@@ -173,7 +175,9 @@ export class WsTestClient {
   }
 
   private describeTimeout(timeoutMs: number): string {
-    const seen = this.frames.map((frame) => frame.verb).join(', ') || '(none)';
+    // A LOG and an ERROR carry their text: on a runner, that is often the only clue to why.
+    const shown = (text: string) => (text.length > SEEN_TEXT_CHARS ? `${text.slice(0, SEEN_TEXT_CHARS)}…` : text);
+    const seen = this.frames.map((frame) => ('text' in frame ? `${frame.verb} "${shown(frame.text)}"` : frame.verb)).join(', ') || '(none)';
     const undecodable = this.violations.length > 0 ? `; undecodable: ${this.violations.join(' | ')}` : '';
     return `no matching frame within ${timeoutMs} ms; frames seen: ${seen}${undecodable}`;
   }
