@@ -22,6 +22,7 @@ function countOnWindows(name: string): number {
 /** pgrep's exit status when it found no such process; 0 is "found", anything else a failure. */
 const PGREP_NONE_FOUND = 1;
 
+/** macOS's pgrep, like FreeBSD's, leaves out itself and its ancestors (this process): a simulator, a child, is counted. */
 function countOnPosix(name: string): number {
   const listing = spawnSync('pgrep', ['-x', name], { encoding: 'utf8' });
   // A failed pgrep (macOS's can fail to read the process table) prints nothing too:
