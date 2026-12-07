@@ -22,7 +22,18 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  /* For the narrow-pane rules at the end of this file. */
+}
+
+/*
+ * The pane's header, and the container the narrow-pane rules at the end of this
+ * file measure: as wide as the pane. Not the pane itself: in Chromium 130 (the
+ * Windows app's Electron) an editor inside a size container was sometimes left with
+ * no box after the pane grew, as when a testbench is deleted and its design takes
+ * the whole width: the pane stayed blank under its header.
+ */
+.wb-split__head {
+  flex: none;
+  min-width: 0;
   container: wb-pane / inline-size;
 }
 

@@ -71,8 +71,14 @@ export async function pickFilesWithHandles(extensions: readonly string[]): Promi
 /**
  * The handles of dropped files (Chrome, Edge). Must be called during the drop event:
  * the browser hands them out only then. Resolves to none elsewhere.
+ *
+ * Never asked for outside a secure context (plain http from a LAN address, such as the
+ * dev server opened at http://192.168.x.x:5173): Chrome still offers getAsFileSystemHandle
+ * there, but calling it makes Chrome kill the tab (RESULT_CODE_KILLED_BAD_MESSAGE,
+ * "File System Access access from Unsecure Origin").
  */
 export function droppedFileHandles(dataTransfer: DataTransfer): Promise<FileHandles> {
+  if (!globalThis.isSecureContext) return Promise.resolve(NO_HANDLES);
   const items = [...dataTransfer.items] as unknown as HandleItem[];
   const pending = items
     .filter((item) => item.kind === 'file' && typeof item.getAsFileSystemHandle === 'function')
