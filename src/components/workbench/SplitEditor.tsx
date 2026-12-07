@@ -175,7 +175,7 @@ function SplitPane({
       data-find-pane={role}
     >
       <FindContext.Provider value={model.kind === 'file' ? find : null}>
-      {model.header}
+      <div className="wb-split__head">{model.header}</div>
       {model.kind === 'empty' ? (
         <TestbenchEmptyState pane={role} {...model.empty} />
       ) : (
