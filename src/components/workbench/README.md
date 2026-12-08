@@ -767,6 +767,21 @@ run`), `REPO_URL` (`https://github.com/rlangoy/HDLBoard`), `ISSUES_URL`,
 dispatches it, such as `winInstaller/electron/main.js`, must use the same
 string). Change the repository address in this one place.
 
+### `testbenchTemplate/`
+
+What *Create testbench* writes (docs/impl_split_screen.md § 4.6). It makes `<stem>_tb` at
+once (`freeTestbenchFileName`); New File asks for a name only when that one is taken or not
+legal. `testbenchFor` picks
+the file's first design unit and reads its interface: `vhdlInterface.ts` (generics,
+ports and the context clause before the entity) and `verilogInterface.ts` (parameters
+and ports, ANSI or Verilog-1995 headers). Both read the detector's blanked source for
+structure and a comment-free copy of the same length for default values, and give
+`undefined` rather than a partial interface for anything the testbench could not
+declare as it stands. `vhdlTestbench.ts` and `verilogTestbench.ts` write the file: a
+signal per port, the generics or parameters as constants passed on, every port mapped,
+and an empty stimulus block with comments on where the test goes. Otherwise, and when
+the testbench is in the other language, the empty template of `newFile.ts`.
+
 ### `helpResources.ts`
 
 The Help dialog's links, as typed data: `CHEAT_SHEET` (exactly one),

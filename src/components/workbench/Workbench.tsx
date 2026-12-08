@@ -58,7 +58,8 @@ import { isActiveProjectSection, isListSection } from './projects/projectsSectio
 import { RemoveFilesDialog } from './RemoveFilesDialog';
 
 import { RefusedFilesDialog } from './RefusedFilesDialog';
-import { baseName, freeUntitledName, newFileContent, testbenchContent, type NewFileLanguage } from './newFile';
+import { baseName, freeUntitledName, newFileContent, type NewFileLanguage } from './newFile';
+import { freeTestbenchFileName, suggestedTestbenchName, testbenchFor, testbenchLanguage } from './testbenchTemplate';
 import { ABOUT_EVENT } from './project';
 import { FileExplorer } from './FileExplorer';
 import { ExamplesPane } from './ExamplesPane';
@@ -909,12 +910,16 @@ export function Workbench() {
     setDialog(null);
     const design = newTestbenchFor === null ? undefined : files.find((f) => f.id === newTestbenchFor);
     setNewTestbenchFor(null);
-    const dut = design && tb.fileAnalysis(design.id)?.units[0]?.name;
-    const content = design ? testbenchContent(name, language, dut ?? baseName(design.name)) : newDesignContent(name, language, findBoard(catalog, board).board);
     // folderForUpload keeps the upload rules: .v to verilog/, VHDL to vhdl/.
+    if (design) createTestbench(design, name, language);
+    else addFile(name, newDesignContent(name, language, findBoard(catalog, board).board), folderForUpload(name) ?? 'vhdl');
+  };
+
+  /** A testbench wired to `design`, paired by override so it opens in the TB pane beside it (§ 4.6). */
+  const createTestbench = (design: VhdlFile, name: string, language: NewFileLanguage) => {
+    const content = testbenchFor(name, language, { fileName: design.name, analysis: tb.fileAnalysis(design.id) });
     const id = addFile(name, content, folderForUpload(name) ?? 'vhdl');
-    // Paired by override, so the new file opens in the TB pane beside its design (§ 4.6).
-    if (design) tb.setPairOverride(design.id, id);
+    tb.setPairOverride(design.id, id);
   };
 
   // Project files' Create new file: the new design joins the project, on the open board.
@@ -930,8 +935,16 @@ export function Workbench() {
     return template.text;
   };
 
-  // "Create testbench" (§ 4.6): New File, named <stem>_tb (the tb_ prefix is reserved), in the design's language.
+  // "Create testbench" (§ 4.6): <stem>_tb in the design's language, made at once; New File
+  // asks for a name only when that one is taken or not legal.
   const handleCreateTestbench = (designFileId: string) => {
+    const design = files.find((f) => f.id === designFileId);
+    if (design === undefined) return;
+    const name = freeTestbenchFileName(design, files.map((f) => f.name));
+    if (name !== undefined) {
+      createTestbench(design, name, testbenchLanguage(design));
+      return;
+    }
     setNewTestbenchFor(designFileId);
     setDialog('newFile');
   };
@@ -2178,8 +2191,8 @@ export function Workbench() {
       )}
       {dialog === 'newFile' && (
         <NewFileDialog
-          suggestedName={testbenchDesign ? `${baseName(testbenchDesign.name)}_tb` : suggestedNewFileName}
-          initialLanguage={testbenchDesign?.folder === 'verilog' ? 'verilog' : 'vhdl'}
+          suggestedName={testbenchDesign ? suggestedTestbenchName(testbenchDesign) : suggestedNewFileName}
+          initialLanguage={testbenchDesign ? testbenchLanguage(testbenchDesign) : 'vhdl'}
           subtitle={testbenchDesign ? `A testbench for ${testbenchDesign.name}` : undefined}
           kind={testbenchDesign ? 'testbench' : 'design'}
           existingNames={files.map((f) => f.name)}
