@@ -193,6 +193,38 @@ first): the waveform fits 0–300 ms and the 200 ms change has width; the consol
 the testbench line, not `Board: DE1-SoC`; the new warning sits on line 39 and in the
 console. A board run of `DE1_SoC.vhdl` still logs `Board: DE1-SoC`.
 
+## 7b. Fix C, second version: the warning names the design's own driver
+
+A student read "the design may already drive it" as the board driving LEDR. The board is
+not part of a testbench run; the second driver is the RTL's `LEDR <= SW;`, and even with
+that line removed the instance's `out` port still drives its initial value 'U' (plain GHDL,
+2026-12-08: `00000000X0` with the line, `UUUUUUUUUU` without). So the warning names the
+real driver and drops "may": an output port always drives its signal.
+
+Two wordings (after the plan review, § 8 "7b Plan R1"):
+
+- **The design's assignment, when it is certain:** the instance is `entity work.x(arch)`
+  (that architecture) or `entity work.x` with exactly one architecture of `x` in the run's
+  files (a component instance may be rebound by a configuration); every VHDL run file's
+  analysis is current; and that architecture has an assignment to the port, outside every
+  generate (a for-generate's range may be empty), that drives a value (not only 'Z'). The
+  earliest such assignment is quoted, comments out, whitespace collapsed, cut at 60
+  characters with "…":
+  `signal "LEDR" is connected to output "LEDR" of uut (DE1_SoC, line 28), and the design
+  assigns that output (DE1_SoC.vhdl line 27: LEDR <= SW;). Driving it here as well gives it
+  two drivers, resolved together: '0' against '1' gives 'X'. The board is not part of a
+  testbench run. Drive the design's inputs (such as CLOCK_50, SW, KEY) and check LEDR with
+  assert.`
+- **Otherwise, what an output port does**, never "the design does not assign it" (the
+  scan may miss a child instance's driver): `…, and an output always drives the signal it
+  is connected to: where the design assigns nothing, with its initial value ('U' for
+  std_logic unless the port declares one). Driving it here …`
+
+The inputs are the entity's `in` ports in declaration order, the first three "such as",
+then "…"; with none, just "Drive the design's inputs". The architecture is found among
+all the run's VHDL files, so it may sit in a file of its own, which is then named. The
+check stays VHDL only: a Verilog design is not in the entity index, so nothing is said.
+
 ## 8. Review log
 
 **Plan R1 (Codex).** Taken: #1/#3 the end is run-scoped and comes from the backend with
@@ -264,3 +296,44 @@ uses, and a generic-map case is tested.
   of a femtosecond (`@0.0001fs`, `@1000.5fs`) is no time; the float tolerance is gone.
 
 **Code R3 (Codex).** NO CHANGES NEEDED. The review loops end here.
+
+**7b Plan R1 (Codex).** Taken, as written into § 7b:
+- #1/#3 No "never assigns" wording (a child instance's driver, or one the scan misses,
+  would make it false): the general wording says what an output port does, with "'U' for
+  std_logic unless the port declares one". `open` stays out (only a plain signal actual).
+- #2 "Where they differ it becomes 'X'" was too broad ('Z' against '1' is '1'): now
+  "resolved together: '0' against '1' gives 'X'".
+- #4 The quoted assignment is the earliest that drives a value, not a 'Z' before it.
+  The warning says the design "assigns that output", not that this line causes the 'X'.
+  Bit overlap is not checked: an output's unassigned bits still drive their initial value.
+- #5 A line is quoted only when the binding is certain: `entity work.x(arch)`, or
+  `entity work.x` with one architecture; never for a component instance.
+- #6 "The board is not part of a testbench run." is in every wording.
+- #7 Architecture found across all run files; a missing or stale analysis gives the
+  general wording; Verilog designs are out of scope (no entity, no warning).
+- #8 The inputs are named "such as".
+
+**7b Code R1 (Codex).** All taken:
+- #1 A line is quoted only for `entity work.x` or `entity x` (the run's own library);
+  `entity other.x` gets the general wording.
+- #2 Architecture names are read from the tokens, so a comment in the header cannot hide
+  one; a body whose name cannot be read gives the general wording.
+- #3 One generate parser for the simulation view: `elsif … generate` and `else generate`
+  belong to the open generate, closed by its one `end generate`. Assignments in any
+  generate are not quoted. The synthesis check keeps its own reading (out of scope).
+- #4 The quoted statement is rebuilt from the source: only real comments go (`"--"` in a
+  string stays), a selected assignment starts at its `with`, and the line named is the
+  line the quote starts on. CRLF tested.
+
+**7b Code R2 (Codex).** Taken: a `signal` of the port's name anywhere in the architecture
+body is a block's own (or a procedure's parameter), which hides the port where it is
+assigned; the architecture cannot redeclare the port itself. Then no line is quoted.
+
+**7b Code R3 (Codex).** Taken, more broadly than asked: any declaration of the port's name
+in the architecture body (`name :` — a block's signal or port, a parameter, even a label —
+or `alias name`) means no line is quoted. Block-port and alias cases tested.
+
+**7b Code R4 (Codex).** Taken: every name of a declaration list counts (`signal LEDR,
+other : …`), not only the last; tested.
+
+**7b Code R5 (Codex).** NO CHANGES NEEDED. The review loops end here.

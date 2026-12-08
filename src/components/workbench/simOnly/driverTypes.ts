@@ -68,6 +68,8 @@ export interface SimulationDriver {
   readonly line: number;
   /** Some assignment of it drives a value; false when every one drives only 'Z' (a released bus). */
   readonly drivesValue: boolean;
+  /** Its first assignment that drives a value: where, and the statement as written (comments out, whitespace collapsed). */
+  readonly value?: { readonly at: number; readonly line: number; readonly text: string };
 }
 
 /** One architecture or module as the simulator runs it, with the offsets it spans. */
@@ -85,4 +87,6 @@ export interface SimulationBody {
   readonly declared: readonly string[];
   /** VHDL if- and case-generates, whose code may not be elaborated (`drivers` leaves theirs out); none for Verilog. */
   readonly mayNotRun: readonly { readonly from: number; readonly to: number }[];
+  /** VHDL: every outermost generate (a for-generate's range may be empty); none for Verilog. */
+  readonly generates: readonly { readonly from: number; readonly to: number }[];
 }

@@ -66,18 +66,124 @@ end architecture sim;
 
 type Files = Record<string, string>;
 
-function warnings(files: Files): string[] {
+function warnings(files: Files, unanalysed: readonly string[] = []): string[] {
   const sources = Object.entries(files).map(([path, content]) => sourceFile(path, content));
-  const analyses = new Map<string, FileAnalysis | undefined>(sources.map((f) => [f.id, analyzeFile(f, TEST_BOARD_PORTS)]));
+  const analyses = new Map<string, FileAnalysis | undefined>(sources.map((f) => [f.id, unanalysed.includes(f.name) ? undefined : analyzeFile(f, TEST_BOARD_PORTS)]));
   return drivenOutputWarnings({ files: sources.map(({ id, name, content }) => ({ id, name, content })) }, (id) => analyses.get(id));
 }
 
 const withTb = (tb: string, design = DESIGN): Files => ({ 'vhdl/DE1_SoC.vhdl': design, 'vhdl/DE1_SoC_tb.vhd': tb });
 
+/** What the warning says of the design's side: the quoted assignment, or the general rule. */
+function designPart(files: Files, unanalysed: readonly string[] = []): string[] {
+  return warnings(files, unanalysed).map((w) => /, and (the design assigns that output \(.*?\))\. Driving|, and (an output always drives)/.exec(w)?.slice(1).find(Boolean) ?? w);
+}
+
+const GENERAL = 'an output always drives';
+
+describe('drivenOutputWarnings: what the design does', () => {
+  test("an `entity work.x` instance and the run's only architecture: its assignment is quoted", () => {
+    expect(designPart(withTb(STUDENT_TB))).toEqual(['the design assigns that output (DE1_SoC.vhdl line 16: LEDR <= SW;)']);
+  });
+
+  test('a design that never assigns the output: what an output port does, no line', () => {
+    expect(designPart(withTb(STUDENT_TB, DESIGN.replace('    LEDR <= SW;\n', '')))).toEqual([GENERAL]);
+  });
+
+  test('a component instance may be bound elsewhere: no line', () => {
+    expect(designPart(withTb(STUDENT_TB.replace('uut : entity work.DE1_SoC', 'uut : DE1_SoC')))).toEqual([GENERAL]);
+  });
+
+  test('two architectures: only `entity work.x(arch)` says which one runs', () => {
+    const two = DESIGN + '\narchitecture other of DE1_SoC is\nbegin\n    LEDR <= not SW;\nend architecture;\n';
+    expect(designPart(withTb(STUDENT_TB, two))).toEqual([GENERAL]);
+    expect(designPart(withTb(STUDENT_TB.replace('entity work.DE1_SoC', 'entity work.DE1_SoC(other)'), two))).toEqual(['the design assigns that output (DE1_SoC.vhdl line 22: LEDR <= not SW;)']);
+  });
+
+  test('the architecture in a file of its own: that file is named', () => {
+    const [entity, architecture] = DESIGN.split('\narchitecture');
+    const files = { 'vhdl/DE1_SoC.vhdl': entity, 'vhdl/DE1_SoC_rtl.vhdl': 'architecture' + architecture, 'vhdl/DE1_SoC_tb.vhd': STUDENT_TB };
+    expect(designPart(files)).toEqual(['the design assigns that output (DE1_SoC_rtl.vhdl line 3: LEDR <= SW;)']);
+  });
+
+  test("the first assignment that drives a value, not a 'Z' before it", () => {
+    const design = DESIGN.replace('    LEDR <= SW;\n', "    process (SW) begin\n        LEDR <= (others => 'Z');\n        LEDR <= SW;\n    end process;\n");
+    expect(designPart(withTb(STUDENT_TB, design))).toEqual(['the design assigns that output (DE1_SoC.vhdl line 18: LEDR <= SW;)']);
+  });
+
+  test('an assignment inside a generate may not run (an empty range): no line', () => {
+    const design = DESIGN.replace('    LEDR <= SW;\n', '    g : for i in 0 to -1 generate\n        LEDR <= SW;\n    end generate;\n');
+    expect(designPart(withTb(STUDENT_TB, design))).toEqual([GENERAL]);
+  });
+
+  test('a run file whose analysis is not current: an architecture may be missed, so no line', () => {
+    expect(designPart(withTb(STUDENT_TB), ['DE1_SoC.vhdl'])).toEqual([GENERAL]);
+  });
+
+  test('a long statement is cut, with its comments out and whitespace collapsed', () => {
+    const design = DESIGN.replace('    LEDR <= SW;\n', `    LEDR <=   -- the switches\n        SW when KEY = "0000" else (others => '0') when KEY = "1111" else not SW;\n`);
+    expect(designPart(withTb(STUDENT_TB, design))).toEqual([`the design assigns that output (DE1_SoC.vhdl line 16: LEDR <= SW when KEY = "0000" else (others => '0') when KEY …)`]);
+  });
+
+  test("`entity x` is the run's own; `entity other.x` is another library's: no line", () => {
+    expect(designPart(withTb(STUDENT_TB.replace('entity work.DE1_SoC', 'entity DE1_SoC')))).toEqual(['the design assigns that output (DE1_SoC.vhdl line 16: LEDR <= SW;)']);
+    expect(designPart(withTb(STUDENT_TB.replace('entity work.DE1_SoC', 'entity mylib.DE1_SoC')))).toEqual([GENERAL]);
+  });
+
+  test('a comment inside an architecture header still counts that architecture', () => {
+    const two = DESIGN.replace('architecture rtl of', 'architecture -- the first\n    rtl of') + '\narchitecture other of DE1_SoC is\nbegin\n    LEDR <= not SW;\nend architecture;\n';
+    expect(designPart(withTb(STUDENT_TB, two))).toEqual([GENERAL]);
+    expect(designPart(withTb(STUDENT_TB.replace('entity work.DE1_SoC', 'entity work.DE1_SoC(rtl)'), two))).toEqual(['the design assigns that output (DE1_SoC.vhdl line 17: LEDR <= SW;)']);
+  });
+
+  test('an if/else generate inside an empty for-generate: the assignment there is still not quoted', () => {
+    const inner = "        h : if true generate\n            HEX0 <= (others => '0');\n        else generate\n            HEX0 <= (others => '1');\n        end generate;\n";
+    const design = DESIGN.replace('    LEDR <= SW;\n', `    g : for i in 0 to -1 generate\n${inner}        LEDR <= SW;\n    end generate;\n`);
+    expect(designPart(withTb(STUDENT_TB, design))).toEqual([GENERAL]);
+  });
+
+  test('a "--" inside a string is no comment', () => {
+    const design = DESIGN.replace('    LEDR <= SW;\n', '    LEDR <= "----------"; -- don\'t care\n');
+    expect(designPart(withTb(STUDENT_TB, design))).toEqual(['the design assigns that output (DE1_SoC.vhdl line 16: LEDR <= "----------";)']);
+  });
+
+  test('a selected assignment is quoted from its `with`', () => {
+    const design = DESIGN.replace('    LEDR <= SW;\n', "    with KEY(0) select\n        LEDR <= SW when '1', (others => '0') when others;\n");
+    expect(designPart(withTb(STUDENT_TB, design))).toEqual(['the design assigns that output (DE1_SoC.vhdl line 16: with KEY(0) select LEDR <= SW when \'1\', (others => \'0\') whe…)']);
+  });
+
+  test("a block's own signal of the port's name hides the port: its assignment is not quoted", () => {
+    const design = DESIGN.replace('    LEDR <= SW;\n', '    b : block\n        signal LEDR : std_logic_vector(9 downto 0);\n    begin\n        LEDR <= SW;\n    end block;\n');
+    expect(designPart(withTb(STUDENT_TB, design))).toEqual([GENERAL]);
+  });
+
+  test("a block's own port, or an alias, of the port's name hides it too", () => {
+    const blockPort = "    b : block\n        port (LEDR : out std_logic_vector(9 downto 0));\n        port map (LEDR => open);\n    begin\n        LEDR <= SW;\n    end block;\n";
+    expect(designPart(withTb(STUDENT_TB, DESIGN.replace('    LEDR <= SW;\n', blockPort)))).toEqual([GENERAL]);
+    const aliased = DESIGN.replace('    LEDR <= SW;\n', '    b : block\n        alias LEDR is HEX0;\n    begin\n        LEDR <= SW(6 downto 0);\n    end block;\n');
+    expect(designPart(withTb(STUDENT_TB, aliased))).toEqual([GENERAL]);
+  });
+
+  test('the port name first in a list of names declared together still hides it', () => {
+    const design = DESIGN.replace('    LEDR <= SW;\n', '    b : block\n        signal LEDR, other : std_logic_vector(9 downto 0);\n    begin\n        LEDR <= SW;\n    end block;\n');
+    expect(designPart(withTb(STUDENT_TB, design))).toEqual([GENERAL]);
+  });
+
+  test('CRLF files: the same lines and columns', () => {
+    const crlf = (text: string) => text.replace(/\n/g, '\r\n');
+    expect(warnings(withTb(crlf(STUDENT_TB), crlf(DESIGN)))).toEqual(warnings(withTb(STUDENT_TB)));
+  });
+
+  test('the inputs named are the first three in ports, then …', () => {
+    const design = DESIGN.replace('        HEX0     : out', '        EXTRA    : in  std_logic;\n        HEX0     : out');
+    expect(warnings(withTb(STUDENT_TB, design))[0]).toContain("Drive the design's inputs (such as CLOCK_50, SW, KEY, …) and check LEDR with assert.");
+  });
+});
+
 describe('drivenOutputWarnings', () => {
   test("the student's testbench: one warning, on the process's first assignment to LEDR", () => {
     expect(warnings(withTb(STUDENT_TB))).toEqual([
-      `DE1_SoC_tb.vhd:26:9:warning: signal "LEDR" is connected to output "LEDR" of uut (DE1_SoC, line 15), so the design may already drive it. Driving it here as well gives it two drivers, and where they differ it becomes 'X'. A testbench drives the design's inputs and checks its outputs with assert.`,
+      `DE1_SoC_tb.vhd:26:9:warning: signal "LEDR" is connected to output "LEDR" of uut (DE1_SoC, line 15), and the design assigns that output (DE1_SoC.vhdl line 16: LEDR <= SW;). Driving it here as well gives it two drivers, resolved together: '0' against '1' gives 'X'. The board is not part of a testbench run. Drive the design's inputs (such as CLOCK_50, SW, KEY) and check LEDR with assert.`,
     ]);
   });
 

@@ -52,6 +52,13 @@ interface Entity {
   readonly ports: readonly Port[] | undefined;
 }
 
+/** A statement of the design that assigns the output: its file, 1-based line, and text. */
+interface DesignSource {
+  readonly file: string;
+  readonly line: number;
+  readonly statement: string;
+}
+
 /** One `formal => signal` of a whole `out`/`buffer` port, in the architecture it is written in. */
 interface DrivenConnection {
   readonly signal: string;
@@ -60,6 +67,25 @@ interface DrivenConnection {
   /** The instance's label, when it has one, and its 1-based line. */
   readonly label?: string;
   readonly line: number;
+  /** The entity's `in` ports, in declaration order. */
+  readonly inputs: readonly string[];
+  /** Where the design assigns the output, when that is certain (§ 7b). */
+  readonly source?: DesignSource;
+}
+
+/** An architecture of the run, with its name and the run file it is in. */
+interface Architecture {
+  readonly name: string;
+  readonly fileName: string;
+  readonly body: SimulationBody;
+  /** Lower-case names the body declares (`name :`, a label or a block's port included, or `alias name`). */
+  readonly declared: ReadonlySet<string>;
+}
+
+/** What the run's files show of the designs: their entities, and their architectures when every VHDL file's analysis is current. */
+interface RunDesigns {
+  readonly entities: ReadonlyMap<string, Entity>;
+  readonly architectures: readonly Architecture[] | undefined;
 }
 
 /** A VHDL file of the run, tokenized once. */
@@ -79,10 +105,11 @@ export function drivenOutputWarnings(snapshot: RunSnapshot, analysisOf: (fileId:
     const lines = splitLines(file.content);
     return { file, lines, tokens: sourceTokens(tokenizeSource('vhdl', lines)) };
   });
-  const entities = entityIndex(files);
+  const designs: RunDesigns = { entities: entityIndex(files), architectures: architectures(files, analysisOf) };
+  const { entities } = designs;
   return files.flatMap(({ file, lines, tokens }) => {
-    const analysis = analysisOf(file.id);
-    if (analysis === undefined || analysis.language !== 'vhdl' || analysis.content !== file.content) return [];
+    const analysis = currentAnalysis(file, analysisOf);
+    if (analysis === undefined) return [];
     const starts = lineStarts(file.content);
     const connections = instanceConnections('vhdl', tokens);
     const declarations = new VhdlDeclarations(lines);
@@ -94,7 +121,7 @@ export function drivenOutputWarnings(snapshot: RunSnapshot, analysisOf: (fileId:
           const at = starts[tokens[c.formal].line] + tokens[c.formal].start;
           return at >= body.from && at < body.to && !body.mayNotRun.some((r) => at >= r.from && at < r.to);
         };
-        const driven = connections.filter(inBody).flatMap((c) => drivenConnection(c, tokens, body, entities));
+        const driven = connections.filter(inBody).flatMap((c) => drivenConnection(c, tokens, body, designs));
         return body.drivers.flatMap((driver) => {
           const connection = driven.find((d) => sameName(d.signal, driver.name));
           if (connection === undefined || !driver.drivesValue || !isResolvedSignal(declarations, driver.name, driver.line)) return [];
@@ -171,16 +198,106 @@ const isTestbench = (entity: Entity | undefined): boolean => entity !== undefine
 const isWord = (token: SourceToken | undefined, word: string): boolean => token !== undefined && token.type !== 'identifier' && token.text.toLowerCase() === word;
 
 /** The connection, when it maps a whole `out`/`buffer` port to a plain signal the body declares. */
-function drivenConnection(c: InstanceConnection, tokens: readonly SourceToken[], body: SimulationBody, entities: ReadonlyMap<string, Entity>): DrivenConnection[] {
+function drivenConnection(c: InstanceConnection, tokens: readonly SourceToken[], body: SimulationBody, designs: RunDesigns): DrivenConnection[] {
   if (c.map !== 'port' || tokens[c.formal + 1]?.text !== '=>' || c.actualTo - c.actualFrom !== 1) return [];
   const actual = tokens[c.actualFrom];
   if (!isIdentifier(actual) || !body.declared.some((name) => sameName(name, actual.text))) return [];
-  const entity = entities.get(c.unit.toLowerCase());
+  const entity = designs.entities.get(c.unit.toLowerCase());
   const port = entity?.ports?.find((p) => sameName(p.name, tokens[c.formal].text));
-  if (entity === undefined || port === undefined || (port.mode !== 'out' && port.mode !== 'buffer')) return [];
+  if (entity?.ports === undefined || port === undefined || (port.mode !== 'out' && port.mode !== 'buffer')) return [];
   const labelToken = c.label === undefined ? undefined : tokens[c.label];
   const line = (labelToken ?? tokens[c.formal]).line + 1;
-  return [{ signal: actual.text, port: port.name, entity: entity.name, line, ...(labelToken !== undefined && { label: labelToken.text }) }];
+  const inputs = entity.ports.filter((p) => p.mode === 'in').map((p) => p.name);
+  const source = designSource(designs, tokens, c, port.name);
+  return [{ signal: actual.text, port: port.name, entity: entity.name, line, inputs, ...(labelToken !== undefined && { label: labelToken.text }), ...(source !== undefined && { source }) }];
+}
+
+/**
+ * Where the instantiated design assigns `port`, only when it is certain which architecture
+ * runs: an `entity work.x(arch)` instance names it, an `entity work.x` instance has the
+ * run's only architecture of `x` (a component instance may be bound elsewhere by a
+ * configuration). The assignment drives a value and is outside every generate (a
+ * for-generate's range may be empty). Undefined otherwise: the warning then says what an
+ * output port does, without a line.
+ */
+function designSource(designs: RunDesigns, tokens: readonly SourceToken[], c: InstanceConnection, port: string): DesignSource | undefined {
+  if (designs.architectures === undefined || c.unitAt === undefined || !isEntityInstance(tokens, c.unitAt)) return undefined;
+  const named = selectedArchitecture(tokens, c.unitAt);
+  const candidates = designs.architectures.filter((a) => sameName(a.body.unitName, c.unit) && (named === undefined || sameName(a.name, named)));
+  if (candidates.length !== 1) return undefined;
+  const [{ body, fileName }] = candidates;
+  // The architecture cannot redeclare its port: a declaration of the name in the body is a
+  // block's signal or port, an alias, or a parameter, which may hide the port where it is assigned.
+  if (candidates[0].declared.has(port.toLowerCase())) return undefined;
+  const outside = (at: number) => !body.generates.some((g) => at >= g.from && at < g.to);
+  const value = body.drivers.flatMap((d) => (d.signal === port.toLowerCase() && d.value !== undefined && outside(d.value.at) ? [d.value] : [])).sort((a, b) => a.at - b.at)[0];
+  return value && { file: fileName, line: value.line, statement: clipped(value.text) };
+}
+
+/**
+ * `entity work.x` or `entity x`: the instance names an entity of the run's own library,
+ * not a component. `entity other.x` is another library's `x`, which the run's files are not.
+ */
+function isEntityInstance(tokens: readonly SourceToken[], unitAt: number): boolean {
+  if (tokens[unitAt - 1]?.text !== '.') return isWord(tokens[unitAt - 1], 'entity');
+  return tokens[unitAt - 2]?.text.toLowerCase() === 'work' && isWord(tokens[unitAt - 3], 'entity');
+}
+
+/** The architecture of `entity work.x(rtl)`, when one is named. */
+function selectedArchitecture(tokens: readonly SourceToken[], unitAt: number): string | undefined {
+  const name = tokens[unitAt + 2];
+  return tokens[unitAt + 1]?.text === '(' && isIdentifier(name) && tokens[unitAt + 3]?.text === ')' ? name.text : undefined;
+}
+
+const MAX_STATEMENT = 60;
+
+const clipped = (statement: string): string => (statement.length > MAX_STATEMENT ? `${statement.slice(0, MAX_STATEMENT - 1)}…` : statement);
+
+/**
+ * Every architecture of the run's VHDL files, named from its tokens (`architecture <name>
+ * of`, comments anywhere between). Undefined when a file's analysis is missing or stale,
+ * or a body's name cannot be read: one could then be missed or miscounted.
+ */
+function architectures(files: readonly TokenizedFile[], analysisOf: (fileId: string) => FileAnalysis | undefined): Architecture[] | undefined {
+  const found: Architecture[] = [];
+  for (const { file, tokens } of files) {
+    const analysis = currentAnalysis(file, analysisOf);
+    if (analysis === undefined) return undefined;
+    const starts = lineStarts(file.content);
+    const offsetOf = (t: SourceToken) => starts[t.line] + t.start;
+    for (const body of simulationBodiesOf(analysis)) {
+      const keyword = tokens.findIndex((t) => offsetOf(t) >= body.from);
+      const name = tokens[keyword + 1];
+      if (!isWord(tokens[keyword], 'architecture') || offsetOf(tokens[keyword]) >= body.to || !isIdentifier(name) || !isWord(tokens[keyword + 2], 'of')) return undefined;
+      const inBody = tokens.filter((t) => offsetOf(t) >= body.from && offsetOf(t) < body.to);
+      found.push({ name: name.text, fileName: file.name, body, declared: declaredNames(inBody) });
+    }
+  }
+  return found;
+}
+
+/**
+ * What a body declares, lower case, labels included: every name of a list before `:`
+ * (`signal a, b : …`), and the name after `alias` (which the highlighter does not mark
+ * as a keyword).
+ */
+function declaredNames(tokens: readonly SourceToken[]): ReadonlySet<string> {
+  const names = new Set<string>();
+  tokens.forEach((t, i) => {
+    if (isIdentifier(t) && tokens[i - 1]?.text.toLowerCase() === 'alias') names.add(t.text.toLowerCase());
+    if (!isIdentifier(t) || tokens[i + 1]?.text !== ':') return;
+    for (let j = i; isIdentifier(tokens[j]); j -= 2) {
+      names.add(tokens[j].text.toLowerCase());
+      if (tokens[j - 1]?.text !== ',') break;
+    }
+  });
+  return names;
+}
+
+/** The detector's analysis of a VHDL run file, when it was made from the file as it is now. */
+function currentAnalysis(file: RunFile, analysisOf: (fileId: string) => FileAnalysis | undefined): FileAnalysis | undefined {
+  const analysis = analysisOf(file.id);
+  return analysis !== undefined && analysis.language === 'vhdl' && analysis.content === file.content ? analysis : undefined;
 }
 
 function isResolvedSignal(declarations: VhdlDeclarations, name: string, line: number): boolean {

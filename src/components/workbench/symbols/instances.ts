@@ -28,6 +28,8 @@ export interface InstanceConnection {
   readonly map?: 'port' | 'generic';
   /** VHDL: token index of the instance's label (`uut` in `uut : entity work.x …`), when it has one. */
   readonly label?: number;
+  /** VHDL: token index of the unit's name (`x` in `entity work.x(rtl)`). */
+  readonly unitAt?: number;
 }
 
 export function instanceConnections(language: Language | undefined, tokens: readonly SourceToken[]): InstanceConnection[] {
@@ -68,7 +70,7 @@ function vhdlConnections(tokens: readonly SourceToken[]): InstanceConnection[] {
     if (at === undefined) return [];
     const label = labelBefore(tokens, at);
     const kind = map === 'port' ? 'port' : 'generic';
-    return associations(tokens, i + 1).map((item) => ({ ...item, unit: tokens[at].text, map: kind, ...(label !== undefined && { label }) }));
+    return associations(tokens, i + 1).map((item) => ({ ...item, unit: tokens[at].text, unitAt: at, map: kind, ...(label !== undefined && { label }) }));
   });
 }
 

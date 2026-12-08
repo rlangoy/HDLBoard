@@ -452,6 +452,20 @@ export interface EarlierPlace {
  * HDLBoard's own warnings about the project, checked at Start. Written as the
  * compiler's message, which the console and the code window show as GHDL's.
  */
+/** The output a testbench drives as well, for `projectCheckText.outputDrivenTwice`. */
+export interface OutputDrivenBy {
+  readonly port: string;
+  readonly entity: string;
+  readonly label?: string;
+  readonly line: number;
+  /** The design's `in` ports, in declaration order; the first few are named. */
+  readonly inputs: readonly string[];
+  /** The design's statement that assigns the output, when it is certain. */
+  readonly source?: { readonly file: string; readonly line: number; readonly statement: string };
+}
+
+const MAX_INPUTS_NAMED = 3;
+
 export const projectCheckText = {
   /** Two architectures of one entity with one name: the later replaces the earlier in the library. */
   duplicateArchitecture: (name: string, entity: string, earlier: EarlierPlace): string => {
@@ -464,9 +478,19 @@ export const projectCheckText = {
   /** An `out` port read inside its own design: VHDL-2008 allows it, VHDL-93 does not. */
   outputRead: (port: string): string =>
     `output port "${port}" is read here: fine in VHDL-2008, an error in VHDL-93 (many FPGA tools) – read a signal instead, and assign the port from it.`,
-  /** A testbench drives a signal its design already drives through an output port (drivenOutputs.ts). */
-  outputDrivenTwice: (signal: string, by: { readonly port: string; readonly entity: string; readonly label?: string; readonly line: number }): string =>
-    `signal "${signal}" is connected to output "${by.port}" of ${by.label ?? `the ${by.entity} instance`} (${by.entity}, line ${by.line}), so the design may already drive it. Driving it here as well gives it two drivers, and where they differ it becomes 'X'. A testbench drives the design's inputs and checks its outputs with assert.`,
+  /**
+   * A testbench drives a signal connected to its design's output port (drivenOutputs.ts):
+   * the design's own assignment when it is certain, otherwise what an output port does.
+   */
+  outputDrivenTwice: (signal: string, by: OutputDrivenBy): string => {
+    const instance = by.label ?? `the ${by.entity} instance`;
+    const design = by.source
+      ? `, and the design assigns that output (${by.source.file} line ${by.source.line}: ${by.source.statement})`
+      : `, and an output always drives the signal it is connected to: where the design assigns nothing, with its initial value ('U' for std_logic unless the port declares one)`;
+    const shown = by.inputs.slice(0, MAX_INPUTS_NAMED);
+    const inputs = shown.length === 0 ? '' : ` (such as ${shown.join(', ')}${by.inputs.length > shown.length ? ', …' : ''})`;
+    return `signal "${signal}" is connected to output "${by.port}" of ${instance} (${by.entity}, line ${by.line})${design}. Driving it here as well gives it two drivers, resolved together: '0' against '1' gives 'X'. The board is not part of a testbench run. Drive the design's inputs${inputs} and check ${signal} with assert.`;
+  },
   /** Verilog's `assign SW = LEDR;`: what Icarus reports as its testbench's port coerced to inout. */
   outputDrivesInput: (output: string, input: string, swapped: string | undefined): string =>
     `output port ${output} is coerced to inout. This assignment drives input ${input} from output ${output}; inputs can only be read.${swapped === undefined ? ' Assign an output port or a wire instead.' : ` The sides are probably reversed: ${swapped}`}`,
