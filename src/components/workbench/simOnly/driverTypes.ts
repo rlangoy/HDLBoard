@@ -68,8 +68,12 @@ export interface SimulationDriver {
   readonly line: number;
   /** Some assignment of it drives a value; false when every one drives only 'Z' (a released bus). */
   readonly drivesValue: boolean;
-  /** Its first assignment that drives a value: where, and the statement as written (comments out, whitespace collapsed). */
-  readonly value?: { readonly at: number; readonly line: number; readonly text: string };
+  /**
+   * Its first assignment that drives a value: its target's offset, where its statement
+   * starts (a selected assignment's `with`) and that line, and the statement as written
+   * (comments out, whitespace collapsed).
+   */
+  readonly value?: { readonly at: number; readonly start: number; readonly line: number; readonly text: string };
 }
 
 /** One architecture or module as the simulator runs it, with the offsets it spans. */

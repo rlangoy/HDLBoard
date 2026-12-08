@@ -225,6 +225,29 @@ then "…"; with none, just "Drive the design's inputs". The architecture is fou
 all the run's VHDL files, so it may sit in a file of its own, which is then named. The
 check stays VHDL only: a Verilog design is not in the entity index, so nothing is said.
 
+## 7c. A "!" on the design's side too
+
+Asked 2026-12-08: in the split view the "!" is only on the testbench's line; the other
+driver, the design's, should be marked as well, to show the two drivers side by side.
+The editor marks a line only for an `error` or `warning` diagnostic (a `note` is
+dropped), so the design's side is a second warning, in the design's file, made by the
+same check from the same connection (drivenOutputs.ts):
+
+- **Where:** on the design's quoted assignment when § 7b quotes one (its statement's first
+  line and column); otherwise on the port's name in the entity's port clause (`LEDR : out
+  …`), which the token reader always knows.
+- **What it says** (short, it shows under the RTL line): `output "LEDR" is assigned here,
+  and the testbench drives the signal connected to it as well (DE1_SoC_tb.vhd line 45:
+  LEDR <= "0000000000";), so it has two drivers: '0' against '1' gives 'X'. This line is
+  fine: the testbench should drive the design's inputs and check LEDR with assert.` On the
+  port: `output "LEDR" drives the signal it is connected to in the testbench, which drives
+  it as well (…), so … The port is fine: …`
+- **Once per design place:** several testbench drivers (or testbenches) of the same output
+  give one design-side warning, naming the first testbench line found.
+- The testbench's own warning is unchanged. Both are ordinary warnings: the status counts
+  2, and both appear in the console. Board runs: the check already reads all project files
+  (the testbench's warning shows then too); the design-side warning follows it.
+
 ## 8. Review log
 
 **Plan R1 (Codex).** Taken: #1/#3 the end is run-scoped and comes from the backend with
@@ -337,3 +360,42 @@ or `alias name`) means no line is quoted. Block-port and alias cases tested.
 other : …`), not only the last; tested.
 
 **7b Code R5 (Codex).** NO CHANGES NEEDED. The review loops end here.
+
+**7c Plan R1 (Codex).** Overrides § 7c where they differ:
+- #1 Taken: the check (§ 5, § 7b and § 7c) covers only the run's top, when it is a
+  testbench: the top file's unit as Start resolves it (`runTarget`, else the first
+  entity, as `isPortlessTop`). A board run has no driven-output warning; of two
+  testbenches only the one that runs is checked.
+- #2 Taken: the design-side marker is located by file id (a new `recordRelated` in
+  useDiagnostics.ts takes located diagnostics), never by name; the testbench's warning
+  stays a console line like every project check.
+- #3 Taken: the design-side marker is **quiet**: the gutter's "!" and the tooltip, no inline
+  text, no underline, not counted, no console line. The testbench's warning is the one
+  to act on.
+- #4 Taken: one marker per design file, line and port; it names the first testbench
+  driver (file order, then offset) and how many more there are.
+- #5 Taken: each port name keeps its token's line and column; on the port the wording is
+  about the connection ("connected in uut to signal LEDR, which the testbench drives
+  too"), not an assignment.
+- #6 Not taken: every marker of a run describes that run until the next Start; an edit
+  to the RTL file moves or removes its own marker (`followEdit`), as for all run markers.
+
+**7c Code R1 (Codex).** All taken:
+- #1/#2 The testbench's architecture is looked for in all run files (it may sit in a file of
+  its own, which the warning then names). With two or more, which one GHDL elaborates is
+  not certain: nothing is said. When another file's analysis is stale, only the top
+  file's own architecture is looked at, so the warning still comes.
+- #3 Every output connected to a driven signal gets its marker; the warning names the first.
+- #4 The markers name the testbench statement that drives a value, ordered by its place.
+- #5 Tested through the store: quiet and not counted, back after dismiss and show, moved
+  by an edit above it, removed by an edit of its line (a new Start clears all, as
+  `startRun` does). Tabs: GHDL's column, a tab counted as 8.
+
+**7c Code R2 (Codex).** Taken: "and N more places" counts distinct testbench drivers,
+so two instances sharing one driven signal are one place; tested.
+
+**7c Code R3 (Codex).** Taken: a driving place is a process (or statement) and signal, as
+the driver scan tells them apart, so one process driving two connected signals is two
+places; tested.
+
+**7c Code R4 (Codex).** NO CHANGES NEEDED. The review loops end here.

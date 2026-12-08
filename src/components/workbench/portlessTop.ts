@@ -22,7 +22,8 @@ export function isPortlessTop(file: FileAnalysis | undefined, runTarget: string 
   return unit !== undefined && !unit.hasPorts;
 }
 
-function topUnit(file: FileAnalysis, runTarget: string | null): AnalyzedUnit | undefined {
+/** The unit a run starts in its top file, as the backend chooses it, when that is certain. */
+export function topUnit(file: FileAnalysis, runTarget: string | null): AnalyzedUnit | undefined {
   if (runTarget !== null) return findUnit(file, runTarget);
   if (file.language === 'vhdl') return [...file.units].filter((u) => u.kind === 'entity').sort((a, b) => a.declLine - b.declLine)[0];
   return file.units.length === 1 ? file.units[0] : undefined;

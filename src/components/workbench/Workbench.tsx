@@ -40,7 +40,7 @@ import { generateBoardTop, starterTopFileName } from '../../boards/boardTop';
 import { BoardChangeDialog } from './BoardChangeDialog';
 import { BOARD_TEXT, boardPaneTitle, mismatchHint, notInstalledRunLog, runBoardLog, TESTBENCH_RUN_LOG, untranslatedLog, withBoardName } from './boardText';
 import { isPortlessTop } from './portlessTop';
-import { drivenOutputWarnings } from './drivenOutputs';
+import { drivenOutputChecks, type RunTop } from './drivenOutputs';
 import { useBoards } from './useBoards';
 import { withBoardConfig } from '../../boards/projectBoard';
 import { useBoardChange } from './useBoardChange';
@@ -558,6 +558,7 @@ export function Workbench() {
   const {
     record: recordDiagnostics,
     recordError: recordErrorDiagnostics,
+    recordRelated: recordRelatedDiagnostics,
     startRun: startDiagnosticsRun,
     dismissFile: dismissDiagnostics,
     quietFile: quietDiagnostics,
@@ -1706,7 +1707,7 @@ export function Workbench() {
       source: runSource(fileId, unitName),
     });
     logRunBoard(isPortlessTop(topFile && tb.fileAnalysis(topFile.id), runTarget));
-    warnProjectChecks(runFiles);
+    warnProjectChecks(runFiles, topFile ? { fileId: topFile.id, unit: runTarget } : null);
     if (topFile) hintForeignNames(topFile, runTarget ?? unitName);
     // GHDL's synthesis check (VHDL), beside the run: it never delays it (docs/impl_sim_only_warnings.md § 7).
     const synthCheck = toolCheck.start({
@@ -1742,23 +1743,25 @@ export function Workbench() {
   /**
    * HDLBoard's own checks at Start, in the console and the code as compiler warnings: two
    * architectures of one entity with one name, an output port read (VHDL-93 forbids it),
-   * a testbench driving its design's output (two drivers: 'X'), and a Verilog `assign` to
-   * an input port (Icarus accepts it without a word).
+   * the running testbench driving its design's output (two drivers: 'X'; the design's side
+   * gets a quiet "!"), and a Verilog `assign` to an input port (Icarus accepts it without a word).
    */
-  const warnProjectChecks = (runFiles: RunSnapshot['files']) => {
+  const warnProjectChecks = (runFiles: RunSnapshot['files'], top: RunTop | null) => {
     const snapshot = { files: runFiles };
     const inputAssignments = inputAssignChecks(snapshot);
     drivingOutputs.current = inputAssignments.drivingOutputs;
+    const drivenOutputs = drivenOutputChecks(snapshot, tb.fileAnalysis, top);
     const warnings = [
       ...duplicateArchitectureWarnings(snapshot),
       ...outputReadWarnings(snapshot),
-      ...drivenOutputWarnings(snapshot, tb.fileAnalysis),
+      ...drivenOutputs.warnings,
       ...inputAssignments.warnings,
     ];
     for (const warning of warnings) {
       appendLog(warning);
       recordDiagnostics(warning, runFiles);
     }
+    recordRelatedDiagnostics(drivenOutputs.related);
     logDesignCheck(runFiles);
   };
 

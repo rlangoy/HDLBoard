@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Rune Langøy
 
 import { describe, expect, test } from 'vitest';
-import { drivenOutputWarnings } from './drivenOutputs';
+import { lineEdit } from './diagnosticEdits';
+import { addToFiles, countSeverities, isQuietLine, NO_DIAGNOSTICS, withFileDismissed, withFileEdited, withFileShown } from './diagnosticStore';
+import { drivenOutputChecks } from './drivenOutputs';
 import { analyzeFile } from './tbDetect/analyzeProject';
 import { sourceFile, TEST_BOARD_PORTS } from './tbDetect/fixtures.testSupport';
 import type { FileAnalysis } from './tbDetect/types';
@@ -66,10 +68,18 @@ end architecture sim;
 
 type Files = Record<string, string>;
 
-function warnings(files: Files, unanalysed: readonly string[] = []): string[] {
+/** The checks of a run whose top is the file declaring `DE1_SoC_tb`, or `top` (a path) with the unit it names. */
+function checks(files: Files, options: { unanalysed?: readonly string[]; top?: { path: string; unit: string | null } } = {}) {
   const sources = Object.entries(files).map(([path, content]) => sourceFile(path, content));
-  const analyses = new Map<string, FileAnalysis | undefined>(sources.map((f) => [f.id, unanalysed.includes(f.name) ? undefined : analyzeFile(f, TEST_BOARD_PORTS)]));
-  return drivenOutputWarnings({ files: sources.map(({ id, name, content }) => ({ id, name, content })) }, (id) => analyses.get(id));
+  const analyses = new Map<string, FileAnalysis | undefined>(sources.map((f) => [f.id, options.unanalysed?.includes(f.name) ? undefined : analyzeFile(f, TEST_BOARD_PORTS)]));
+  const top = options.top ?? { path: Object.keys(files).find((path) => /entity DE1_SoC_tb is/.test(files[path])) ?? Object.keys(files)[0], unit: 'DE1_SoC_tb' };
+  const topFile = sources.find((f) => f.id === top.path);
+  const snapshot = { files: sources.map(({ id, name, content }) => ({ id, name, content })) };
+  return drivenOutputChecks(snapshot, (id: string) => analyses.get(id), topFile ? { fileId: topFile.id, unit: top.unit } : null);
+}
+
+function warnings(files: Files, unanalysed: readonly string[] = []): readonly string[] {
+  return checks(files, { unanalysed }).warnings;
 }
 
 const withTb = (tb: string, design = DESIGN): Files => ({ 'vhdl/DE1_SoC.vhdl': design, 'vhdl/DE1_SoC_tb.vhd': tb });
@@ -286,5 +296,126 @@ describe('drivenOutputWarnings', () => {
   test('a design (an architecture of an entity with ports) is not checked', () => {
     const top = DESIGN.replace('architecture rtl of DE1_SoC is\nbegin\n', 'architecture rtl of DE1_SoC is\n    signal inner : std_logic_vector(9 downto 0);\nbegin\n');
     expect(warnings({ 'vhdl/DE1_SoC.vhdl': top })).toEqual([]);
+  });
+});
+
+describe("drivenOutputChecks: the design's side (§ 7c)", () => {
+  const related = (files: Files, top?: { path: string; unit: string | null }) => checks(files, top ? { top } : {}).related;
+
+  test("a quiet marker on the design's assignment, naming the testbench's line", () => {
+    expect(related(withTb(STUDENT_TB))).toEqual([
+      {
+        fileId: 'vhdl/DE1_SoC.vhdl',
+        line: 16,
+        column: 5,
+        severity: 'warning',
+        message: `output "LEDR" is assigned here, and the testbench drives the signal it is connected to in uut too (DE1_SoC_tb.vhd line 26: LEDR <= "0000000000";): two drivers, resolved together, so '0' against '1' gives 'X'. This line is fine: the testbench should drive the design's inputs and check LEDR with assert.`,
+        details: [],
+        quiet: true,
+      },
+    ]);
+  });
+
+  test('no assignment certain: the marker is on the port, and speaks of the connection', () => {
+    const [marker] = related(withTb(STUDENT_TB, DESIGN.replace('    LEDR <= SW;\n', '')));
+    expect([marker.fileId, marker.line, marker.column]).toEqual(['vhdl/DE1_SoC.vhdl', 9, 9]);
+    expect(marker.message).toMatch(/^output "LEDR" is connected in uut to signal "LEDR", which the testbench drives too \(DE1_SoC_tb\.vhd line 26: .*\): .* The port is fine:/);
+  });
+
+  test('two testbench drivers of one output: two warnings, one marker that counts the other', () => {
+    const tb = STUDENT_TB.replace('    process\n', "    LEDR(9) <= '0';\n\n    process\n");
+    const result = checks(withTb(tb));
+    expect(result.warnings).toHaveLength(2);
+    expect(result.related).toHaveLength(1);
+    expect(result.related[0].message).toContain("(DE1_SoC_tb.vhd line 24: LEDR(9) <= '0';, and 1 more place)");
+  });
+
+  test('two outputs declared on one line get a marker each', () => {
+    const design = DESIGN.replace('        LEDR     : out std_logic_vector(9 downto 0);\n', '        LEDR, LEDG : out std_logic_vector(9 downto 0);\n').replace('    LEDR <= SW;\n', '');
+    const tb = STUDENT_TB.replace('    signal HEX0', '    signal LEDG : std_logic_vector(9 downto 0);\n    signal HEX0').replace('            LEDR => LEDR,\n', '            LEDR => LEDR,\n            LEDG => LEDG,\n').replace('        wait for 100 ms;\n', '        LEDG <= "0000000000";\n        wait for 100 ms;\n');
+    const markers = related(withTb(tb, design));
+    expect(markers.map((m) => [m.line, m.message.slice(0, 13)])).toEqual([
+      [9, 'output "LEDR"'],
+      [9, 'output "LEDG"'],
+    ]);
+  });
+
+  test('a board run of the design: the testbench is not running, so nothing is said', () => {
+    expect(checks(withTb(STUDENT_TB), { top: { path: 'vhdl/DE1_SoC.vhdl', unit: null } })).toEqual({ warnings: [], related: [] });
+  });
+
+  test('of two testbenches only the one that runs is checked', () => {
+    const other = STUDENT_TB.replace(/DE1_SoC_tb/g, 'DE1_SoC_tb2');
+    const files = { ...withTb(STUDENT_TB), 'vhdl/DE1_SoC_tb2.vhd': other };
+    expect(checks(files, { top: { path: 'vhdl/DE1_SoC_tb2.vhd', unit: null } }).warnings.map((w) => w.split(':')[0])).toEqual(['DE1_SoC_tb2.vhd']);
+  });
+
+  test("the testbench's architecture in a file of its own is checked, and named", () => {
+    const [entity, architecture] = STUDENT_TB.split('\narchitecture');
+    const files = { 'vhdl/DE1_SoC.vhdl': DESIGN, 'vhdl/DE1_SoC_tb.vhd': entity, 'vhdl/DE1_SoC_tb_sim.vhd': 'architecture' + architecture };
+    expect(checks(files, { top: { path: 'vhdl/DE1_SoC_tb.vhd', unit: null } }).warnings.map((w) => w.split(':').slice(0, 2).join(':'))).toEqual(['DE1_SoC_tb_sim.vhd:19']);
+  });
+
+  test('two architectures of the testbench: which one runs is not certain, so nothing is said', () => {
+    const second = '\narchitecture other of DE1_SoC_tb is\nbegin\nend architecture;\n';
+    expect(checks(withTb(STUDENT_TB + second))).toEqual({ warnings: [], related: [] });
+  });
+
+  test('two instances sharing the driven signal: one testbench statement is one place, not two', () => {
+    const second = '    uut2 : entity work.DE1_SoC\n        port map (CLOCK_50 => CLOCK_50, SW => SW, KEY => KEY, LEDR => LEDR, HEX0 => HEX0);\n\n    process\n';
+    const [marker, ...rest] = related(withTb(STUDENT_TB.replace('    process\n', second)));
+    expect(rest).toEqual([]);
+    expect(marker.message).not.toContain('more place');
+  });
+
+  test('one process driving two signals, each on an instance of the same output: two places', () => {
+    const second = '    uut2 : entity work.DE1_SoC\n        port map (CLOCK_50 => CLOCK_50, SW => SW, KEY => KEY, LEDR => LEDR2, HEX0 => HEX0);\n\n    process\n';
+    const tb = STUDENT_TB.replace('    signal HEX0', '    signal LEDR2 : std_logic_vector(9 downto 0);\n    signal HEX0')
+      .replace('    process\n', second)
+      .replace('        wait for 100 ms;\n', '        LEDR2 <= "0000000000";\n        wait for 100 ms;\n');
+    const result = checks(withTb(tb));
+    expect(result.warnings).toHaveLength(2);
+    expect(result.related).toHaveLength(1);
+    expect(result.related[0].message).toContain(', and 1 more place)');
+  });
+
+  test('two outputs connected to one driven signal: one warning, a marker on each output', () => {
+    const design = DESIGN.replace('        HEX0     : out', '        LEDG     : out std_logic_vector(9 downto 0);\n        HEX0     : out');
+    const tb = STUDENT_TB.replace('            LEDR => LEDR,\n', '            LEDR => LEDR,\n            LEDG => LEDR,\n');
+    const result = checks(withTb(tb, design));
+    expect(result.warnings).toHaveLength(1);
+    expect(result.related.map((m) => [m.line, m.message.slice(0, 13)])).toEqual([
+      [17, 'output "LEDR"'],
+      [10, 'output "LEDG"'],
+    ]);
+  });
+
+  test("the testbench's statement named is the first that drives a value, not a 'Z' before it", () => {
+    const tb = STUDENT_TB.replace('        LEDR  <= "0000000000";\n', "        LEDR  <= (others => 'Z');\n        wait for 1 ns;\n        LEDR  <= \"0000000000\";\n");
+    expect(related(withTb(tb))[0].message).toContain('(DE1_SoC_tb.vhd line 28: LEDR <= "0000000000";)');
+  });
+
+  test("tab-indented files: the marker is on the right line, at GHDL's column (a tab is 8)", () => {
+    const tabbed = (text: string) => text.replace(/^ {4}/gm, '\t');
+    const [marker] = related(withTb(tabbed(STUDENT_TB), tabbed(DESIGN)));
+    expect([marker.line, marker.column]).toEqual([16, 9]);
+  });
+
+  test('through the store: quiet (not counted), it moves with an edit above it, an edit of its line removes it', () => {
+    const [marker] = related(withTb(STUDENT_TB));
+    const stored = addToFiles(NO_DIAGNOSTICS, [marker]);
+    const lines = stored[marker.fileId];
+    expect(countSeverities(lines)).toEqual({ errors: 0, warnings: 0 });
+    expect(isQuietLine(lines[0])).toBe(true);
+    expect(withFileShown(withFileDismissed(stored, marker.fileId), marker.fileId)[marker.fileId].map((l) => l.line)).toEqual([16]);
+    const above = withFileEdited(stored, marker.fileId, lineEdit(DESIGN, '-- a new first line\n' + DESIGN));
+    expect(above[marker.fileId].map((l) => l.line)).toEqual([17]);
+    const onIt = withFileEdited(stored, marker.fileId, lineEdit(DESIGN, DESIGN.replace('    LEDR <= SW;', '    LEDR <= not SW;')));
+    expect(onIt[marker.fileId]).toBeUndefined();
+  });
+
+  test('CRLF files: the marker is at the same place', () => {
+    const crlf = (text: string) => text.replace(/\n/g, '\r\n');
+    expect(related(withTb(crlf(STUDENT_TB), crlf(DESIGN)))).toEqual(related(withTb(STUDENT_TB)));
   });
 });

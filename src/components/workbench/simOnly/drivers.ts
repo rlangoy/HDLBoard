@@ -99,7 +99,7 @@ function simulationBody(scan: ScannedFile, { unit, ownsUnit }: ScannedUnit, r: {
 function withSimulatedAssignment(scan: ScannedFile, driver: SimulationDriver, a: Assignment): SimulationDriver {
   if (driver.value !== undefined || releasesOnly(scan, a)) return driver;
   const start = selectedStart(scan.code, a.at);
-  return { ...driver, drivesValue: true, value: { at: a.at, line: scan.lineOf(start), text: statementText(scan, start, a.at) } };
+  return { ...driver, drivesValue: true, value: { at: a.at, start, line: scan.lineOf(start), text: statementText(scan, start, a.at) } };
 }
 
 /**
