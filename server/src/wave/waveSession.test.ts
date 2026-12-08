@@ -25,6 +25,8 @@ interface FakeRun {
   readonly dir: string;
   readonly waveFile: string | undefined;
   finish(result: Partial<BatchResult>): void;
+  /** A line of the simulator's output. */
+  print(line: string): void;
   killed: boolean;
 }
 
@@ -48,7 +50,7 @@ function waveEngine(content = 'wave data') {
       return { ok: true, plan };
     },
     startBoardRun: () => assert.fail('batch runs only'),
-    startBatchRun: (plan, { waveFile }) => {
+    startBatchRun: (plan, { waveFile, onOutput }) => {
       if (waveFile !== undefined) writeFileSync(join(plan.dir, waveFile), content);
       let settleRun!: (result: BatchResult) => void;
       const done = new Promise<BatchResult>((resolve) => (settleRun = resolve));
@@ -57,6 +59,7 @@ function waveEngine(content = 'wave data') {
         waveFile,
         killed: false,
         finish: (result) => settleRun({ code: 0, timedOut: false, stderr: '', ...result }),
+        print: (line) => onOutput(line),
       };
       runs.push(run);
       return {
@@ -105,6 +108,78 @@ describe('recording a waveform', () => {
     s.destroy();
     assert.deepEqual(verbs(frames).slice(3), ['WAVE-BEGIN', 'WAVE-END']);
     assert.equal(gunzipSync(Buffer.concat(chunks)).toString(), 'wave data');
+  });
+
+  test("WAVE-READY names the run's latest time when its output named one (impl_testbench_run_fixes § 3)", async () => {
+    const { s, frames, runs } = session();
+    s.handleWave(true);
+    await s.handleRun(FILES, 'tb.vhdl');
+    runs[0].print('tb.vhd:12:5:@100ms:(report note): checking');
+    runs[0].print('simulation finished @300ms');
+    runs[0].finish({});
+    await settle();
+    assert.deepEqual(frames.find((f) => f.verb === 'WAVE-READY'), { verb: 'WAVE-READY', run: 1, format: 'ghw', bytes: 9, status: 'complete', endFs: 300e12 });
+
+    // The next run starts again from nothing: a run whose output names no time offers none.
+    await s.handleRun(FILES, 'tb.vhdl');
+    runs[1].print('plain output');
+    runs[1].finish({});
+    await settle();
+    s.destroy();
+    assert.deepEqual(frames.filter((f) => f.verb === 'WAVE-READY').at(-1), { verb: 'WAVE-READY', run: 2, format: 'ghw', bytes: 9, status: 'complete' });
+  });
+
+  test('a VCD keeps its own end: no end time is offered with it', async () => {
+    const { s, frames, runs } = session({ vhdlWaveFormat: 'vcd' });
+    s.handleWave(true);
+    await s.handleRun(FILES, 'tb.vhdl');
+    runs[0].print('simulation finished @300ms');
+    runs[0].finish({});
+    await settle();
+    s.destroy();
+    assert.deepEqual(frames.find((f) => f.verb === 'WAVE-READY'), { verb: 'WAVE-READY', run: 1, format: 'vcd', bytes: 9, status: 'complete' });
+  });
+
+  test("a replaced run's late output does not reach the next run's end time", async () => {
+    const { s, frames, runs } = session();
+    s.handleWave(true);
+    await s.handleRun(FILES, 'tb.vhdl');
+    await s.handleRun(FILES, 'tb.vhdl');
+    runs[0].print('simulation finished @9ms'); // the first run, killed, still printing
+    runs[1].print('simulation finished @2ms');
+    runs[1].finish({});
+    await settle();
+    s.destroy();
+    const offers = frames.filter((f) => f.verb === 'WAVE-READY');
+    assert.deepEqual(offers, [{ verb: 'WAVE-READY', run: 2, format: 'ghw', bytes: 9, status: 'complete', endFs: 2e12 }]);
+  });
+
+  test('Reset starts the end time over: only the restarted run’s own lines count', async () => {
+    const { s, frames, runs } = session();
+    s.handleWave(true);
+    await s.handleRun(FILES, 'tb.vhdl');
+    runs[0].print('simulation finished @5ms');
+    s.handleReset();
+    runs[0].print('simulation finished @9ms'); // the run Reset killed, still printing
+    runs[1].print('tb.vhd:3:1:@1ms:(report note): restarted');
+    runs[1].finish({});
+    await settle();
+    s.destroy();
+    const offers = frames.filter((f) => f.verb === 'WAVE-READY');
+    assert.equal(offers.length, 1);
+    assert.equal((offers[0] as { endFs?: number }).endFs, 1e12);
+  });
+
+  test('Stop offers the time seen before it, and nothing the dying run prints after', async () => {
+    const { s, frames, runs } = session();
+    s.handleWave(true);
+    await s.handleRun(FILES, 'tb.vhdl');
+    runs[0].print('tb.vhd:3:1:@1ms:(report note): one');
+    s.handleStop();
+    runs[0].print('simulation finished @9ms');
+    await settle();
+    s.destroy();
+    assert.deepEqual(frames.find((f) => f.verb === 'WAVE-READY'), { verb: 'WAVE-READY', run: 1, format: 'ghw', bytes: 9, status: 'stopped', endFs: 1e12 });
   });
 
   /** A session whose run 1 has finished and offers its waveform. */

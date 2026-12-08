@@ -38,7 +38,9 @@ import { BoardIoPanel } from './BoardIoPanel';
 import { useBoardIo } from './useBoardIo';
 import { generateBoardTop, starterTopFileName } from '../../boards/boardTop';
 import { BoardChangeDialog } from './BoardChangeDialog';
-import { BOARD_TEXT, boardPaneTitle, mismatchHint, notInstalledRunLog, runBoardLog, untranslatedLog, withBoardName } from './boardText';
+import { BOARD_TEXT, boardPaneTitle, mismatchHint, notInstalledRunLog, runBoardLog, TESTBENCH_RUN_LOG, untranslatedLog, withBoardName } from './boardText';
+import { isPortlessTop } from './portlessTop';
+import { drivenOutputWarnings } from './drivenOutputs';
 import { useBoards } from './useBoards';
 import { withBoardConfig } from '../../boards/projectBoard';
 import { useBoardChange } from './useBoardChange';
@@ -1703,7 +1705,7 @@ export function Workbench() {
       title: runTarget ?? topFile?.name.replace(/\.[^.]+$/, '') ?? 'testbench',
       source: runSource(fileId, unitName),
     });
-    logRunBoard();
+    logRunBoard(isPortlessTop(topFile && tb.fileAnalysis(topFile.id), runTarget));
     warnProjectChecks(runFiles);
     if (topFile) hintForeignNames(topFile, runTarget ?? unitName);
     // GHDL's synthesis check (VHDL), beside the run: it never delays it (docs/impl_sim_only_warnings.md § 7).
@@ -1725,9 +1727,13 @@ export function Workbench() {
     });
   };
 
-  /** A run's first line names the board, so a screenshot shows which names were expected (§ 3.1). */
-  const logRunBoard = () => {
-    if (boardInstalled) appendLog(runBoardLog(activeBoard));
+  /**
+   * A run's first line names the board, so a screenshot shows which names were expected (§ 3.1);
+   * a testbench that runs on its own says the board takes no part (impl_testbench_run_fixes § 4).
+   */
+  const logRunBoard = (testbenchRun: boolean) => {
+    if (testbenchRun) appendLog(TESTBENCH_RUN_LOG);
+    else if (boardInstalled) appendLog(runBoardLog(activeBoard));
     else logWithLink(notInstalledRunLog(project.board, DEFAULT_BOARD), { label: BOARD_TEXT.chooseBoard, onClick: () => settingsPage.open('board') });
     // A student who sees no SIM-only warnings can tell why (docs/impl_sim_only_warnings.md § 6).
     if (designCheckMode.value === 'simulation') logWithLink(DESIGN_CHECK_OFF, { label: 'Settings', onClick: () => settingsPage.open('simulation') });
@@ -1736,13 +1742,19 @@ export function Workbench() {
   /**
    * HDLBoard's own checks at Start, in the console and the code as compiler warnings: two
    * architectures of one entity with one name, an output port read (VHDL-93 forbids it),
-   * and a Verilog `assign` to an input port (Icarus accepts it without a word).
+   * a testbench driving its design's output (two drivers: 'X'), and a Verilog `assign` to
+   * an input port (Icarus accepts it without a word).
    */
   const warnProjectChecks = (runFiles: RunSnapshot['files']) => {
     const snapshot = { files: runFiles };
     const inputAssignments = inputAssignChecks(snapshot);
     drivingOutputs.current = inputAssignments.drivingOutputs;
-    const warnings = [...duplicateArchitectureWarnings(snapshot), ...outputReadWarnings(snapshot), ...inputAssignments.warnings];
+    const warnings = [
+      ...duplicateArchitectureWarnings(snapshot),
+      ...outputReadWarnings(snapshot),
+      ...drivenOutputWarnings(snapshot, tb.fileAnalysis),
+      ...inputAssignments.warnings,
+    ];
     for (const warning of warnings) {
       appendLog(warning);
       recordDiagnostics(warning, runFiles);

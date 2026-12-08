@@ -26,7 +26,12 @@ export interface BodyText {
 }
 
 export interface DriverLanguage {
-  readonly assignments: (body: BodyText) => Assignment[];
+  /**
+   * The body's assignments. `simulation`: as the simulator runs them, so VHDL keeps those
+   * in a for-generate, which is always elaborated; an if- or case-generate may not be, and
+   * stays out. Verilog's generates stay out either way.
+   */
+  readonly assignments: (body: BodyText, simulation?: boolean) => Assignment[];
   /** Blocks whose assignments are one driver; assignments in other blocks drive nothing on the FPGA. */
   readonly drivingBlock: CodeBlock['kind'];
   readonly declared: (body: BodyText) => string[];
@@ -87,10 +92,47 @@ const namesIn = (body: BodyText, pattern: RegExp): string[] =>
 const VHDL_ASSIGNMENT = /(?:;|\bthen\b|\belse\b|\bbegin\b|\bloop\b|=>|\bselect\b|\bgenerate\b)\s*(?:\w+\s*:\s*)?(?:postponed\s+)?([A-Za-z]\w*)\s*(\((?:[^;()]|\([^;()]*\))*\))?\s*<=/gi;
 const VHDL_GENERATE = /\bend\s+generate\b|\bgenerate\b/gi;
 const VHDL_SIGNAL = /\bsignal\s+([\w\s,]+?)\s*:/gi;
+/** What a generate's header starts after: a statement's end, `begin`, or another generate's keyword. */
+const VHDL_GENERATE_PARTS = /;|\bbegin\b|\bend\s+generate\b|\bgenerate\b/gi;
+
+/**
+ * Every if- and case-generate of the body, nested ones too, from its `generate` to its
+ * `end generate`: what is inside may not be elaborated. A for-generate's header has
+ * neither word; an `elsif … generate` or `else generate` is an alternative of the open one.
+ */
+export function conditionalGenerates(body: BodyText): Range[] {
+  const text = body.code.slice(body.from, body.to);
+  const regions: Range[] = [];
+  const open: OpenGenerate[] = [];
+  let headerFrom = 0;
+  for (const m of text.matchAll(VHDL_GENERATE_PARTS)) {
+    const at = m.index ?? 0;
+    generatePart({ word: m[0].toLowerCase(), header: text.slice(headerFrom, at), at: body.from + at }, open, regions);
+    headerFrom = at + m[0].length;
+  }
+  // One left open reaches the body's end.
+  return [...regions, ...open.filter((g) => g.conditional).map((g) => ({ from: g.from, to: body.to }))];
+}
+
+interface OpenGenerate {
+  readonly from: number;
+  readonly conditional: boolean;
+}
+
+/** One `generate` or `end generate` (other parts only end a header): opens or closes a generate. */
+function generatePart(part: { word: string; header: string; at: number }, open: OpenGenerate[], regions: Range[]): void {
+  if (part.word.startsWith('end')) {
+    const closed = open.pop();
+    if (closed?.conditional) regions.push({ from: closed.from, to: part.at });
+    return;
+  }
+  if (part.word !== 'generate' || (open.length > 0 && /\b(?:else|elsif)\b/i.test(part.header))) return;
+  open.push({ from: part.at, conditional: /\b(?:if|case)\b/i.test(part.header) });
+}
 
 const VHDL: DriverLanguage = {
-  assignments: (body) => {
-    const generates = nestedRegions(body, VHDL_GENERATE, (t) => /^end/i.test(t));
+  assignments: (body, simulation = false) => {
+    const generates = simulation ? conditionalGenerates(body) : nestedRegions(body, VHDL_GENERATE, (t) => /^end/i.test(t));
     return assignmentsBy(body, { pattern: VHDL_ASSIGNMENT, bits: vhdlBits, tristate: /'[zZ]'|"[zZ_]+"/ }, generates);
   },
   drivingBlock: 'process',

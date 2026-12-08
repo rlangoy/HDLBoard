@@ -464,6 +464,9 @@ export const projectCheckText = {
   /** An `out` port read inside its own design: VHDL-2008 allows it, VHDL-93 does not. */
   outputRead: (port: string): string =>
     `output port "${port}" is read here: fine in VHDL-2008, an error in VHDL-93 (many FPGA tools) – read a signal instead, and assign the port from it.`,
+  /** A testbench drives a signal its design already drives through an output port (drivenOutputs.ts). */
+  outputDrivenTwice: (signal: string, by: { readonly port: string; readonly entity: string; readonly label?: string; readonly line: number }): string =>
+    `signal "${signal}" is connected to output "${by.port}" of ${by.label ?? `the ${by.entity} instance`} (${by.entity}, line ${by.line}), so the design may already drive it. Driving it here as well gives it two drivers, and where they differ it becomes 'X'. A testbench drives the design's inputs and checks its outputs with assert.`,
   /** Verilog's `assign SW = LEDR;`: what Icarus reports as its testbench's port coerced to inout. */
   outputDrivesInput: (output: string, input: string, swapped: string | undefined): string =>
     `output port ${output} is coerced to inout. This assignment drives input ${input} from output ${output}; inputs can only be read.${swapped === undefined ? ' Assign an output port or a wire instead.' : ` The sides are probably reversed: ${swapped}`}`,

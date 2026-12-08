@@ -13,8 +13,8 @@
 
 import type { CodeBlock, FileAnalysis } from '../tbDetect/types';
 import { bitRange, overlap, type Bits } from './bits';
-import { DRIVER_LANGUAGES, type BodyText, type DriverLanguage } from './driverLanguages';
-import type { Assignment, BodyDrivers, Driver, DriverConflict } from './driverTypes';
+import { conditionalGenerates, DRIVER_LANGUAGES, type BodyText, type DriverLanguage } from './driverLanguages';
+import type { Assignment, BodyDrivers, Driver, DriverConflict, SimulationBody, SimulationDriver } from './driverTypes';
 import { isHidden, scannedFile, type ScannedFile, type ScannedUnit } from './scan';
 import type { DesignView } from './types';
 import { definedUnitKey, unitRefKey } from './unitRef';
@@ -36,10 +36,12 @@ export function bodyDriversOf(file: FileAnalysis): readonly BodyDrivers[] {
 const ARCHITECTURE_START = /^\s*architecture\b/i;
 
 /** VHDL: each architecture of the unit, alternatives of each other; Verilog: the module. */
+function bodyRanges(scan: ScannedFile, unit: ScannedUnit['unit']): readonly { readonly from: number; readonly to: number }[] {
+  return scan.file.language === 'vhdl' ? unit.ranges.filter((r) => ARCHITECTURE_START.test(scan.code.slice(r.from, r.to))) : unit.ranges;
+}
+
 function bodiesOf(scan: ScannedFile, { unit, ownsUnit }: ScannedUnit): BodyDrivers[] {
-  const ranges = scan.file.language === 'vhdl'
-    ? unit.ranges.filter((r) => ARCHITECTURE_START.test(scan.code.slice(r.from, r.to)))
-    : unit.ranges;
+  const ranges = bodyRanges(scan, unit);
   const language = DRIVER_LANGUAGES[scan.file.language];
   return ranges.map((r) => {
     const body: BodyText = { code: scan.code, source: scan.file.content, from: r.from, to: r.to };
@@ -47,6 +49,60 @@ function bodiesOf(scan: ScannedFile, { unit, ownsUnit }: ScannedUnit): BodyDrive
     const drivers = withoutReleasedBits(driversIn({ scan, language, blocks }, language.assignments(body)), scan, r);
     return { fileId: scan.file.fileId, unitName: unit.name, ownsUnit, drivers, declared: language.declared(body) };
   });
+}
+
+/**
+ * The drivers of every architecture and module of the file as the simulator runs them
+ * (docs/impl_testbench_run_fixes.md § 5): unlike `bodyDriversOf`, which reads the code as
+ * synthesis does, nothing is hidden (a testbench's stimulus may sit in `translate_off`
+ * code), a VHDL assignment releases its target only when its whole value is 'Z', a driver
+ * of 'Z' in one assignment and a value in another still drives, a for-generate's
+ * assignments count, and every block is a source, `initial` blocks included. Each body keeps its offsets, so what is
+ * found in it can be joined by place, not by unit name.
+ */
+export function simulationBodiesOf(file: FileAnalysis): readonly SimulationBody[] {
+  const cached = simulationCache.get(file);
+  if (cached) return cached;
+  const scan = scannedFile(file);
+  const language = DRIVER_LANGUAGES[scan.file.language];
+  const bodies = scan.units.flatMap(({ unit, ownsUnit }) =>
+    bodyRanges(scan, unit).map((r): SimulationBody => {
+      const body: BodyText = { code: scan.code, source: scan.file.content, from: r.from, to: r.to };
+      const blocks = unit.blocks.filter((b) => b.from >= r.from && b.to <= r.to);
+      const drivers = new Map<string, SimulationDriver>();
+      for (const a of language.assignments(body, true)) {
+        const source = blocks.find((b) => a.at >= b.from && a.at < b.to)?.from ?? a.at;
+        const signal = language.key(a.target);
+        const id = `${source}:${signal}`;
+        const known = drivers.get(id);
+        const drivesValue = !releasesOnly(scan, a);
+        drivers.set(id, known ? { ...known, drivesValue: known.drivesValue || drivesValue } : { source, signal, name: a.target, at: a.at, line: scan.lineOf(a.at), drivesValue });
+      }
+      const mayNotRun = scan.file.language === 'vhdl' ? conditionalGenerates(body) : [];
+      return { fileId: file.fileId, unitName: unit.name, ownsUnit, from: r.from, to: r.to, drivers: [...drivers.values()], declared: language.declared(body), mayNotRun };
+    }),
+  );
+  simulationCache.set(file, bodies);
+  return bodies;
+}
+
+const simulationCache = new WeakMap<FileAnalysis, readonly SimulationBody[]>();
+
+/** A VHDL value that is nothing but 'Z': `'Z'`, `"ZZZZ"`, `(others => 'Z')`, perhaps `after` a time. */
+const VHDL_RELEASE = /^\s*(?:'z'|"[z_]+"|\(\s*others\s*=>\s*'z'\s*\))(?:\s+after\s+[^;]*)?\s*$/i;
+
+/**
+ * Whether an assignment only releases its target. In VHDL only when its whole value is
+ * 'Z': `x <= '1' when en else 'Z'` drives '1', and a 'Z' in a comment is no value.
+ * Verilog keeps the synthesis scan's reading.
+ */
+function releasesOnly(scan: ScannedFile, a: Assignment): boolean {
+  if (scan.file.language !== 'vhdl') return a.tristate;
+  const operator = scan.code.indexOf('<=', a.at);
+  if (operator < 0) return false;
+  const end = scan.code.indexOf(';', operator);
+  const value = scan.file.content.slice(operator + 2, end < 0 ? scan.code.length : end);
+  return VHDL_RELEASE.test(value.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' '));
 }
 
 interface BodyContext {

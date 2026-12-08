@@ -24,6 +24,10 @@ export interface InstanceConnection {
   /** Token indices [from, to) of the actual expression. */
   readonly actualFrom: number;
   readonly actualTo: number;
+  /** VHDL: which map the association is in. */
+  readonly map?: 'port' | 'generic';
+  /** VHDL: token index of the instance's label (`uut` in `uut : entity work.x …`), when it has one. */
+  readonly label?: number;
 }
 
 export function instanceConnections(language: Language | undefined, tokens: readonly SourceToken[]): InstanceConnection[] {
@@ -58,17 +62,32 @@ const lower = (token: SourceToken | undefined) => token?.text.toLowerCase();
 /** `port map (` and `generic map (` of an instance. */
 function vhdlConnections(tokens: readonly SourceToken[]): InstanceConnection[] {
   return tokens.flatMap((token, i) => {
-    const isMap = lower(token) === 'map' && ['port', 'generic'].includes(lower(tokens[i - 1]) ?? '') && tokens[i + 1]?.text === '(';
-    const unit = isMap ? instantiatedUnit(tokens, i - 1) : undefined;
-    return unit ? associations(tokens, i + 1).map((item) => ({ ...item, unit })) : [];
+    const map = lower(tokens[i - 1]);
+    const isMap = lower(token) === 'map' && (map === 'port' || map === 'generic') && tokens[i + 1]?.text === '(';
+    const at = isMap ? instantiatedUnit(tokens, i - 1) : undefined;
+    if (at === undefined) return [];
+    const label = labelBefore(tokens, at);
+    const kind = map === 'port' ? 'port' : 'generic';
+    return associations(tokens, i + 1).map((item) => ({ ...item, unit: tokens[at].text, map: kind, ...(label !== undefined && { label }) }));
   });
+}
+
+/** The label of the instance whose unit name is at `unit`: the name before the `:` in front of it. */
+function labelBefore(tokens: readonly SourceToken[], unit: number): number | undefined {
+  for (let j = unit - 1; j > 0; j--) {
+    if (tokens[j].text === ';') return undefined;
+    if (tokens[j].text === ':') return isIdentifier(tokens[j - 1]) ? j - 1 : undefined;
+  }
+  return undefined;
 }
 
 /**
  * The unit an instance names, walking back from its `port` or `generic` keyword to
- * the label's `:`: the last name outside brackets (`entity work.and_gate(rtl)` → and_gate).
+ * the label's `:`: the last name outside brackets (`entity work.and_gate(rtl)` → and_gate),
+ * as its token index. `generic` and `map` are keywords, so a `generic map (…)` before a
+ * `port map` is walked over.
  */
-function instantiatedUnit(tokens: readonly SourceToken[], keyword: number): string | undefined {
+function instantiatedUnit(tokens: readonly SourceToken[], keyword: number): number | undefined {
   let depth = 0;
   for (let j = keyword - 1; j >= 0; j--) {
     const { text } = tokens[j];
@@ -76,7 +95,7 @@ function instantiatedUnit(tokens: readonly SourceToken[], keyword: number): stri
     else if (text === '(') depth--;
     else if (depth > 0) continue;
     else if (text === ':' || text === ';') return undefined;
-    else if (isIdentifier(tokens[j])) return text;
+    else if (isIdentifier(tokens[j])) return j;
   }
   return undefined;
 }

@@ -196,6 +196,12 @@ export function runBoardLog(board: BoardDefinition): string {
   return `Board: ${board.name}`;
 }
 
+/**
+ * A portless testbench's first line instead: it runs on its own, so the board takes no
+ * part, and the student should not look for its result there (docs/impl_testbench_run_fixes.md § 4).
+ */
+export const TESTBENCH_RUN_LOG = 'Testbench run: the board is not used. The results are in the waveform and this output.';
+
 /** A project on a board that is not installed: `Board "de10" is not installed here; simulating with Default names.` */
 export function notInstalledRunLog(id: string, fallback: BoardDefinition): string {
   return `Board "${id}" is not installed here; simulating with ${fallback.name} names.`;

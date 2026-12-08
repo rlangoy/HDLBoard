@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'vitest';
 import type { WaveformData } from './model';
-import { buttonState, INITIAL_WAVE_STATE, needsFetch, waveReducer, type WaveEvent, type WaveState } from './waveState';
+import { buttonState, INITIAL_WAVE_STATE, needsFetch, waveReducer, withRunEnd, type WaveEvent, type WaveState } from './waveState';
 
 const DATA = { endTime: 1 } as unknown as WaveformData;
 const ready = (run: number): WaveEvent => ({ type: 'ready', ready: { run, format: 'ghw', bytes: 10, status: 'complete' } });
@@ -67,5 +67,23 @@ describe('the waveform life cycle', () => {
   test('another project forgets the waveform', () => {
     const state = play(ready(1), { type: 'open' }, { type: 'parsed', run: 1, data: DATA }, { type: 'reset' });
     expect(state).toEqual(INITIAL_WAVE_STATE);
+  });
+
+  test("the run's end lengthens its own waveform, once, when it is accepted (impl_testbench_run_fixes § 3)", () => {
+    const ghw = { endTime: 200e12, tickFs: 1 } as unknown as WaveformData;
+    const offer = (run: number, endFs?: number): WaveEvent => ({ type: 'ready', ready: { run, format: 'ghw', bytes: 10, status: 'complete', ...(endFs !== undefined && { endFs }) } });
+    const shown = play(offer(1, 300e12), { type: 'open' }, { type: 'parsed', run: 1, data: ghw });
+    expect(shown.data?.endTime).toBe(300e12);
+    // A newer run's offer leaves the stale waveform as it was.
+    const next = play(offer(1, 300e12), { type: 'open' }, { type: 'parsed', run: 1, data: ghw }, { type: 'run-started' }, offer(2, 900e12));
+    expect(next.data?.endTime).toBe(300e12);
+    expect(play(offer(1), { type: 'parsed', run: 1, data: ghw }).data).toBe(ghw);
+  });
+
+  test('withRunEnd only lengthens, in whole ticks', () => {
+    const ps = { endTime: 1000, tickFs: 1000 } as unknown as WaveformData;
+    expect(withRunEnd(ps, 1_500_500).endTime).toBe(1501);
+    expect(withRunEnd(ps, 500_000)).toBe(ps);
+    expect(withRunEnd(ps, undefined)).toBe(ps);
   });
 });

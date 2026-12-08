@@ -73,8 +73,9 @@ const HANDLERS: Handlers = {
   ready: (state, event) => ({ ...state, ready: event.ready, unseen: !state.open, error: null, noWaveNote: null }),
   'run-ended': (state) => (state.ready === null && !state.boardRun && state.data !== null ? { ...state, noWaveNote: NO_WAVE_NOTE } : state),
   fetching: (state, event) => ({ ...state, loading: event.run, error: null }),
-  // A stopped or replaced run's waveform is never shown (W10).
-  parsed: (state, event) => (event.run !== state.ready?.run ? state : { ...state, data: event.data, dataRun: event.run, loading: null, stale: false }),
+  // A stopped or replaced run's waveform is never shown (W10). Its end is set once, here, for its own run.
+  parsed: (state, event) =>
+    event.run !== state.ready?.run ? state : { ...state, data: withRunEnd(event.data, state.ready.endFs), dataRun: event.run, loading: null, stale: false },
   failed: (state, event) => (event.run !== state.ready?.run ? state : { ...state, loading: null, error: event.message }),
   none: (state, event) => (event.run !== state.loading ? state : { ...state, loading: null, error: GONE_NOTE }),
   open: (state) => ({ ...state, open: true, unseen: false }),
@@ -82,6 +83,17 @@ const HANDLERS: Handlers = {
   // Another project: its waveform, if any, comes from its own run.
   reset: () => INITIAL_WAVE_STATE,
 };
+
+/**
+ * The waveform reaching the time its run ended (`WAVE-READY`'s end): a GHW file stops at its
+ * last change, so a testbench that finishes 100 ms after it would show a run 100 ms short
+ * (docs/impl_testbench_run_fixes.md § 3). The end only ever lengthens the data.
+ */
+export function withRunEnd(data: WaveformData, endFs: number | undefined): WaveformData {
+  if (endFs === undefined || !(data.tickFs > 0)) return data;
+  const end = Math.ceil(endFs / data.tickFs);
+  return Number.isFinite(end) && end > data.endTime ? { ...data, endTime: end } : data;
+}
 
 export function waveReducer(state: WaveState, event: WaveEvent): WaveState {
   const handle = HANDLERS[event.type] as (state: WaveState, event: WaveEvent) => WaveState;

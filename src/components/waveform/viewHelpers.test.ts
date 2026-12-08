@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Rune Langøy
 
 import { describe, expect, test } from 'vitest';
-import { firstError, icarusLineTime, lastReportFs, reportTimeFs } from './consoleTimes';
+import { firstError, icarusLineTime, lastReportFs, reportTimeFs, runMoments } from './consoleTimes';
 import { fixtureBytes, fixtureText } from './fixtures.testSupport';
 import { parseGhw } from './ghwParser';
 import { clockPeriod, firstShown, firstWindow } from './initialView';
@@ -305,5 +305,15 @@ describe('unavailable signals', () => {
     expect(valueHelp('U')).toMatch(/never been given a value/);
     expect(valueHelp('01U1')).toMatch(/Some bits are U/);
     expect(valueHelp('0101')).toBeUndefined();
+  });
+});
+
+describe('runMoments', () => {
+  const lines = ['tb.vhd:9:5:@40ns:(assertion error): wrong', 'tb.vhd:12:5:@90ns:(report note): done'];
+  test('from the console for the waveform of the run that wrote it', () => {
+    expect(runMoments(lines, false)).toEqual({ firstError: firstError(lines), lastReportFs: 90e6 });
+  });
+  test('none for a stale waveform: the console is the newer run’s', () => {
+    expect(runMoments(lines, true)).toEqual({});
   });
 });

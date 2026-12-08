@@ -157,6 +157,26 @@ describe('waveforms of VHDL testbench runs', { skip: ghdl.skip }, () => {
     });
   });
 
+  test("GHW: WAVE-READY names the run's end, though nothing changes after 200 ns (impl_testbench_run_fixes § 3)", async () => {
+    const tb = [
+      'library ieee;',
+      'use ieee.std_logic_1164.all;',
+      'entity late_tb is end entity;',
+      'architecture sim of late_tb is',
+      "  signal s : std_logic := '0';",
+      'begin',
+      "  process begin wait for 200 ns; s <= '1'; wait for 100 ns; std.env.finish; end process;",
+      'end architecture;',
+      '',
+    ].join('\n');
+    await withSession(backend.port, async (client) => {
+      const frames = await runToEnd(client, { files: vhdl('late_tb.vhd', tb), topFile: 'late_tb.vhd', wave: true });
+      const ready = waveReady(frames);
+      assert.equal(ready.format, 'ghw');
+      assert.equal(ready.endFs, 300e6);
+    });
+  });
+
   test('recording off: no WAVE frames at all', async () => {
     await withSession(backend.port, async (client) => {
       const frames = await runToEnd(client, { files: vhdl('counter_tb.vhd', COUNTER_TB), topFile: 'counter_tb.vhd', wave: false });
