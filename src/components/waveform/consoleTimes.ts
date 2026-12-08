@@ -12,6 +12,7 @@
 
 import { parseGhdlReport } from '../workbench/ghdlReport';
 import { parseSimTime } from './timeAxis';
+import type { RunMoments } from './initialView';
 
 /** `` `timescale 1ns/1ps ``: Icarus's `Time:` counts picoseconds. */
 const VERILOG_PRECISION_FS = 1000;
@@ -78,4 +79,13 @@ export function lastReportFs(lines: readonly string[]): number | undefined {
     if (fs !== undefined) return fs;
   }
   return undefined;
+}
+
+/**
+ * The run moments the waveform on screen takes from the console. None while it is stale:
+ * the console was cleared at Start and holds the newer run's lines, whose times would
+ * stretch or mark the older waveform (docs/impl_testbench_run_fixes.md § 3).
+ */
+export function runMoments(consoleLines: readonly string[], stale: boolean): RunMoments {
+  return stale ? {} : { firstError: firstError(consoleLines), lastReportFs: lastReportFs(consoleLines) };
 }

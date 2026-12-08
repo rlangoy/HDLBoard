@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Rune Langøy
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { HdlClient, SYNTH_ANSWER_WAIT_MS, VALUES_ANSWER_WAIT_MS, busyNotice, parseSynthResult } from './hdlClient';
+import { HdlClient, SYNTH_ANSWER_WAIT_MS, VALUES_ANSWER_WAIT_MS, busyNotice, parseSynthResult, parseWaveReady } from './hdlClient';
 import type { VhdlFile } from './files';
 import { builtInBoard, DEFAULT_BOARD } from '../../boards/boardCatalog';
 import { encodeBoardFrame, encodeV1BoardFrame } from '../../boards/boardFrame';
@@ -232,6 +232,15 @@ describe('HdlClient and waveforms (docs/waveform_viewer_spec.md § 7.4)', () => 
     expect(warn).toHaveBeenCalledTimes(3);
     client.waveGet(1);
     expect(socket.sent[socket.sent.length - 1]).toBe('WAVE-GET 3');
+  });
+
+  test("WAVE-READY's optional end time: kept when whole digits, dropped (the offer kept) when not", () => {
+    expect(parseWaveReady('3 ghw 2420 complete 300000000000000')).toEqual({
+      run: 3, format: 'ghw', bytes: 2420, status: 'complete', endFs: 300e12,
+    });
+    expect(parseWaveReady('3 ghw 2420 complete')).toEqual({ run: 3, format: 'ghw', bytes: 2420, status: 'complete' });
+    expect(parseWaveReady('3 ghw 2420 complete 3e14')).toEqual({ run: 3, format: 'ghw', bytes: 2420, status: 'complete' });
+    expect(parseWaveReady('3 ghw 2420 complete 1000000000000000000000')?.endFs).toBe(1e21);
   });
 
   test('a run of a closed session is gone: nothing is asked of the next session', () => {

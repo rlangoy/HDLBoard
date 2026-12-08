@@ -141,7 +141,10 @@ export type ServerFrame =
   | { verb: 'ERROR'; stage: ErrorStage; text: string }
   | { verb: 'DONE'; reason: DoneReason }
   // A run wrote a waveform; sent before its DONE/ERROR (§ 7.4). `bytes`: its size on disk.
-  | { verb: 'WAVE-READY'; run: number; format: WaveFormat; bytes: number; status: WaveStatus }
+  // `endFs`: the latest simulated time the run's output named, when one did – a GHW file
+  // stops at its last change (docs/impl_testbench_run_fixes.md § 3). A fifth field, so a
+  // client that reads four ignores it.
+  | { verb: 'WAVE-READY'; run: number; format: WaveFormat; bytes: number; status: WaveStatus; endFs?: number }
   // The waveform follows as gzip in binary frames; `bytes` is its uncompressed size, for progress.
   | { verb: 'WAVE-BEGIN'; run: number; bytes: number }
   | { verb: 'WAVE-END'; run: number }
@@ -391,14 +394,22 @@ function runNumber(text: string): number | undefined {
   return RUN_NUMBER.test(text) ? Number(text) : undefined;
 }
 
+/** `endFs`: whole femtoseconds, which may pass 2^53 (read as a Number, exact enough to draw). */
+const END_FS = /^\d{1,30}$/;
+
+/** A whole number in plain digits, never `1e+21`. */
+const wholeDigits = (n: number): string => BigInt(Math.round(n)).toString();
+
 function decodeWaveReady(inline: string): ServerFrame | ProtocolError {
-  const [runText = '', format = '', bytesText = '', status = ''] = inline.split(' ');
+  const [runText = '', format = '', bytesText = '', status = '', endText] = inline.split(' ');
   const run = runNumber(runText);
   const bytes = runNumber(bytesText);
   if (run === undefined || bytes === undefined) return { message: `WAVE-READY has a bad run or size: ${JSON.stringify(inline)}` };
   if (!WAVE_FORMATS.includes(format as WaveFormat)) return { message: `WAVE-READY has an unknown format: ${JSON.stringify(format)}` };
   if (!WAVE_STATUSES.includes(status as WaveStatus)) return { message: `WAVE-READY has an unknown status: ${JSON.stringify(status)}` };
-  return { verb: 'WAVE-READY', run, format: format as WaveFormat, bytes, status: status as WaveStatus };
+  if (endText !== undefined && !END_FS.test(endText)) return { message: `WAVE-READY has a bad end time: ${JSON.stringify(inline)}` };
+  const frame = { verb: 'WAVE-READY', run, format: format as WaveFormat, bytes, status: status as WaveStatus } as const;
+  return endText === undefined ? frame : { ...frame, endFs: Number(endText) };
 }
 
 export function encodeClientFrame(frame: ClientFrame): string {
@@ -569,7 +580,7 @@ export function encodeServerFrame(frame: ServerFrame): string {
     case 'DONE':
       return `DONE ${frame.reason}`;
     case 'WAVE-READY':
-      return `WAVE-READY ${frame.run} ${frame.format} ${frame.bytes} ${frame.status}`;
+      return `WAVE-READY ${frame.run} ${frame.format} ${frame.bytes} ${frame.status}${frame.endFs === undefined ? '' : ` ${wholeDigits(frame.endFs)}`}`;
     case 'WAVE-BEGIN':
       return `WAVE-BEGIN ${frame.run} ${frame.bytes}`;
     case 'WAVE-END':

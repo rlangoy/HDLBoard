@@ -53,6 +53,7 @@ import {
   type SimulatorExit,
   type SimulatorReport,
 } from './runFailure.js';
+import { laterTime } from './runEndTime.js';
 import { MAX_WAVE_BYTES, SYNTH_TIMEOUT_MS, VALUES_TIMEOUT_MS, WAVE_CHECK_MS, readIntSetting, readVhdlWaveFormat } from './settings.js';
 import { SessionSynthCheck } from './sessionSynthCheck.js';
 import { SERVER_SYNTH_SLOTS, type SynthSlots } from './synthCheck.js';
@@ -247,6 +248,11 @@ interface RunWave {
   readonly own: boolean;
   /** Set once the run has ended; only then is the file offered. */
   status?: WaveStatus;
+  /**
+   * The latest simulated time this run's output named, in fs (runEndTime.ts): fed by this
+   * run's own output callback, so a killed run's late lines never reach the next run's.
+   */
+  endFs?: number;
 }
 
 export class Session {
@@ -603,7 +609,9 @@ export class Session {
       return;
     }
     wave.status = status;
-    this.send({ verb: 'WAVE-READY', run: wave.run, format: wave.format, bytes, status });
+    // GHW alone has no end stamp: a VCD ends where its writer stopped, which an own dump may do early.
+    const endFs = wave.format === 'ghw' ? wave.endFs : undefined;
+    this.send({ verb: 'WAVE-READY', run: wave.run, format: wave.format, bytes, status, ...(endFs !== undefined && { endFs }) });
   }
 
   async handleRun(files: VhdlFileInput[], topFile?: string, runTarget?: string): Promise<void> {
@@ -1101,7 +1109,11 @@ export class Session {
   private startBatchRun(engine: SimEngine, plan: RunPlan): void {
     this.beginOutput();
     const wave = this.beginWave(plan);
-    const onOutput = (line: string) => this.forwardOutputLine(line);
+    const onOutput = (line: string) => {
+      this.forwardOutputLine(line);
+      // Every line, before the budget drops any: a GHW waveform stops at its last change, not where the run ended.
+      if (wave !== null) wave.endFs = laterTime(wave.endFs, line);
+    };
     // Before the spawn, as for a board run: the retired runs' files go before the testbench may write a file of that name.
     this.beginUart({ rx: 'unused', tx: 'unused' });
     const handle = engine.startBatchRun(plan, { onOutput, timeoutMs: BATCH_TIMEOUT_MS, waveFile: wave?.fileName });

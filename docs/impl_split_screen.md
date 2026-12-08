@@ -264,10 +264,19 @@ the same as *Show design only* / *Show testbench only* below.
    [ Create testbench ]   [ Open existing... ]   [ Show design only ]
 ```
 
-- *Create testbench* opens `NewFileDialog` with `suggestedName` = `<stem>_tb`
-  (not `tb_<stem>`: that prefix is refused by `fileNameRules.ts`) and the
-  design's language; the file lands where `folderForUpload` puts it (`vhdl/`
-  or `verilog/`), opens in the TB pane and is paired by override.
+- *Create testbench* makes `<stem>_tb` (not `tb_<stem>`: that prefix is refused
+  by `fileNameRules.ts`) in the design's language at once, with no dialog. Only
+  when that name is taken or not a legal identifier does it open `NewFileDialog`
+  with `suggestedName` = `<stem>_tb` and the design's language, for the student
+  to choose another. The file lands where `folderForUpload` puts it (`vhdl/` or
+  `verilog/`), opens in the TB pane and is paired by override.
+  The file is wired to the design (`testbenchTemplate/`): a signal of the same
+  name and type for each port (inputs start at zero), the generics or parameters
+  as constants passed on, the design instantiated with every port mapped, and an
+  empty stimulus process whose comments say where the test goes. When the design's
+  interface cannot be read safely (a macro, an unconstrained port, a generic type)
+  or the student picks the other language, the empty testbench with the design
+  under test as a comment is made instead.
 - *Open existing…* is the *Pair with another file…* list.
 - *Show design only* pins `rtl` for this pair.
 
@@ -1670,8 +1679,8 @@ The feature is complete when **all** of the following hold.
 
 ## 10. Out of scope (phase 2)
 
-- Testbench **templates** for *Create testbench* (ports read from the design, a
-  clock and a stimulus process).
+- A **clock generator** in the *Create testbench* template (ports, generics and
+  the port map are read from the design since 2026-12-08, § 4.6).
 - Role icons in the **Explorer** tree.
 - Waveform panel, coverage, RTL ↔ TB symbol linking.
 - `.sv` extension support (rules for SV constructs are already in § 5.4).

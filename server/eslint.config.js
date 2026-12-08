@@ -23,6 +23,8 @@ const NEW_CODE = [
   // Why a run failed: the student's reason and the crash log (session.ts feeds it).
   'src/runFailure.ts',
   'src/runFailure.test.ts',
+  'src/runEndTime.ts',
+  'src/runEndTime.test.ts',
   'src/server.test.ts',
   'src/outputLimiter.ts',
   'src/rateLimit.ts',

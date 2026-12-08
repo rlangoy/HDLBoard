@@ -38,7 +38,9 @@ import { BoardIoPanel } from './BoardIoPanel';
 import { useBoardIo } from './useBoardIo';
 import { generateBoardTop, starterTopFileName } from '../../boards/boardTop';
 import { BoardChangeDialog } from './BoardChangeDialog';
-import { BOARD_TEXT, boardPaneTitle, mismatchHint, notInstalledRunLog, runBoardLog, untranslatedLog, withBoardName } from './boardText';
+import { BOARD_TEXT, boardPaneTitle, mismatchHint, notInstalledRunLog, runBoardLog, TESTBENCH_RUN_LOG, untranslatedLog, withBoardName } from './boardText';
+import { isPortlessTop } from './portlessTop';
+import { drivenOutputChecks, type RunTop } from './drivenOutputs';
 import { useBoards } from './useBoards';
 import { withBoardConfig } from '../../boards/projectBoard';
 import { useBoardChange } from './useBoardChange';
@@ -58,7 +60,8 @@ import { isActiveProjectSection, isListSection } from './projects/projectsSectio
 import { RemoveFilesDialog } from './RemoveFilesDialog';
 
 import { RefusedFilesDialog } from './RefusedFilesDialog';
-import { baseName, freeUntitledName, newFileContent, testbenchContent, type NewFileLanguage } from './newFile';
+import { baseName, freeUntitledName, newFileContent, type NewFileLanguage } from './newFile';
+import { freeTestbenchFileName, suggestedTestbenchName, testbenchFor, testbenchLanguage } from './testbenchTemplate';
 import { ABOUT_EVENT } from './project';
 import { FileExplorer } from './FileExplorer';
 import { ExamplesPane } from './ExamplesPane';
@@ -74,6 +77,7 @@ import { SimulationCard, type SimStatus } from './SimulationCard';
 import { ConsoleOutput, type ConsoleLine, type ConsoleLink } from './ConsoleOutput';
 import { appendCapped } from './consoleLines';
 import { UPLOAD_ACCEPT, folderAfterRename, folderForUpload, topAfterDelete } from './fileKinds';
+import { createFileIds, type FileIds } from './fileIds';
 import { fileNameRefusal, incomingFileRefusals, PROJECT_FILE_REASON, UNREADABLE_ZIP_REASON, type RefusedFile } from './fileNameRules';
 import { filesInZip, isZipName, projectFileInZip, zipPathOf, type ZipMember } from './zipUpload';
 import { DEFAULT_SHOWN_FILE, TOP_LEVEL_ENTITY, type VhdlFile } from './files';
@@ -248,9 +252,6 @@ function parentFolder(location: string): string {
   return path.slice(0, path.lastIndexOf('/'));
 }
 
-let nextFileSeq = 1;
-const nextFileId = () => `file-${nextFileSeq++}`;
-
 // How long typing has to pause before the desktop app stores the workspace.
 /**
  * An `ERROR` frame of these stages is a failed compile: open the first error.
@@ -306,6 +307,10 @@ const PAGE_ROOM: Partial<Record<NonNullable<Overlay>, number>> = {
 };
 
 export function Workbench() {
+  // Ids for the files added: in a ref, so a hot update cannot start them over (fileIds.ts).
+  const fileIdsRef = useRef<FileIds | null>(null);
+  const fileIds = (): FileIds => (fileIdsRef.current ??= createFileIds());
+  const nextFileId = (): string => fileIds().next();
   // The boards available here, and the student's last choice, which a fresh workspace starts on.
   const [preferredBoard] = useState(loadPreferredBoard);
   const [freshStart] = useState(() => freshWorkspace(BUILT_IN_CATALOG, preferredBoard));
@@ -342,10 +347,7 @@ export function Workbench() {
         const ws = parseWorkspace(json);
         if (!ws) return;
         // Stored ids like `file-7` must not be handed out again by addFile.
-        for (const f of ws.files) {
-          const seq = /^file-(\d+)$/.exec(f.id);
-          if (seq) nextFileSeq = Math.max(nextFileSeq, Number(seq[1]) + 1);
-        }
+        fileIds().reserve(ws.files.map((f) => f.id));
         setFiles(ws.files);
         setActiveFileId(ws.activeFileId);
         setTopFileId(ws.topFileId);
@@ -558,6 +560,7 @@ export function Workbench() {
   const {
     record: recordDiagnostics,
     recordError: recordErrorDiagnostics,
+    recordRelated: recordRelatedDiagnostics,
     startRun: startDiagnosticsRun,
     dismissFile: dismissDiagnostics,
     quietFile: quietDiagnostics,
@@ -912,12 +915,16 @@ export function Workbench() {
     setDialog(null);
     const design = newTestbenchFor === null ? undefined : files.find((f) => f.id === newTestbenchFor);
     setNewTestbenchFor(null);
-    const dut = design && tb.fileAnalysis(design.id)?.units[0]?.name;
-    const content = design ? testbenchContent(name, language, dut ?? baseName(design.name)) : newDesignContent(name, language, findBoard(catalog, board).board);
     // folderForUpload keeps the upload rules: .v to verilog/, VHDL to vhdl/.
+    if (design) createTestbench(design, name, language);
+    else addFile(name, newDesignContent(name, language, findBoard(catalog, board).board), folderForUpload(name) ?? 'vhdl');
+  };
+
+  /** A testbench wired to `design`, paired by override so it opens in the TB pane beside it (§ 4.6). */
+  const createTestbench = (design: VhdlFile, name: string, language: NewFileLanguage) => {
+    const content = testbenchFor(name, language, { fileName: design.name, analysis: tb.fileAnalysis(design.id) });
     const id = addFile(name, content, folderForUpload(name) ?? 'vhdl');
-    // Paired by override, so the new file opens in the TB pane beside its design (§ 4.6).
-    if (design) tb.setPairOverride(design.id, id);
+    tb.setPairOverride(design.id, id);
   };
 
   // Project files' Create new file: the new design joins the project, on the open board.
@@ -933,8 +940,16 @@ export function Workbench() {
     return template.text;
   };
 
-  // "Create testbench" (§ 4.6): New File, named <stem>_tb (the tb_ prefix is reserved), in the design's language.
+  // "Create testbench" (§ 4.6): <stem>_tb in the design's language, made at once; New File
+  // asks for a name only when that one is taken or not legal.
   const handleCreateTestbench = (designFileId: string) => {
+    const design = files.find((f) => f.id === designFileId);
+    if (design === undefined) return;
+    const name = freeTestbenchFileName(design, files.map((f) => f.name));
+    if (name !== undefined) {
+      createTestbench(design, name, testbenchLanguage(design));
+      return;
+    }
     setNewTestbenchFor(designFileId);
     setDialog('newFile');
   };
@@ -1394,7 +1409,8 @@ export function Workbench() {
     }
     const folder = folderForUpload(name);
     if (!folder) return;
-    setFiles((prev) => [...prev, { id: nextFileId(), name, folder, content }]);
+    const id = nextFileId();
+    setFiles((prev) => [...prev, { id, name, folder, content }]);
     setProject((p) => withEntriesLoaded(p, [{ name, content }]));
     appendLog(`Downloaded ${name} from its URL.`, 'success');
   };
@@ -1692,8 +1708,8 @@ export function Workbench() {
       title: runTarget ?? topFile?.name.replace(/\.[^.]+$/, '') ?? 'testbench',
       source: runSource(fileId, unitName),
     });
-    logRunBoard();
-    warnProjectChecks(runFiles);
+    logRunBoard(isPortlessTop(topFile && tb.fileAnalysis(topFile.id), runTarget));
+    warnProjectChecks(runFiles, topFile ? { fileId: topFile.id, unit: runTarget } : null);
     if (topFile) hintForeignNames(topFile, runTarget ?? unitName);
     // GHDL's synthesis check (VHDL), beside the run: it never delays it (docs/impl_sim_only_warnings.md § 7).
     const synthCheck = toolCheck.start({
@@ -1714,9 +1730,13 @@ export function Workbench() {
     });
   };
 
-  /** A run's first line names the board, so a screenshot shows which names were expected (§ 3.1). */
-  const logRunBoard = () => {
-    if (boardInstalled) appendLog(runBoardLog(activeBoard));
+  /**
+   * A run's first line names the board, so a screenshot shows which names were expected (§ 3.1);
+   * a testbench that runs on its own says the board takes no part (impl_testbench_run_fixes § 4).
+   */
+  const logRunBoard = (testbenchRun: boolean) => {
+    if (testbenchRun) appendLog(TESTBENCH_RUN_LOG);
+    else if (boardInstalled) appendLog(runBoardLog(activeBoard));
     else logWithLink(notInstalledRunLog(project.board, DEFAULT_BOARD), { label: BOARD_TEXT.chooseBoard, onClick: () => settingsPage.open('board') });
     // A student who sees no SIM-only warnings can tell why (docs/impl_sim_only_warnings.md § 6).
     if (designCheckMode.value === 'simulation') logWithLink(DESIGN_CHECK_OFF, { label: 'Settings', onClick: () => settingsPage.open('simulation') });
@@ -1725,17 +1745,25 @@ export function Workbench() {
   /**
    * HDLBoard's own checks at Start, in the console and the code as compiler warnings: two
    * architectures of one entity with one name, an output port read (VHDL-93 forbids it),
-   * and a Verilog `assign` to an input port (Icarus accepts it without a word).
+   * the running testbench driving its design's output (two drivers: 'X'; the design's side
+   * gets a quiet "!"), and a Verilog `assign` to an input port (Icarus accepts it without a word).
    */
-  const warnProjectChecks = (runFiles: RunSnapshot['files']) => {
+  const warnProjectChecks = (runFiles: RunSnapshot['files'], top: RunTop | null) => {
     const snapshot = { files: runFiles };
     const inputAssignments = inputAssignChecks(snapshot);
     drivingOutputs.current = inputAssignments.drivingOutputs;
-    const warnings = [...duplicateArchitectureWarnings(snapshot), ...outputReadWarnings(snapshot), ...inputAssignments.warnings];
+    const drivenOutputs = drivenOutputChecks(snapshot, tb.fileAnalysis, top);
+    const warnings = [
+      ...duplicateArchitectureWarnings(snapshot),
+      ...outputReadWarnings(snapshot),
+      ...drivenOutputs.warnings,
+      ...inputAssignments.warnings,
+    ];
     for (const warning of warnings) {
       appendLog(warning);
       recordDiagnostics(warning, runFiles);
     }
+    recordRelatedDiagnostics(drivenOutputs.related);
     logDesignCheck(runFiles);
   };
 
@@ -2180,8 +2208,8 @@ export function Workbench() {
       )}
       {dialog === 'newFile' && (
         <NewFileDialog
-          suggestedName={testbenchDesign ? `${baseName(testbenchDesign.name)}_tb` : suggestedNewFileName}
-          initialLanguage={testbenchDesign?.folder === 'verilog' ? 'verilog' : 'vhdl'}
+          suggestedName={testbenchDesign ? suggestedTestbenchName(testbenchDesign) : suggestedNewFileName}
+          initialLanguage={testbenchDesign ? testbenchLanguage(testbenchDesign) : 'vhdl'}
           subtitle={testbenchDesign ? `A testbench for ${testbenchDesign.name}` : undefined}
           kind={testbenchDesign ? 'testbench' : 'design'}
           existingNames={files.map((f) => f.name)}

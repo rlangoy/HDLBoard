@@ -56,7 +56,7 @@ interface NewFileHintProps {
 export function NewFileHint({ name, language, error, kind = 'design', boardName }: NewFileHintProps) {
   if (error !== undefined) return <span className="wb-newfile__error">{error}</span>;
   if (name.trim() === '') return <>Enter a name for the new file.</>;
-  const ports = kind === 'testbench' ? ': an empty testbench, no ports.' : ` and the ${boardName ?? 'board'}'s ports.`;
+  const ports = kind === 'testbench' ? ': a testbench for the design.' : ` and the ${boardName ?? 'board'}'s ports.`;
   return (
     <>
       Creates <strong>{newFileName(name, language)}</strong> with {DESIGN_UNIT[language]} of the same name{ports}

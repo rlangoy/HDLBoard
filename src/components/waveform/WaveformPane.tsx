@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from 'react';
-import { firstError, lastReportFs } from './consoleTimes';
+import { runMoments } from './consoleTimes';
 import { changeFrom, fineStep, type Direction } from './cursorSteps';
 import { useDelayed, useElementSize } from './domHooks';
 import { CLOCK_NAME, firstWindow, runEnd, type RunMoments } from './initialView';
@@ -86,8 +86,8 @@ interface SignalsInput {
   readonly body: HTMLDivElement | null;
 }
 
-function useMoments(consoleLines: readonly string[]): RunMoments {
-  return useMemo(() => ({ firstError: firstError(consoleLines), lastReportFs: lastReportFs(consoleLines) }), [consoleLines]);
+function useMoments(consoleLines: readonly string[], stale: boolean): RunMoments {
+  return useMemo(() => runMoments(consoleLines, stale), [consoleLines, stale]);
 }
 
 /**
@@ -362,7 +362,7 @@ function usePane(props: WaveformPaneProps) {
   const [body, setBody] = useState<HTMLDivElement | null>(null);
   const bodyHeight = useElementSize(body).height;
   const [menu, setMenu] = useState<Menu | null>(null);
-  const moments = useMoments(props.consoleLines);
+  const moments = useMoments(props.consoleLines, props.waveform.state.stale);
   const fittingRows = bodyHeight > 0 ? Math.max(1, Math.floor((bodyHeight - AXIS_HEIGHT) / ROW_HEIGHT) - 1) : DEFAULT_FITTING_ROWS;
   const end = data === null ? 1 : runEnd(data, moments);
   const view = useWaveView({ data, moments, memory: props.memory, saved: props.saved, focus: props.focus, fittingRows, minSpan: MIN_WINDOW_TICKS, end });

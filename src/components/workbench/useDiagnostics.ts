@@ -34,6 +34,11 @@ export interface DiagnosticsApi {
    * docs/editor_diagnostics_improvement_plan.md, and of rangeAdvice.ts for a run that dies.
    */
   recordError(text: string, currentFiles: RunSnapshot['files']): readonly AdvisedDiagnostic[];
+  /**
+   * Markers HDLBoard places itself, already located by file id, with no console line:
+   * the design-side "!" of a driven output (docs/impl_testbench_run_fixes.md § 7c).
+   */
+  recordRelated(located: readonly LocatedDiagnostic[]): void;
   /** The file is gone: its markers go too. */
   dismissFile(fileId: string): void;
   /** A click in the editor: the messages' text goes, their markers and tooltips stay. */
@@ -132,6 +137,13 @@ export function useDiagnostics(): DiagnosticsApi {
     [keep, locate],
   );
 
+  const recordRelated = useCallback(
+    (located: readonly LocatedDiagnostic[]) => {
+      guarded(() => keep(located));
+    },
+    [keep],
+  );
+
   const dismissFile = useCallback((fileId: string) => {
     textsRef.current.delete(fileId);
     setByFile((prev) => withoutFile(prev, fileId));
@@ -177,5 +189,5 @@ export function useDiagnostics(): DiagnosticsApi {
     [lineNow],
   );
 
-  return { byFile, startRun, record, recordError, dismissFile, quietFile, showLine, followEdit, show, locateText };
+  return { byFile, startRun, record, recordError, recordRelated, dismissFile, quietFile, showLine, followEdit, show, locateText };
 }

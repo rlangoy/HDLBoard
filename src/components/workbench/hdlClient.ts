@@ -208,12 +208,14 @@ export interface HdlClientHandlers {
   uart?: UartClientHandlers;
 }
 
-/** `WAVE-READY <run> <format> <bytes> <status>`: a run wrote a waveform. */
+/** `WAVE-READY <run> <format> <bytes> <status> [<endFs>]`: a run wrote a waveform. */
 export interface WaveReady {
   readonly run: number;
   readonly format: WaveFormat;
   readonly bytes: number;
   readonly status: RunWaveStatus;
+  /** The latest simulated time the run's output named, in fs, when the backend says (a GHW stops at its last change). */
+  readonly endFs?: number;
 }
 
 export interface WaveClientHandlers {
@@ -230,13 +232,21 @@ export interface WaveClientHandlers {
 const WAVE_FORMATS: readonly string[] = ['ghw', 'vcd'];
 const WAVE_STATUSES: readonly string[] = ['complete', 'stopped', 'timeout', 'size-limit'];
 const RUN_NUMBER = /^\d{1,15}$/;
+/** Whole femtoseconds; past 2^53 a `Number` is not exact, but the end only lengthens the waveform. */
+const END_FS = /^\d{1,30}$/;
 
-/** `WAVE-READY`'s inline arguments, or undefined when they are malformed. */
+/**
+ * `WAVE-READY`'s inline arguments, or undefined when they are malformed. The end time is
+ * optional (an older backend sends none); a malformed one is dropped and the waveform is
+ * still offered, at the length its file has.
+ */
 export function parseWaveReady(inline: string): WaveReady | undefined {
-  const [run = '', format = '', bytes = '', status = ''] = inline.split(' ');
+  const [run = '', format = '', bytes = '', status = '', end = ''] = inline.split(' ');
   if (!RUN_NUMBER.test(run) || !RUN_NUMBER.test(bytes)) return undefined;
   if (!WAVE_FORMATS.includes(format) || !WAVE_STATUSES.includes(status)) return undefined;
-  return { run: Number(run), format: format as WaveFormat, bytes: Number(bytes), status: status as RunWaveStatus };
+  const ready = { run: Number(run), format: format as WaveFormat, bytes: Number(bytes), status: status as RunWaveStatus };
+  const endFs = END_FS.test(end) ? Number(end) : undefined;
+  return endFs !== undefined && Number.isFinite(endFs) ? { ...ready, endFs } : ready;
 }
 
 /** A busy message, split into its text and the download link it ends in, if any. */

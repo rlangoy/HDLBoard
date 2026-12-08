@@ -47,6 +47,15 @@ describe('WAVE frames', () => {
     assert.ok('message' in decodeServerFrame('WAVE-READY 3 fst 10 complete'));
     assert.ok('message' in decodeServerFrame('WAVE-READY 3 vcd 10 crashed'));
   });
+
+  test("WAVE-READY's optional end time: whole femtoseconds, even past 2^53", () => {
+    const frame: ServerFrame = { verb: 'WAVE-READY', run: 3, format: 'ghw', bytes: 2420, status: 'complete', endFs: 300e12 };
+    assert.equal(encodeServerFrame(frame), 'WAVE-READY 3 ghw 2420 complete 300000000000000');
+    assert.deepEqual(decodeServerFrame(encodeServerFrame(frame)), frame);
+    assert.equal(encodeServerFrame({ ...frame, endFs: 1e21 }), 'WAVE-READY 3 ghw 2420 complete 1000000000000000000000');
+    assert.ok('message' in decodeServerFrame('WAVE-READY 3 ghw 2420 complete 3e14'));
+    assert.ok('message' in decodeServerFrame('WAVE-READY 3 ghw 2420 complete -5'));
+  });
 });
 
 describe('GHDL wave arguments', () => {

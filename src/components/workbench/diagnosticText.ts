@@ -18,6 +18,7 @@ import {
   type LineMessage,
 } from './diagnosticStore';
 import type { QuickFix } from './diagnosticAdvice';
+import type { IllegalNameProblem } from './illegalNames';
 import { packagePath, useClauseText, type VhdlPackage } from './vhdlPackages';
 import { code } from './codeMarkup';
 
@@ -111,8 +112,24 @@ export const adviceText = {
   missingBegin: (statement: string): string => `Missing ${BEGIN} — insert ${BEGIN} before this ${statement}.`,
   /** The word written where the architecture's `begin` belongs (`begisasa`). */
   misspelledBegin: (word: string): string => `Missing ${BEGIN} — ${code(word)} is probably a misspelled ${BEGIN}.`,
+  /** A name that breaks VHDL's rules for names (illegalNames.ts): what is wrong with it, in one sentence. */
+  illegalName: (name: string, problem: IllegalNameProblem): string => {
+    const notValid = `${code(name)} is not a valid VHDL name`;
+    switch (problem.kind) {
+      case 'startsWithDigit':
+        return `${notValid}: a name must start with a letter, not a digit.`;
+      case 'startsWithUnderscore':
+        return `${notValid}: a name must start with a letter, not ${code('_')}.`;
+      case 'doubleUnderscore':
+        return `${notValid}: two ${code('_')} in a row are not allowed — use a single ${code('_')}.`;
+      case 'endsWithUnderscore':
+        return `${notValid}: a name cannot end with ${code('_')}.`;
+      case 'notAscii':
+        return `${notValid}: ${code(problem.char)} is not allowed — use only the letters a–z, digits and ${code('_')}.`;
+    }
+  },
   /** Rule F. */
-  followOn: (line: number): string => `Probably caused by the error on line ${line} — fix that one first and run again.`,
+  followOn:(line: number): string => `Probably caused by the error on line ${line} — fix that one first and run again.`,
   /** Rule F, on the line of the first error itself. */
   followOnSameLine: (): string => 'Probably caused by the first error on this line — fix that one first and run again.',
 };
@@ -435,6 +452,33 @@ export interface EarlierPlace {
  * HDLBoard's own warnings about the project, checked at Start. Written as the
  * compiler's message, which the console and the code window show as GHDL's.
  */
+/** The output a testbench drives as well, for `projectCheckText.outputDrivenTwice`. */
+export interface OutputDrivenBy {
+  readonly port: string;
+  readonly entity: string;
+  readonly label?: string;
+  readonly line: number;
+  /** The design's `in` ports, in declaration order; the first few are named. */
+  readonly inputs: readonly string[];
+  /** The design's statement that assigns the output, when it is certain. */
+  readonly source?: { readonly file: string; readonly line: number; readonly statement: string };
+}
+
+const MAX_INPUTS_NAMED = 3;
+
+/** The design's side of a driven output, for `projectCheckText.outputAlsoDriven`. */
+export interface OutputAlsoDrivenBy {
+  readonly port: string;
+  readonly signal: string;
+  readonly entity: string;
+  readonly label?: string;
+  /** On the port's name, since no assignment of it is certain; else on the assignment. */
+  readonly onPort: boolean;
+  /** The testbench's first driving statement, and how many more drive it. */
+  readonly testbench: { readonly file: string; readonly line: number; readonly statement: string };
+  readonly more: number;
+}
+
 export const projectCheckText = {
   /** Two architectures of one entity with one name: the later replaces the earlier in the library. */
   duplicateArchitecture: (name: string, entity: string, earlier: EarlierPlace): string => {
@@ -447,6 +491,32 @@ export const projectCheckText = {
   /** An `out` port read inside its own design: VHDL-2008 allows it, VHDL-93 does not. */
   outputRead: (port: string): string =>
     `output port "${port}" is read here: fine in VHDL-2008, an error in VHDL-93 (many FPGA tools) – read a signal instead, and assign the port from it.`,
+  /**
+   * A testbench drives a signal connected to its design's output port (drivenOutputs.ts):
+   * the design's own assignment when it is certain, otherwise what an output port does.
+   */
+  outputDrivenTwice: (signal: string, by: OutputDrivenBy): string => {
+    const instance = by.label ?? `the ${by.entity} instance`;
+    const design = by.source
+      ? `, and the design assigns that output (${by.source.file} line ${by.source.line}: ${by.source.statement})`
+      : `, and an output always drives the signal it is connected to: where the design assigns nothing, with its initial value ('U' for std_logic unless the port declares one)`;
+    const shown = by.inputs.slice(0, MAX_INPUTS_NAMED);
+    const inputs = shown.length === 0 ? '' : ` (such as ${shown.join(', ')}${by.inputs.length > shown.length ? ', …' : ''})`;
+    return `signal "${signal}" is connected to output "${by.port}" of ${instance} (${by.entity}, line ${by.line})${design}. Driving it here as well gives it two drivers, resolved together: '0' against '1' gives 'X'. The board is not part of a testbench run. Drive the design's inputs${inputs} and check ${signal} with assert.`;
+  },
+  /**
+   * The design's side of a driven output (drivenOutputs.ts, § 7c), quiet in the RTL's gutter:
+   * on the design's assignment, or else on the port, naming the testbench's line.
+   */
+  outputAlsoDriven: (by: OutputAlsoDrivenBy): string => {
+    const instance = by.label ?? `the ${by.entity} instance`;
+    const others = by.more > 0 ? `, and ${by.more} more place${by.more === 1 ? '' : 's'}` : '';
+    const where = `${by.testbench.file} line ${by.testbench.line}: ${by.testbench.statement}${others}`;
+    const head = by.onPort
+      ? `output "${by.port}" is connected in ${instance} to signal "${by.signal}", which the testbench drives too (${where})`
+      : `output "${by.port}" is assigned here, and the testbench drives the signal it is connected to in ${instance} too (${where})`;
+    return `${head}: two drivers, resolved together, so '0' against '1' gives 'X'. ${by.onPort ? 'The port' : 'This line'} is fine: the testbench should drive the design's inputs and check ${by.signal} with assert.`;
+  },
   /** Verilog's `assign SW = LEDR;`: what Icarus reports as its testbench's port coerced to inout. */
   outputDrivesInput: (output: string, input: string, swapped: string | undefined): string =>
     `output port ${output} is coerced to inout. This assignment drives input ${input} from output ${output}; inputs can only be read.${swapped === undefined ? ' Assign an output port or a wire instead.' : ` The sides are probably reversed: ${swapped}`}`,

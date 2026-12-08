@@ -25,7 +25,7 @@ export interface NewFileDialogProps {
   initialLanguage?: NewFileLanguage;
   /** Replaces the "Choose a name and a language" subtitle. */
   subtitle?: string;
-  /** What the new file starts as: a board design (default) or an empty testbench. */
+  /** What the new file starts as: a board design (default) or a testbench (testbenchTemplate/). */
   kind?: 'design' | 'testbench';
   /**
    * Offers the Create project checkbox: a project file on the chosen board, with a top

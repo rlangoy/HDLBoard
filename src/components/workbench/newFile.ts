@@ -132,10 +132,10 @@ end architecture;
 }
 
 /**
- * What "Create testbench" (docs/impl_split_screen.md § 4.6) starts a file with: an
- * empty testbench — no ports, the design under test as a comment to fill in, and a
- * stimulus block that ends the run. Detected as a testbench as it stands, so the
- * new file opens in the TB pane. (Ports read from the design are phase 2.)
+ * What "Create testbench" (docs/impl_split_screen.md § 4.6) starts a file with when it
+ * cannot wire the testbench to its design (testbenchTemplate/): an empty testbench — no
+ * ports, the design under test as a comment to fill in, and a stimulus block that ends
+ * the run. Detected as a testbench as it stands, so the new file opens in the TB pane.
  */
 export function testbenchContent(input: string, language: NewFileLanguage, dut: string): string {
   const name = baseName(input);

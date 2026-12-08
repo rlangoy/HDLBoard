@@ -22,6 +22,7 @@ import { isMuted } from './diagnosticStore';
 import { adviceText } from './diagnosticText';
 import { languageOfName } from './fileKinds';
 import { ghdlColumnToIndex } from './ghdlColumn';
+import { illegalNames, nextCodeAfter, unitsIn, type IllegalName } from './illegalNames';
 import { adviseIcarusDiagnostics, adviseIcarusLog } from './icarusAdvice';
 import {
   architectureAbove,
@@ -216,7 +217,8 @@ function followOnsInFile(
   ownMistakes: ReadonlySet<LocatedDiagnostic>,
   muted: Map<LocatedDiagnostic, number>,
 ): void {
-  const primary = errors.find((d) => !NOT_ANALYSED.test(d.message));
+  // Errors already muted (the extra errors at an illegal name) are no cause.
+  const primary = errors.find((d) => !NOT_ANALYSED.test(d.message) && !muted.has(d));
   if (primary === undefined) return;
   const afterSyntaxError = isSyntaxError(primary.message);
   // After an earlier syntax error, GHDL may meet `architecture` only because it lost its place.
@@ -232,24 +234,23 @@ function followOnsInFile(
   };
   let cause: LocatedDiagnostic = primary;
   errors.forEach((error, i) => {
+    if (muted.has(error)) return;
     if (isFollowOn(error, i)) muted.set(error, cause.line);
     else if (ownMistakes.has(error) && byPosition(error, primary) > 0) cause = error;
   });
 }
 
 /**
- * The muted follow-on errors of every file. GHDL does not print errors in
- * position order (downto-typo prints 13:52 before 13:44), so each file's errors
- * are sorted first.
+ * The muted follow-on errors of every file: first the extra errors GHDL prints
+ * at an illegal name, then Rule F's. GHDL does not print errors in position
+ * order (downto-typo prints 13:52 before 13:44), so each file's errors are
+ * sorted first.
  */
-function followOns(
-  located: readonly LocatedDiagnostic[],
-  ownMistakes: ReadonlySet<LocatedDiagnostic>,
-): ReadonlyMap<LocatedDiagnostic, number> {
-  const muted = new Map<LocatedDiagnostic, number>();
+function followOns(located: readonly LocatedDiagnostic[], own: OwnMistakes): ReadonlyMap<LocatedDiagnostic, number> {
+  const muted = new Map<LocatedDiagnostic, number>(own.illegalNameFollowOns);
   for (const fileId of new Set(located.map((d) => d.fileId))) {
     const errors = located.filter((d) => d.fileId === fileId && isAdvisable(d)).sort(byPosition);
-    followOnsInFile(errors, ownMistakes, muted);
+    followOnsInFile(errors, own.all, muted);
   }
   return muted;
 }
@@ -759,8 +760,69 @@ interface OwnMistakes {
   readonly extraEnds: ReadonlyMap<LocatedDiagnostic, ExtraEnd>;
   /** How the `begin` went missing, for each error it explains. */
   readonly missingBegins: ReadonlyMap<LocatedDiagnostic, MissingBegin>;
-  /** These two, the misplaced declarations and the unknown entities. */
+  /** The illegal name each error is the first of: the one that says what is wrong with the name. */
+  readonly illegalNames: ReadonlyMap<LocatedDiagnostic, IllegalName>;
+  /** GHDL's other errors at an illegal name, muted, each with the line of the name. */
+  readonly illegalNameFollowOns: ReadonlyMap<LocatedDiagnostic, number>;
+  /** These three, the misplaced declarations and the unknown entities. */
   readonly all: ReadonlySet<LocatedDiagnostic>;
+}
+
+/** A line whose code (without its comment) ends with `;`: nothing is missing at its end. */
+function endsWithSemicolon(line: string): boolean {
+  return line.replace(/--.*$/, '').trimEnd().endsWith(';');
+}
+
+/**
+ * The illegal name GHDL's caret is on (`on`), or just before, with only spaces
+ * and comments between. Before it on an earlier line only when that line ends
+ * with `;`: then GHDL's `missing ";"` there is the name's doing, while on a line
+ * without one it is a mistake of its own and stays shown.
+ */
+function illegalNameAt(
+  error: LocatedDiagnostic,
+  lines: readonly string[],
+  names: readonly IllegalName[],
+): { readonly name: IllegalName; readonly on: boolean } | undefined {
+  const index = ghdlColumnToIndex(lines[error.line - 1] ?? '', error.column ?? 1);
+  const on = names.find((name) => name.line === error.line && name.start <= index && index < name.end);
+  if (on !== undefined) return { name: on, on: true };
+  const next = nextCodeAfter(lines, error.line, index);
+  const before = next && names.find((name) => name.line === next.line && name.start === next.index);
+  if (before === undefined || (before.line !== error.line && !endsWithSemicolon(lines[error.line - 1] ?? ''))) return undefined;
+  return { name: before, on: false };
+}
+
+/**
+ * Ties each of one file's errors (`errors`, in position order) to the illegal
+ * name it is at: GHDL prints up to four errors for one (`1KHz`), and its words
+ * do not say what is wrong. The first error on the name says it, else the first
+ * just before it; the others are muted. `namesOf` reads the file's illegal
+ * names, only when it has errors.
+ */
+function claimIllegalNames(
+  errors: readonly LocatedDiagnostic[],
+  lines: readonly string[],
+  namesOf: () => readonly IllegalName[],
+  leads: Map<LocatedDiagnostic, IllegalName>,
+  followOnsOf: Map<LocatedDiagnostic, number>,
+): void {
+  if (errors.length === 0) return;
+  const names = namesOf();
+  if (names.length === 0) return;
+  const claims = new Map<IllegalName, { error: LocatedDiagnostic; on: boolean }[]>();
+  for (const error of errors) {
+    const at = illegalNameAt(error, lines, names);
+    if (at === undefined) continue;
+    const claimed = claims.get(at.name) ?? [];
+    claimed.push({ error, on: at.on });
+    claims.set(at.name, claimed);
+  }
+  for (const [name, claimed] of claims) {
+    const lead = (claimed.find((claim) => claim.on) ?? claimed[0]).error;
+    leads.set(lead, name);
+    for (const { error } of claimed) if (error !== lead) followOnsOf.set(error, name.line);
+  }
 }
 
 function ownMistakesOf(
@@ -770,9 +832,15 @@ function ownMistakesOf(
 ): OwnMistakes {
   const extraEnds = new Map<LocatedDiagnostic, ExtraEnd>();
   const missingBegins = new Map<LocatedDiagnostic, MissingBegin>();
+  const illegalNameLeads = new Map<LocatedDiagnostic, IllegalName>();
+  const illegalNameFollowOns = new Map<LocatedDiagnostic, number>();
+  // A package in one file can declare the physical unit another file writes (`2cm`).
+  let units: ReadonlySet<string> | undefined;
+  const unitsOfProject = (): ReadonlySet<string> => (units ??= unitsIn(snapshot.files.map((file) => file.content)));
   for (const { id, content } of snapshot.files) {
     const lines = splitLines(content);
     const errors = located.filter((d) => d.fileId === id && isAdvisable(d)).sort(byPosition);
+    claimIllegalNames(errors, lines, () => illegalNames(content, unitsOfProject()), illegalNameLeads, illegalNameFollowOns);
     const errorLines = new Set(errors.map((d) => d.line));
     const extraByLine = new Map<number, ExtraEnd>();
     errors.forEach((error, i) => {
@@ -787,9 +855,26 @@ function ownMistakesOf(
   }
   const isNamedFromMessage = (d: LocatedDiagnostic): boolean =>
     isMisplacedDeclaration(d.message) || unknownEntity(d.message, entities) !== undefined;
-  const all = new Set([...located.filter(isNamedFromMessage), ...extraEnds.keys(), ...missingBegins.keys()]);
-  return { extraEnds, missingBegins, all };
+  const all = new Set([
+    ...located.filter(isNamedFromMessage),
+    ...extraEnds.keys(),
+    ...missingBegins.keys(),
+    ...illegalNameLeads.keys(),
+  ]);
+  return { extraEnds, missingBegins, illegalNames: illegalNameLeads, illegalNameFollowOns, all };
 }
+
+/**
+ * A name that breaks VHDL's rules (`1KHz`, `_x`, `x_`, `a__b`, `tellerø`),
+ * underlined; pointed at when GHDL's caret is on the line before it.
+ */
+const illegalName: Rule = ({ diagnostic }, project) => {
+  const name = project.own.illegalNames.get(diagnostic);
+  if (name === undefined) return undefined;
+  const headline = adviceText.illegalName(name.text, name.problem);
+  if (name.line !== diagnostic.line) return { headline, relatedLine: name.line };
+  return { headline, span: { start: name.start, end: name.end } };
+};
 
 /** An index, initial value or string length outside its declared range, found by analysis. */
 const rangeError: Rule = ({ diagnostic, file }) => adviseRangeCheck(diagnostic.message, diagnostic.line, file);
@@ -807,9 +892,11 @@ const inputAssigned: Rule = ({ diagnostic, file }, project) =>
 /**
  * Tried in order; the first advice wins. The tables are certain where distance is a
  * guess, so E is first, and the missing package comes before Rule C's "did you mean".
- * The rules read from GHDL's own words and the shape of the code go before all.
+ * The rules read from GHDL's own words and the shape of the code go before all,
+ * and an illegal name, read from the source alone, before those.
  */
 const RULES: readonly Rule[] = [
+  illegalName,
   rangeError,
   typeError,
   inputAssigned,
@@ -845,7 +932,7 @@ function adviceFor(place: Place, project: Project): Advice | undefined {
 function adviseGhdlDiagnostics(located: readonly LocatedDiagnostic[], snapshot: RunSnapshot): AdvisedDiagnostic[] {
   const entities = entitiesOf(snapshot);
   const own = ownMistakesOf(located, snapshot, entities);
-  const muted = followOns(located, own.all);
+  const muted = followOns(located, own);
   const project = projectOf(located, snapshot, muted, entities, own);
   return withQuietInterpretations(withQuietRedefinitions(located)).map((diagnostic) => {
     const file = project.files.get(diagnostic.fileId);

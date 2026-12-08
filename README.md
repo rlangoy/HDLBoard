@@ -176,6 +176,8 @@ Typical uses:
 
 When you open a testbench, the editor splits: the testbench is on the left and the design it drives is on the right. Each pane has its own Play button.
 
+A design without a testbench offers **Create testbench**. In one click it makes `<design>_tb` with a signal for each of the design's ports, the design already connected to them, and comments that show where to write the test. If that name is already taken, it asks for another; if the design's ports cannot be read (for example, a port width set by a macro), the testbench starts empty, with the design to connect shown as a comment.
+
 ### Waveforms of testbench runs
 **Waveform** beside Clear shows what every signal did, in place of the code. If the testbench on screen has not been run yet, the button runs it first and opens the waveform when it is ready.
 
