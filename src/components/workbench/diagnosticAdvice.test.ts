@@ -28,7 +28,8 @@ function headlineFor(snapshot: RunSnapshot, diagnostic: LocatedDiagnostic): stri
 function starterIdentifiers(): string[] {
   const words = EXAMPLE_FILES.filter((file) => file.folder === 'vhdl')
     .flatMap((file) => file.content.split('\n').flatMap((line) => tokenizeVhdlLine(line)))
-    .filter((token) => token.type === 'identifier' && !isReservedWord(token.text))
+    // The highlighter reads `50_000_000` as `50` and `_000_000`: only words that start with a letter are names.
+    .filter((token) => token.type === 'identifier' && /^[a-z]/i.test(token.text) && !isReservedWord(token.text))
     .map((token) => token.text);
   return [...new Set(words)];
 }

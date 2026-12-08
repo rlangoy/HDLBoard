@@ -18,6 +18,7 @@ import {
   type LineMessage,
 } from './diagnosticStore';
 import type { QuickFix } from './diagnosticAdvice';
+import type { IllegalNameProblem } from './illegalNames';
 import { packagePath, useClauseText, type VhdlPackage } from './vhdlPackages';
 import { code } from './codeMarkup';
 
@@ -111,8 +112,24 @@ export const adviceText = {
   missingBegin: (statement: string): string => `Missing ${BEGIN} — insert ${BEGIN} before this ${statement}.`,
   /** The word written where the architecture's `begin` belongs (`begisasa`). */
   misspelledBegin: (word: string): string => `Missing ${BEGIN} — ${code(word)} is probably a misspelled ${BEGIN}.`,
+  /** A name that breaks VHDL's rules for names (illegalNames.ts): what is wrong with it, in one sentence. */
+  illegalName: (name: string, problem: IllegalNameProblem): string => {
+    const notValid = `${code(name)} is not a valid VHDL name`;
+    switch (problem.kind) {
+      case 'startsWithDigit':
+        return `${notValid}: a name must start with a letter, not a digit.`;
+      case 'startsWithUnderscore':
+        return `${notValid}: a name must start with a letter, not ${code('_')}.`;
+      case 'doubleUnderscore':
+        return `${notValid}: two ${code('_')} in a row are not allowed — use a single ${code('_')}.`;
+      case 'endsWithUnderscore':
+        return `${notValid}: a name cannot end with ${code('_')}.`;
+      case 'notAscii':
+        return `${notValid}: ${code(problem.char)} is not allowed — use only the letters a–z, digits and ${code('_')}.`;
+    }
+  },
   /** Rule F. */
-  followOn: (line: number): string => `Probably caused by the error on line ${line} — fix that one first and run again.`,
+  followOn:(line: number): string => `Probably caused by the error on line ${line} — fix that one first and run again.`,
   /** Rule F, on the line of the first error itself. */
   followOnSameLine: (): string => 'Probably caused by the first error on this line — fix that one first and run again.',
 };
