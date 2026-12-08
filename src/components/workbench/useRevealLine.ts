@@ -5,12 +5,20 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { countLines, offsetOfLine, scrollToShow, scrollToShowEnd, visualColumn } from './diagnosticLocation';
 import { measureText } from './symbols/textMetrics';
 
-let revealSeq = 0;
+/**
+ * The last id handed out, kept on `globalThis` rather than in this module: a
+ * Vite hot update runs the module again while the editor keeps the id it last
+ * handled, and a counter started over would hand that id out again (one reveal
+ * skipped) or a lower one (an older request winning).
+ */
+const REVEAL_SEQ = Symbol.for('hdlboard.revealSeq');
 
 /** A fresh `RevealRequest.id`, shared by every source of reveals so the newest always wins. */
 export function nextRevealId(): number {
-  revealSeq += 1;
-  return revealSeq;
+  const holder = globalThis as { [REVEAL_SEQ]?: number };
+  const id = (holder[REVEAL_SEQ] ?? 0) + 1;
+  holder[REVEAL_SEQ] = id;
+  return id;
 }
 
 /** Ask the editor to show a line: `id` changes on every request, so the same line can be revealed twice. */

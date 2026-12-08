@@ -74,6 +74,7 @@ import { SimulationCard, type SimStatus } from './SimulationCard';
 import { ConsoleOutput, type ConsoleLine, type ConsoleLink } from './ConsoleOutput';
 import { appendCapped } from './consoleLines';
 import { UPLOAD_ACCEPT, folderAfterRename, folderForUpload, topAfterDelete } from './fileKinds';
+import { createFileIds, type FileIds } from './fileIds';
 import { fileNameRefusal, incomingFileRefusals, PROJECT_FILE_REASON, UNREADABLE_ZIP_REASON, type RefusedFile } from './fileNameRules';
 import { filesInZip, isZipName, projectFileInZip, zipPathOf, type ZipMember } from './zipUpload';
 import { DEFAULT_SHOWN_FILE, TOP_LEVEL_ENTITY, type VhdlFile } from './files';
@@ -246,9 +247,6 @@ function parentFolder(location: string): string {
   return path.slice(0, path.lastIndexOf('/'));
 }
 
-let nextFileSeq = 1;
-const nextFileId = () => `file-${nextFileSeq++}`;
-
 // How long typing has to pause before the desktop app stores the workspace.
 /**
  * An `ERROR` frame of these stages is a failed compile: open the first error.
@@ -304,6 +302,10 @@ const PAGE_ROOM: Partial<Record<NonNullable<Overlay>, number>> = {
 };
 
 export function Workbench() {
+  // Ids for the files added: in a ref, so a hot update cannot start them over (fileIds.ts).
+  const fileIdsRef = useRef<FileIds | null>(null);
+  const fileIds = (): FileIds => (fileIdsRef.current ??= createFileIds());
+  const nextFileId = (): string => fileIds().next();
   // The boards available here, and the student's last choice, which a fresh workspace starts on.
   const [preferredBoard] = useState(loadPreferredBoard);
   const [freshStart] = useState(() => freshWorkspace(BUILT_IN_CATALOG, preferredBoard));
@@ -340,10 +342,7 @@ export function Workbench() {
         const ws = parseWorkspace(json);
         if (!ws) return;
         // Stored ids like `file-7` must not be handed out again by addFile.
-        for (const f of ws.files) {
-          const seq = /^file-(\d+)$/.exec(f.id);
-          if (seq) nextFileSeq = Math.max(nextFileSeq, Number(seq[1]) + 1);
-        }
+        fileIds().reserve(ws.files.map((f) => f.id));
         setFiles(ws.files);
         setActiveFileId(ws.activeFileId);
         setTopFileId(ws.topFileId);
@@ -1392,7 +1391,8 @@ export function Workbench() {
     }
     const folder = folderForUpload(name);
     if (!folder) return;
-    setFiles((prev) => [...prev, { id: nextFileId(), name, folder, content }]);
+    const id = nextFileId();
+    setFiles((prev) => [...prev, { id, name, folder, content }]);
     setProject((p) => withEntriesLoaded(p, [{ name, content }]));
     appendLog(`Downloaded ${name} from its URL.`, 'success');
   };
