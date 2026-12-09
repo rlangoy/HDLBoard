@@ -26,6 +26,8 @@ export interface WaveSource {
   readonly status: RunWaveStatus;
   /** The file ended inside a record: everything up to the last complete time step is kept. */
   readonly truncated: boolean;
+  /** The run's waveform limit in bytes, when its backend named it (`WAVE-READY`, protocol 11). */
+  readonly limitBytes?: number;
 }
 
 export interface WaveformData {

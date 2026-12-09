@@ -16,17 +16,30 @@ export function isOwnDumpNotice(line: string, waveFile: string): boolean {
   return line.trim() === `VCD info: dumpfile ${waveFile} opened for output.`;
 }
 
-function sizeText(bytes: number): string {
-  return bytes % MIB === 0 ? `${bytes / MIB} MiB` : `${(bytes / MIB).toFixed(1)} MiB`;
+/**
+ * A waveform limit as the student reads it (docs/impl_wave_limit_slider.md): whole MiB as
+ * `16 MiB`, any other size exactly, in bytes – never a rounded `0.0 MiB`. The page's copy is
+ * `src/components/waveform/waveLimit.ts`; the two must agree.
+ */
+export function limitText(bytes: number): string {
+  if (bytes > 0 && bytes % MIB === 0) return `${bytes / MIB} MiB`;
+  return `${String(bytes).replace(/\B(?=(\d{3})+$)/g, ',')} bytes`;
 }
 
-/** Why a run was stopped by the size guard, and what to do about it (§ 7.5). */
+/** Why the size guard stopped a run, and what to do about it (§ 7.5). */
 export function sizeLimitMessage(maxBytes: number): string {
   return (
-    `The waveform got too large (${sizeText(maxBytes)}), so the simulation was stopped there. ` +
-    'Your testbench probably never ends – a clock process that runs forever. ' +
-    'End it with std.env.stop; (VHDL-2008) or $finish; (Verilog) when the test is done.'
+    `The waveform passed the ${limitText(maxBytes)} limit, so the simulation was stopped there. ` +
+    'A testbench that never ends can cause this: end it with std.env.stop; (VHDL-2008) or $finish; (Verilog) when the test is done.'
   );
+}
+
+/**
+ * A run that the guard did not stop, but whose waveform ended up over the limit: it passed
+ * the limit between two checks. Says nothing of how the run ended – its own report does.
+ */
+export function overLimitMessage(maxBytes: number): string {
+  return `The waveform passed the ${limitText(maxBytes)} limit and is marked as too large.`;
 }
 
 /** A run with the student's own `$dumpfile` that left no file HDLBoard can show (§ 7.3). */

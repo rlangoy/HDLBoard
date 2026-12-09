@@ -68,6 +68,7 @@ import { UpgradeLimiter } from './rateLimit.js';
 import { EXPLAINED_REFUSALS_PER_MINUTE, readWsLimits, TOO_MANY_CONNECTIONS_TEXT, tooManyConnectionsLogLine, type WsLimits } from './wsLimits.js';
 import { MAX_CLIENT_FRAME_BYTES } from './frameLimits.js';
 import { ClientConnection, refuseBusy, type ConnectionContext } from './clientConnection.js';
+import { resolveWaveLimits } from './wave/waveLimits.js';
 
 const WSPATH = '/hdlsim';
 // The path's name from when GHDL was the only simulator; still accepted so an
@@ -130,6 +131,12 @@ export interface BackendOptions {
   githubSignInsPerMinute?: number;
   /** WebSocket abuse limits; defaults read from HDL_WS_* settings (docs/HOSTING.md). */
   wsLimits?: Partial<WsLimits>;
+  /**
+   * How large a waveform a client may ask for with `WAVE-LIMIT`, in bytes: the desktop app's
+   * slider (docs/impl_wave_limit_slider.md). An administrator's `HDL_MAX_WAVE_BYTES` caps it.
+   * Omitted, no request passes the server's own limit. Invalid, the backend does not start.
+   */
+  maxWaveRequestBytes?: number;
   /** The clock sessions' ages are measured on, in ms. Defaults to `Date.now`; tests move it. */
   now?: () => number;
   /**
@@ -266,6 +273,7 @@ export function startBackend(opts: BackendOptions = {}): BackendHandle {
   // Budgets refill on a clock that never jumps; tests move `now` instead.
   const monotonicNow = opts.now ?? (() => performance.now());
   const wsLimits = readWsLimits(opts.wsLimits);
+  const waveLimits = resolveWaveLimits(opts.maxWaveRequestBytes);
   const upgrades = new UpgradeLimiter({ perMinute: wsLimits.upgradesPerMinute, now: monotonicNow });
   const refusalLogLines = new UpgradeLimiter({ perMinute: REFUSAL_LOG_LINES_PER_MINUTE, now: monotonicNow });
   const explainedRefusals = new UpgradeLimiter({ perMinute: EXPLAINED_REFUSALS_PER_MINUTE, now: monotonicNow });
@@ -383,6 +391,7 @@ export function startBackend(opts: BackendOptions = {}): BackendHandle {
     now,
     monotonicNow,
     onEnded: (connection) => connections.delete(connection),
+    waveLimits,
   };
 
   /** Closes the connection the policy picks for `newcomer`; false when it picks none. */

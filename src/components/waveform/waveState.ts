@@ -75,7 +75,9 @@ const HANDLERS: Handlers = {
   fetching: (state, event) => ({ ...state, loading: event.run, error: null }),
   // A stopped or replaced run's waveform is never shown (W10). Its end is set once, here, for its own run.
   parsed: (state, event) =>
-    event.run !== state.ready?.run ? state : { ...state, data: withRunEnd(event.data, state.ready.endFs), dataRun: event.run, loading: null, stale: false },
+    event.run !== state.ready?.run
+      ? state
+      : { ...state, data: withRunLimit(withRunEnd(event.data, state.ready.endFs), state.ready.limit), dataRun: event.run, loading: null, stale: false },
   failed: (state, event) => (event.run !== state.ready?.run ? state : { ...state, loading: null, error: event.message }),
   none: (state, event) => (event.run !== state.loading ? state : { ...state, loading: null, error: GONE_NOTE }),
   open: (state) => ({ ...state, open: true, unseen: false }),
@@ -93,6 +95,11 @@ export function withRunEnd(data: WaveformData, endFs: number | undefined): Wavef
   if (endFs === undefined || !(data.tickFs > 0)) return data;
   const end = Math.ceil(endFs / data.tickFs);
   return Number.isFinite(end) && end > data.endTime ? { ...data, endTime: end } : data;
+}
+
+/** The run's limit kept with its data, so a waveform still on screen keeps its own run's limit (docs/impl_wave_limit_slider.md). */
+export function withRunLimit(data: WaveformData, limitBytes: number | undefined): WaveformData {
+  return limitBytes === undefined ? data : { ...data, source: { ...data.source, limitBytes } };
 }
 
 export function waveReducer(state: WaveState, event: WaveEvent): WaveState {

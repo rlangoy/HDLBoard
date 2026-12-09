@@ -4,7 +4,9 @@
 import { PageCard } from '../page/PageCard';
 import { DESIGN_CHECK_TEXT } from '../simOnly/designCheckText';
 import type { DesignCheckMode } from '../simOnly/types';
+import { MIB, limitText, WAVE_LIMIT_MAX_MIB, WAVE_LIMIT_MIN_MIB, WAVE_LIMIT_STEP_MIB } from '../../waveform/waveLimit';
 import { ChoiceCard, ChoiceList, type Choice } from './ChoiceCard';
+import { SettingSlider } from './SettingSlider';
 import { SettingSwitch } from './SettingSwitch';
 import type { Setting } from './settingsSections';
 
@@ -15,6 +17,8 @@ export interface SimulationSectionProps {
   toolCheck?: Setting<boolean>;
   /** Waveforms are recorded for testbench runs (docs/waveform_viewer_spec.md FR-1); on by default. */
   recordWaves: Setting<boolean>;
+  /** The waveform size limit in MiB, 16 to 128: the desktop app's only (docs/impl_wave_limit_slider.md). Omitted, no slider. */
+  waveLimitMib?: Setting<number>;
 }
 
 type ToolCheckChoice = 'quick' | 'tool';
@@ -42,7 +46,7 @@ function designCheckChoices(mode: DesignCheckMode, toolCheck: Setting<boolean> |
 }
 
 /** Settings › Simulation: what a run checks the design for, and what it records. */
-export function SimulationSection({ designCheck, toolCheck, recordWaves }: SimulationSectionProps) {
+export function SimulationSection({ designCheck, toolCheck, recordWaves, waveLimitMib }: SimulationSectionProps) {
   return (
     <>
       {designCheck && <ChoiceCard title={DESIGN_CHECK_TEXT.title} choices={designCheckChoices(designCheck.value, toolCheck)} setting={designCheck} />}
@@ -52,6 +56,17 @@ export function SimulationSection({ designCheck, toolCheck, recordWaves }: Simul
           description="After a testbench run, Waveform beside Clear shows what every signal did. Board simulations do not record waveforms."
           setting={recordWaves}
         />
+        {waveLimitMib && (
+          <SettingSlider
+            label="Waveform size limit"
+            description="Applies the next time you press Start. Larger waveforms need more memory."
+            min={WAVE_LIMIT_MIN_MIB}
+            max={WAVE_LIMIT_MAX_MIB}
+            step={WAVE_LIMIT_STEP_MIB}
+            valueText={(mib) => limitText(mib * MIB)}
+            setting={waveLimitMib}
+          />
+        )}
       </PageCard>
     </>
   );

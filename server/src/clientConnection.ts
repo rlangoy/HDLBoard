@@ -10,6 +10,7 @@
 
 import type { RawData, WebSocket } from 'ws';
 import { decodeClientFrame, encodeServerFrame, type ClientFrame, type ServerFrame } from './protocol.js';
+import type { WaveLimits } from './wave/waveLimits.js';
 import { Session } from './session.js';
 import type { Newcomer, OpenSession } from './sessionLimit.js';
 import { SocketOutput } from './socketOutput.js';
@@ -39,7 +40,10 @@ import {
 // `UART-REFUSED` and `UART-RECV` back (docs/impl_rs232_terminal.md § 6).
 // 10: `VALUES` — a run's last values before its runtime error, for a client that said
 // `HELLO 10` or later (docs/impl_values_at_error.md § 4.6).
-const PROTOCOL_VERSION = '10';
+// 11: `WAVE-LIMIT <bytes>` before RUN asks for a waveform limit, clamped to the backend's allowed
+// ceiling; `WAVE-READY` names the run's limit for a client that said `HELLO 11` or later
+// (docs/impl_wave_limit_slider.md).
+const PROTOCOL_VERSION = '11';
 /**
  * How long a socket told to go gets to close before it is cut. A proxy may hold the close
  * frame back (Render's did: the tab kept a dead socket open), and cutting the connection
@@ -60,6 +64,8 @@ export interface ConnectionContext {
   readonly monotonicNow: () => number;
   /** Called once, when the connection has ended, whichever side ended it. */
   readonly onEnded: (connection: ClientConnection) => void;
+  /** The backend's waveform limits (waveLimits.ts); omitted, each session reads the server's own. */
+  readonly waveLimits?: WaveLimits;
 }
 
 /** An open socket and what it sends through. */
@@ -137,6 +143,8 @@ export class ClientConnection implements OpenSession, Peer {
     RUN: (frame) => this.run(frame),
     STIM: (frame) => this.session.handleStim(frame.steps),
     WAVE: (frame) => this.session.handleWave(frame.on),
+    // An invalid limit is refused at once, and clears the request (docs/impl_wave_limit_slider.md).
+    'WAVE-LIMIT': (frame) => this.session.handleWaveLimit(frame.limit),
     // An invalid board is reported once, by the RUN that follows it (session.ts).
     BOARD: (frame) => this.session.handleBoard(frame.board),
     // Invalid options too: the RUN that follows says why.
@@ -162,7 +170,8 @@ export class ClientConnection implements OpenSession, Peer {
     this.output = boundedOutput(ws, context.limits, this.logAddress);
     const sendBinary = (chunk: Buffer) => this.output.sendBinary(chunk);
     const onCrash = (description: string) => console.error(crashLogLine(this.logAddress, description));
-    this.session = new Session((frame) => this.send(frame), undefined, { sendBinary, now: context.now, onCrash });
+    const waveLimits = context.waveLimits && { maxWaveBytes: context.waveLimits.serverLimit, maxWaveRequestBytes: context.waveLimits.ceiling };
+    this.session = new Session((frame) => this.send(frame), undefined, { sendBinary, now: context.now, onCrash, ...waveLimits });
     this.budget = new MessageBudget(context.limits, context.monotonicNow);
     ws.on('message', (data, isBinary) => this.onMessage(data, isBinary));
     ws.on('ping', (data) => this.onPing(data));

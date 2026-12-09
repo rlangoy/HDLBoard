@@ -87,3 +87,20 @@ describe('the waveform life cycle', () => {
     expect(withRunEnd(ps, undefined)).toBe(ps);
   });
 });
+
+describe('the run’s waveform limit (docs/impl_wave_limit_slider.md)', () => {
+  const PARSED = { endTime: 1, tickFs: 1, source: { format: 'ghw', status: 'size-limit', truncated: false } } as unknown as WaveformData;
+  const limited = (run: number, limit: number): WaveEvent => ({ type: 'ready', ready: { run, format: 'ghw', bytes: 10, status: 'size-limit', limit } });
+
+  test('stays with the data of its own run', () => {
+    const state = play(limited(1, 33554432), { type: 'open' }, { type: 'parsed', run: 1, data: PARSED });
+    expect(state.data?.source.limitBytes).toBe(33554432);
+    // A newer run's offer does not change the waveform still on screen.
+    expect(waveReducer(state, limited(2, 67108864)).data?.source.limitBytes).toBe(33554432);
+  });
+
+  test('is absent when the backend names none', () => {
+    const state = play(ready(1), { type: 'parsed', run: 1, data: PARSED });
+    expect(state.data?.source.limitBytes).toBeUndefined();
+  });
+});

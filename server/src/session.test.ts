@@ -45,7 +45,7 @@ function controlledEngine() {
     },
     startBoardRun: () => assert.fail('these tests only prepare batch runs'),
     startBatchRun: () => {
-      const handle: BatchHandle = { kill: () => {}, done: new Promise(() => {}) };
+      const handle: BatchHandle = { kill: () => true, done: new Promise(() => {}) };
       started.push(handle);
       return handle;
     },
@@ -176,7 +176,7 @@ describe('Session: why a failed run stopped', () => {
       startBoardRun: () => assert.fail('a batch run'),
       startBatchRun: (_plan, run) => {
         for (const line of output) run.onOutput(line);
-        return { kill: () => {}, done: Promise.resolve({ ...exit, timedOut: false }) };
+        return { kill: () => false, done: Promise.resolve({ ...exit, timedOut: false }) };
       },
     };
     const onCrash = (description: string) => logged.push(description);

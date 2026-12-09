@@ -16,7 +16,7 @@ import { useWaveWorker } from './useWaveWorker';
 import { withVerilogMemories } from './verilogMemories';
 import { verilogModulesIn } from './verilogModules';
 import { withVerilogStateNames } from './verilogStates';
-import { loadRecordWaves, loadWaveOpenedOnce, saveRecordWaves, saveWaveOpenedOnce } from './wavePrefs';
+import { loadRecordWaves, loadWaveLimitMib, loadWaveOpenedOnce, saveRecordWaves, saveWaveLimitMib, saveWaveOpenedOnce } from './wavePrefs';
 import { INITIAL_WAVE_STATE, waveReducer, type WaveState } from './waveState';
 
 /** The run's sources and name, as the viewer needs them after the run. */
@@ -32,6 +32,9 @@ export interface Waveform {
   /** Waveforms are recorded for testbench runs (FR-1). */
   readonly recording: boolean;
   setRecording(on: boolean): void;
+  /** The waveform limit chosen on the desktop app's slider, in MiB (docs/impl_wave_limit_slider.md). */
+  readonly limitMib: number;
+  setLimitMib(mib: number): void;
   /** The student has opened a waveform in this browser before (FR-25). */
   readonly openedOnce: boolean;
   /** The handlers `HdlClient` calls with the `WAVE-*` frames. */
@@ -57,7 +60,12 @@ function usePrefs() {
     if (!loadWaveOpenedOnce()) saveWaveOpenedOnce();
     setOpenedOnce(true);
   }, []);
-  return { recording, setRecording, openedOnce, markOpened };
+  const [limitMib, setLimitMibState] = useState(loadWaveLimitMib);
+  const setLimitMib = useCallback((mib: number) => {
+    setLimitMibState(mib);
+    saveWaveLimitMib(mib);
+  }, []);
+  return { recording, setRecording, openedOnce, markOpened, limitMib, setLimitMib };
 }
 
 /**
