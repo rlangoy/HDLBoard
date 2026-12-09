@@ -10,6 +10,25 @@
 ; explicit setting — and the place to change it, in the shortcut's properties.
 !define HDL_TOOL_ARGS '--iverilog-dir "$INSTDIR\resources\iverilog" --ghdl-dir "$INSTDIR\resources\ghdl"'
 
+; The license page, in place of electron-builder's (electron-builder.yml, nsis).
+; "Anyone who uses this computer" on the next page restarts the installer
+; elevated (UAC_RunElevated), and that inner instance starts the wizard over:
+; electron-builder's license page, which only skips for an update, was shown a
+; second time. This one also skips in the inner instance: the license was
+; accepted in the outer one, which waits for it. customWelcomePage is the hook
+; just before where electron-builder's page went.
+!macro customWelcomePage
+  Function hdlSkipLicensePage
+    ${if} ${isUpdated}
+    ${orIf} ${UAC_IsInnerInstance}
+      Abort
+    ${endif}
+  FunctionEnd
+
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE hdlSkipLicensePage
+  !insertmacro MUI_PAGE_LICENSE "${BUILD_RESOURCES_DIR}\installer-license.txt"
+!macroend
+
 !macro hdlRewriteShortcut link
   ; Only a shortcut electron-builder just made (or kept): one the user declined
   ; stays declined.

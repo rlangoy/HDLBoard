@@ -102,8 +102,8 @@ winInstaller/
 │  ├─ build/
 │  │  ├─ icon.ico            generated; safe to delete, build.ps1 remakes it
 │  │  ├─ installerSidebar.bmp  generated; wizard welcome/finish panel
-│  │  ├─ installer.nsh       custom NSIS hook — removes $INSTDIR on uninstall
-│  │  └─ license.txt         HDLBoard + GHDL notices, shown by the installer
+│  │  ├─ installer.nsh       custom NSIS hooks — the license page, shortcuts, removes $INSTDIR on uninstall
+│  │  └─ installer-license.txt  HDLBoard + GHDL notices, the installer's license page
 │  └─ resources/             gitignored — assembled by build.ps1, never hand-edited
 ├─ vendor/ghdl/              gitignored — populated by fetch-ghdl.ps1
 ├─ vendor/iverilog/          gitignored — populated by fetch-iverilog.ps1

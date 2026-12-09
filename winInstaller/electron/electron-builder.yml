@@ -104,7 +104,10 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  license: build/license.txt
+  # The license page is installer.nsh's (customWelcomePage), not `license:` here:
+  # electron-builder's own page showed a second time after "Anyone who uses this
+  # computer", whose elevated restart starts the wizard over. The file must not be
+  # named license.txt or eula.txt, or electron-builder adds its page again by itself.
   # Welcome/finish panel, generated from the project logo by
   # make-assets.cjs. uninstallerSidebar defaults to this same file.
   installerSidebar: build/installerSidebar.bmp
