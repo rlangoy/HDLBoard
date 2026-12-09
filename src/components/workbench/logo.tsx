@@ -23,16 +23,16 @@ const H_PATH = 'M8 8v16h4v-6h8v6h4V8h-4v6h-8V8z';
 export const LOGO_DATA_URI = `data:image/svg+xml;base64,${btoa(logoSvg)}`;
 
 /**
- * The header's two-tone rendering of the same mark: a solid white
+ * The header's two-tone rendering of the same mark (also About's, on its header band): a solid white
  * chip-and-pins silhouette with the "H" cutout filled in black, rather
  * than left as a hole showing the dark header band through it. The two
  * subpaths are the same path data as `hdlboard_logo.svg`, split apart —
  * there the "H" is a real hole (opposite winding direction, one
  * compound path), which only reads correctly against a light backdrop.
  */
-export function HeaderLogo() {
+export function HeaderLogo({ className = 'wb-header__logo' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" className="wb-header__logo" aria-hidden="true">
+    <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
       <path fill="#ffffff" d={CHIP_PATH} />
       <path fill="#000000" d={H_PATH} />
     </svg>

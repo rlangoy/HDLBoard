@@ -65,6 +65,11 @@
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25); /* theme-exempt: shadow */
 }
 
+.wb-dialog__badge--on-band {
+  background: none;
+  box-shadow: none;
+}
+
 .wb-dialog__badge > img,
 .wb-dialog__badge > svg {
   width: 100%;
