@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Rune Langøy
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { HdlClient, SYNTH_ANSWER_WAIT_MS, VALUES_ANSWER_WAIT_MS, busyNotice, parseSynthResult, parseWaveReady } from './hdlClient';
+import { HdlClient, SYNTH_ANSWER_WAIT_MS, VALUES_ANSWER_WAIT_MS, busyNotice, parseSynthResult, parseWaveReady, type RunSettings } from './hdlClient';
 import type { VhdlFile } from './files';
 import { builtInBoard, DEFAULT_BOARD } from '../../boards/boardCatalog';
 import { encodeBoardFrame, encodeV1BoardFrame } from '../../boards/boardFrame';
@@ -67,7 +67,7 @@ const PROJECT: VhdlFile[] = [
 ];
 
 /** What a backend of this release answers HELLO with; a run waits for it. */
-const WELCOME_CURRENT = 'WELCOME 10';
+const WELCOME_CURRENT = 'WELCOME 11';
 
 const lastFrame = (): string => {
   const sent = FakeSocket.last?.sent ?? [];
@@ -241,6 +241,41 @@ describe('HdlClient and waveforms (docs/waveform_viewer_spec.md § 7.4)', () => 
     expect(parseWaveReady('3 ghw 2420 complete')).toEqual({ run: 3, format: 'ghw', bytes: 2420, status: 'complete' });
     expect(parseWaveReady('3 ghw 2420 complete 3e14')).toEqual({ run: 3, format: 'ghw', bytes: 2420, status: 'complete' });
     expect(parseWaveReady('3 ghw 2420 complete 1000000000000000000000')?.endFs).toBe(1e21);
+  });
+
+  test("WAVE-READY's limit (protocol 11): a sixth field, read strictly", () => {
+    const ready = { run: 3, format: 'ghw', bytes: 2420, status: 'size-limit' };
+    expect(parseWaveReady('3 ghw 2420 size-limit - 16777216')).toEqual({ ...ready, limit: 16777216 });
+    expect(parseWaveReady('3 ghw 2420 size-limit 300000000000000 33554432')).toEqual({ ...ready, endFs: 300e12, limit: 33554432 });
+    expect(parseWaveReady('3 ghw 2420 size-limit - 0')).toEqual({ ...ready, limit: 0 });
+    for (const bad of ['- x', '- 1.5', '3e14 16', '- 99999999999999999', '- 16 7']) {
+      expect(parseWaveReady(`3 ghw 2420 size-limit ${bad}`), bad).toBeUndefined();
+    }
+  });
+
+  /** The frames a run sends before its RUN, to a backend that answered `welcome`. */
+  function framesBeforeRun(settings: Partial<RunSettings>, welcome = WELCOME_CURRENT): string[] {
+    new HdlClient('ws://test', recordingHandlers()).run(PROJECT, 'top.vhd', null, { recordWave: true, board: DEFAULT_BOARD.ports, ...settings });
+    FakeSocket.last?.receive(welcome);
+    return (FakeSocket.last?.sent ?? []).filter((frame) => frame.startsWith('WAVE'));
+  }
+
+  test('WAVE-LIMIT goes beside WAVE when the page asks for a limit (the desktop app)', () => {
+    expect(framesBeforeRun({ waveLimitBytes: 33554432 })).toEqual(['WAVE on', 'WAVE-LIMIT 33554432']);
+  });
+
+  test('no WAVE-LIMIT from a page that asks for none (a browser), nor to a backend before protocol 11', () => {
+    expect(framesBeforeRun({})).toEqual(['WAVE on']);
+    expect(framesBeforeRun({ waveLimitBytes: 33554432 }, 'WELCOME 10')).toEqual(['WAVE on']);
+  });
+
+  test('the limit reaches the waveform handlers with its offer', () => {
+    const wave = waveHandlers();
+    const client = new HdlClient('ws://test', { ...recordingHandlers(), wave });
+    client.run(PROJECT, 'top.vhd', null, { recordWave: true, board: DEFAULT_BOARD.ports });
+    FakeSocket.last?.receive(WELCOME_CURRENT);
+    FakeSocket.last?.receive('WAVE-READY 1 ghw 2420 size-limit - 33554432');
+    expect(wave.onReady).toHaveBeenCalledWith({ run: 1, format: 'ghw', bytes: 2420, status: 'size-limit', limit: 33554432 });
   });
 
   test('a run of a closed session is gone: nothing is asked of the next session', () => {
@@ -701,7 +736,7 @@ describe('the values at a runtime error (protocol 10)', () => {
     FakeSocket.initialState = FakeSocket.CONNECTING;
     new HdlClient('ws://test', recordingHandlers()).run(PROJECT, 'top.vhd', null, { recordWave: false, board: DEFAULT_BOARD.ports });
     FakeSocket.last?.open();
-    expect(FakeSocket.last?.sent[0]).toBe('HELLO 10');
+    expect(FakeSocket.last?.sent[0]).toBe('HELLO 11');
   });
 
   test('keeps the stopped run\'s socket open until they come, hands them on, then closes it', () => {

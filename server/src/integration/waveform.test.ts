@@ -193,7 +193,7 @@ describe('waveforms of VHDL testbench runs', { skip: ghdl.skip }, () => {
       const ready = waveReady(frames);
       assert.equal(ready.status, 'size-limit');
       assert.ok(ready.bytes > TEST_MAX_WAVE_BYTES);
-      assert.ok(logs(frames).some((text) => /too large/.test(text) && /std\.env\.stop/.test(text)));
+      assert.ok(logs(frames).some((text) => /so the simulation was stopped there/.test(text) && /std\.env\.stop/.test(text)));
       assert.deepEqual(frames[frames.length - 1], { verb: 'DONE', reason: 'stopped' });
       const file = await fetchWave(client, ready.run);
       assert.ok(file !== 'none' && file.subarray(0, 9).toString('latin1') === 'GHDLwave\n');
@@ -218,6 +218,52 @@ describe('waveforms of VHDL testbench runs', { skip: ghdl.skip }, () => {
       assert.equal(ready.status, 'stopped');
       assert.ok(ready.run > firstRun);
       assert.equal(await fetchWave(client, firstRun), 'none');
+    });
+  });
+});
+
+describe('the desktop waveform limit, end to end (docs/impl_wave_limit_slider.md)', { skip: ghdl.skip }, () => {
+  let backend: TestBackend;
+  const savedLimit = process.env.HDL_MAX_WAVE_BYTES;
+  const CEILING = 300_000;
+  before(async () => {
+    delete process.env.HDL_MAX_WAVE_BYTES;
+    backend = await startTestBackend({ ghdlExe: ghdl.exe ?? undefined, maxWaveRequestBytes: CEILING });
+  });
+  after(async () => {
+    await backend.stop();
+    if (savedLimit !== undefined) process.env.HDL_MAX_WAVE_BYTES = savedLimit;
+  });
+
+  /** A never-ending run with `WAVE-LIMIT <request>` before it, from a client that said HELLO 11. */
+  async function limitedRun(client: WsTestClient, request: number) {
+    client.sendFrame({ verb: 'HELLO', version: '11' });
+    client.sendFrame({ verb: 'WAVE-LIMIT', limit: { ok: true, bytes: request } });
+    return waveReady(await runToEnd(client, { files: vhdl('forever_tb.vhd', FOREVER_TB), topFile: 'forever_tb.vhd', wave: true }));
+  }
+
+  test("the guard stops the run at the requested limit, which WAVE-READY names", async () => {
+    await withSession(backend.port, async (client) => {
+      const ready = await limitedRun(client, 100_000);
+      assert.equal(ready.status, 'size-limit');
+      assert.equal(ready.limit, 100_000);
+      assert.ok(ready.bytes > 100_000);
+    });
+  });
+
+  test('a request above the allowed ceiling is clamped to it', async () => {
+    await withSession(backend.port, async (client) => {
+      const ready = await limitedRun(client, 999_999_999);
+      assert.equal(ready.limit, CEILING);
+      assert.ok(ready.bytes > CEILING);
+    });
+  });
+
+  test('an invalid WAVE-LIMIT is refused at once', async () => {
+    await withSession(backend.port, async (client) => {
+      client.send('WAVE-LIMIT 0');
+      const error = await client.until((frame) => frame.verb === 'ERROR', RUN_TIMEOUT_MS);
+      assert.deepEqual(error, { verb: 'ERROR', stage: 'protocol', text: 'WAVE-LIMIT requires a positive whole number of bytes, got: "0"' });
     });
   });
 });

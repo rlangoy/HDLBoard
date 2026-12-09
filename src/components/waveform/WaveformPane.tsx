@@ -24,6 +24,7 @@ import type { Waveform } from './useWaveform';
 import type { SavedViews } from './useSavedView';
 import { useWaveView, type WaveFocus, type WaveView } from './useWaveView';
 import type { ViewMemory } from './viewSetup';
+import { desktopBridge } from '../workbench/desktop';
 import { WaveCanvas } from './WaveCanvas';
 import { AXIS_HEIGHT, ROW_HEIGHT } from './waveDraw';
 import { ColumnResizer, useNamesWidth } from './ColumnResizer';
@@ -423,7 +424,7 @@ export function WaveformPane(props: WaveformPaneProps) {
   return (
     <section ref={paneRef} className="wv-pane" aria-label="Waveform" tabIndex={-1} onKeyDown={usePaneKeys(keyTargets)} onClick={() => closeMenu()}>
       <PaneHeader report={figures.report} toolbar={toolbar} cursorControls={cursorControls} />
-      <WaveNotes notes={notesFor(waveform.state, data)} />
+      <WaveNotes notes={notesFor(waveform.state, data, desktopBridge() ? { sliderMib: waveform.limitMib } : undefined)} />
       {helpOpen && <WaveHelp onClose={() => setHelpOpen(false)} />}
       {data === null ? (
         <div className="wv-empty">{emptyText(waveform, showLoading)}</div>

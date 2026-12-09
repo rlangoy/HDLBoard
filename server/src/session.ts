@@ -40,7 +40,7 @@ import { DEFAULT_COMPILER_OPTIONS, type CompilerOptions, type DecodedCompilerOpt
 import { describeStimFields, sameStimMeaning, stateLength, stimLength } from './engines/boardShape.js';
 import type { DecodedBoard } from './boardFrame.js';
 import {
-  type ErrorStage, type ServerFrame, type StimStep, type SynthCheckRequest, type VhdlFileInput, type WaveFormat, type WaveStatus,
+  type DecodedWaveLimit, type ErrorStage, type ServerFrame, type StimStep, type SynthCheckRequest, type VhdlFileInput, type WaveFormat, type WaveStatus,
 } from './protocol.js';
 import {
   crashBeyondReport,
@@ -58,7 +58,8 @@ import { MAX_WAVE_BYTES, SYNTH_TIMEOUT_MS, VALUES_TIMEOUT_MS, WAVE_CHECK_MS, rea
 import { SessionSynthCheck } from './sessionSynthCheck.js';
 import { SERVER_SYNTH_SLOTS, type SynthSlots } from './synthCheck.js';
 import { SERVER_VALUES_SLOTS, SessionValues, VALUES_PROTOCOL } from './values/sessionValues.js';
-import { isOwnDumpNotice, OWN_DUMP_MISSING_MESSAGE, sizeLimitMessage } from './wave/waveConsole.js';
+import { isOwnDumpNotice, overLimitMessage, OWN_DUMP_MISSING_MESSAGE, sizeLimitMessage } from './wave/waveConsole.js';
+import { runWaveLimit, WAVE_LIMIT_PROTOCOL, type WaveLimits } from './wave/waveLimits.js';
 import { sendWaveFile, type WaveSink } from './wave/waveTransfer.js';
 
 /** What a `RUN` after an invalid `BOARD` frame is told (docs/board_io_config_spec.md § 8.2). */
@@ -197,7 +198,10 @@ function pinStates({ uart }: RunPlan): UartRunPins {
 export interface SessionOptions {
   /** Binary frames: a waveform's gzip content between WAVE-BEGIN and WAVE-END. */
   readonly sendBinary?: WaveSink['sendBinary'];
+  /** The server limit: a run's waveform limit when its client asks for none. Defaults to `HDL_MAX_WAVE_BYTES`. */
   readonly maxWaveBytes?: number;
+  /** The allowed ceiling of a `WAVE-LIMIT` request (waveLimits.ts); defaults to the server limit. */
+  readonly maxWaveRequestBytes?: number;
   readonly waveCheckMs?: number;
   readonly vhdlWaveFormat?: WaveFormat;
   /** The clock `idleSince` is read on, in ms. Defaults to `Date.now`; tests move it. */
@@ -232,6 +236,12 @@ function synthLimitsOf(options: SessionOptions): { readonly timeoutMs: number; r
   return { timeoutMs: options.synthTimeoutMs ?? readIntSetting(SYNTH_TIMEOUT_MS), slots: options.synthSlots ?? SERVER_SYNTH_SLOTS };
 }
 
+/** The waveform limits the options give, else the server's own, which no request passes (waveLimits.ts). */
+function waveLimitsOf(options: SessionOptions): WaveLimits {
+  const serverLimit = options.maxWaveBytes ?? readIntSetting(MAX_WAVE_BYTES);
+  return { serverLimit, ceiling: options.maxWaveRequestBytes ?? serverLimit };
+}
+
 /** The cap the options give, even an explicit undefined (no cap), else the host's. */
 function memoryCapOf(options: SessionOptions): number | undefined {
   return 'memoryCapMb' in options ? options.memoryCapMb : readMemoryCapMb();
@@ -246,6 +256,8 @@ interface RunWave {
   readonly fileName: string;
   /** The student's own `$dumpfile` wrote it, not HDLBoard. */
   readonly own: boolean;
+  /** The size this run's waveform may reach (docs/impl_wave_limit_slider.md): its RUN's snapshot. */
+  readonly maxBytes: number;
   /** Set once the run has ended; only then is the file offered. */
   status?: WaveStatus;
   /**
@@ -324,12 +336,18 @@ export class Session {
   /** Numbers each batch start's waveform; never reused within a session (W10). */
   private waveSeq = 0;
   private waveWatchdog: NodeJS.Timeout | null = null;
-  /** The size guard stopped the current run (§ 7.5). */
-  private waveLimitHit = false;
+  /** The size guard's kill stopped the current run, still running when it came (§ 7.5). */
+  private guardKilled = false;
+  /** The limit the client asked for with `WAVE-LIMIT`; sticky, like `WAVE`. Undefined: the server's own. */
+  private waveLimitRequest: number | undefined;
+  /** The waveform limit of the prepared run: its RUN's snapshot, which `RESET` reuses, beside `plan`. */
+  private planWaveLimit = 0;
+  /** The client reads the limit in `WAVE-READY` (protocol 11). */
+  private clientReadsWaveLimit = false;
   private readonly sendBinary: WaveSink['sendBinary'];
   /** The waveform transfer under way: resolves when it has ended. One at a time, so frames never mix. */
   private waveSending: Promise<void> | null = null;
-  private readonly maxWaveBytes: number;
+  private readonly waveLimits: WaveLimits;
   private readonly waveCheckMs: number;
   private readonly vhdlWaveFormat: WaveFormat;
   private readonly now: () => number;
@@ -367,7 +385,7 @@ export class Session {
     this.chooseEngine = chooseEngine;
     this.dir = mkdtempSync(join(tmpdir(), 'hdl-board-'));
     this.sendBinary = options.sendBinary ?? (() => {});
-    this.maxWaveBytes = options.maxWaveBytes ?? readIntSetting(MAX_WAVE_BYTES);
+    this.waveLimits = waveLimitsOf(options);
     this.waveCheckMs = options.waveCheckMs ?? readIntSetting(WAVE_CHECK_MS);
     this.vhdlWaveFormat = options.vhdlWaveFormat ?? readVhdlWaveFormat();
     this.now = options.now ?? Date.now;
@@ -378,9 +396,13 @@ export class Session {
     this.values = new SessionValues({ send, ...valuesLimitsOf(options) });
   }
 
-  /** `HELLO <version>`: a client that reads `VALUES` gets the values at a runtime error (protocol 10). */
+  /**
+   * `HELLO <version>`: a client that reads `VALUES` gets the values at a runtime error (protocol 10);
+   * one that reads it gets the run's limit in `WAVE-READY` (protocol 11).
+   */
   handleHello(version: string): void {
     this.values.enabled = Number(version) >= VALUES_PROTOCOL;
+    this.clientReadsWaveLimit = Number(version) >= WAVE_LIMIT_PROTOCOL;
   }
 
   /** Every state change goes through here, so `idleSince` cannot miss the end of a run. */
@@ -463,6 +485,16 @@ export class Session {
   /** `WAVE on|off`: whether the next batch run records a waveform (docs/waveform_viewer_spec.md § 7.1). */
   handleWave(on: boolean): void {
     this.waveRequested = on;
+  }
+
+  /**
+   * `WAVE-LIMIT <bytes>`: the waveform limit the next runs ask for (docs/impl_wave_limit_slider.md),
+   * clamped to the allowed ceiling when a run starts. An invalid one clears the request, so the
+   * next run gets the server's own limit, never an earlier value, and is refused at once.
+   */
+  handleWaveLimit(decoded: DecodedWaveLimit): void {
+    this.waveLimitRequest = decoded.ok ? decoded.bytes : undefined;
+    if (!decoded.ok) this.send({ verb: 'ERROR', stage: 'protocol', text: decoded.reason });
   }
 
   /** `BOARD`: the port names of the next runs. An invalid one is not answered here: the next RUN is refused with its reason. */
@@ -559,13 +591,13 @@ export class Session {
   /** The waveform this batch start records, named for this start (W10), or null. */
   private beginWave(plan: RunPlan): RunWave | null {
     this.clearWave();
-    this.waveLimitHit = false;
+    this.guardKilled = false;
     const planned = plan.wave;
     if (planned === undefined || planned.unusableOwnDump) return null;
     const run = ++this.waveSeq;
     const own = planned.ownFile !== undefined;
     const fileName = planned.ownFile ?? `wave-${run}.${planned.format}`;
-    this.wave = { run, format: planned.format, fileName, own };
+    this.wave = { run, format: planned.format, fileName, own, maxBytes: this.planWaveLimit };
     return this.wave;
   }
 
@@ -582,10 +614,10 @@ export class Session {
     this.stopWaveWatchdog();
     this.waveWatchdog = setInterval(() => {
       if (this.wave !== wave || this.batchRun !== handle) return this.stopWaveWatchdog();
-      if ((this.waveBytes(wave) ?? 0) <= this.maxWaveBytes) return;
+      if ((this.waveBytes(wave) ?? 0) <= wave.maxBytes) return;
       this.stopWaveWatchdog();
-      this.waveLimitHit = true;
-      handle.kill();
+      // A kill that came too late (the run had already ended) decided nothing: the run keeps its own outcome.
+      this.guardKilled = handle.kill();
     }, this.waveCheckMs);
   }
 
@@ -611,7 +643,8 @@ export class Session {
     wave.status = status;
     // GHW alone has no end stamp: a VCD ends where its writer stopped, which an own dump may do early.
     const endFs = wave.format === 'ghw' ? wave.endFs : undefined;
-    this.send({ verb: 'WAVE-READY', run: wave.run, format: wave.format, bytes, status, ...(endFs !== undefined && { endFs }) });
+    const limit = this.clientReadsWaveLimit ? { limit: wave.maxBytes } : {};
+    this.send({ verb: 'WAVE-READY', run: wave.run, format: wave.format, bytes, status, ...(endFs !== undefined && { endFs }), ...limit });
   }
 
   async handleRun(files: VhdlFileInput[], topFile?: string, runTarget?: string): Promise<void> {
@@ -630,6 +663,8 @@ export class Session {
       return;
     }
     const { board, compilerOptions, uart } = settings;
+    // Before the first await: a WAVE-LIMIT that comes while this run compiles is for the next one.
+    const waveLimit = runWaveLimit(this.waveLimits, this.waveLimitRequest);
 
     const engine = this.chooseEngine(topFile);
     const refusal = refusalBeforeCompile(files, topFile, engine);
@@ -657,18 +692,20 @@ export class Session {
       return;
     }
     this.runUart = uart;
-    this.startPrepared(engine, prepared);
+    this.startPrepared(engine, prepared, waveLimit);
     this.synthCheck.start(synth, { engine, prepared, files });
   }
 
   /** A finished compile: its failure, or the run it prepared. */
-  private startPrepared(engine: SimEngine, prepared: PrepareResult): void {
+  private startPrepared(engine: SimEngine, prepared: PrepareResult, waveLimit: number): void {
     if (!prepared.ok) {
       this.failRun(prepared.stage, prepared.text);
       return;
     }
     this.engine = engine;
+    // Together: `RESET` restarts this plan with this limit.
     this.plan = prepared.plan;
+    this.planWaveLimit = waveLimit;
     for (const message of prepared.plan.messages) this.send({ verb: 'LOG', text: message });
     if (prepared.plan.mode === 'batch') this.startBatchRun(engine, prepared.plan);
     else this.startRun(engine, prepared.plan);
@@ -1134,14 +1171,48 @@ export class Session {
     });
   }
 
-  /** How a batch run that ended on its own – or was ended by the size guard – is reported. */
-  private reportBatchEnd(engine: SimEngine, plan: RunPlan, { code, timedOut, stderr, signal }: BatchResult): void {
-    // A run that ended by itself – passing or failing – closed its waveform normally.
-    this.announceWave(this.waveLimitHit ? 'size-limit' : timedOut ? 'timeout' : 'complete');
-    if (this.waveLimitHit) {
-      this.send({ verb: 'LOG', text: sizeLimitMessage(this.maxWaveBytes) });
+  /**
+   * Whether the run's waveform ended up over its limit: also when it passed the limit between
+   * two of the guard's checks and the run ended first (docs/impl_wave_limit_slider.md).
+   */
+  private waveOverLimit(): boolean {
+    const wave = this.wave;
+    return wave !== null && (this.waveBytes(wave) ?? 0) > wave.maxBytes;
+  }
+
+  /**
+   * The waveform status of a batch run that ended on its own or by the size guard. A waveform over
+   * its limit is marked so. A client older than protocol 11 reads `size-limit` as "the simulation
+   * was stopped", so a run that ended by itself is not marked so for it: it gets the status it got
+   * before, when the guard missed. A run that ended by itself – passing or failing – closed its
+   * waveform normally.
+   */
+  private batchWaveStatus(overLimit: boolean, timedOut: boolean): WaveStatus {
+    if (this.guardKilled || (overLimit && this.clientReadsWaveLimit)) return 'size-limit';
+    return timedOut ? 'timeout' : 'complete';
+  }
+
+  /**
+   * How a batch run that ended on its own – or was ended by the size guard – is reported. The
+   * run's outcome is the guard's only when its kill stopped a process still running, whatever exit
+   * code the dying simulator chose.
+   */
+  private reportBatchEnd(engine: SimEngine, plan: RunPlan, result: BatchResult): void {
+    const limit = this.wave?.maxBytes ?? 0;
+    const overLimit = this.guardKilled || this.waveOverLimit();
+    this.announceWave(this.batchWaveStatus(overLimit, result.timedOut));
+    if (this.guardKilled) {
+      this.send({ verb: 'LOG', text: sizeLimitMessage(limit) });
       this.send({ verb: 'DONE', reason: 'stopped' });
-    } else if (timedOut) {
+      return;
+    }
+    if (overLimit) this.send({ verb: 'LOG', text: overLimitMessage(limit) });
+    this.reportOwnOutcome(engine, plan, result);
+  }
+
+  /** How a batch run ended by itself, or by its timeout: completed, failed or timed out. */
+  private reportOwnOutcome(engine: SimEngine, plan: RunPlan, { code, timedOut, stderr, signal }: BatchResult): void {
+    if (timedOut) {
       this.send({
         verb: 'ERROR',
         stage: 'runtime',

@@ -52,7 +52,7 @@ function fakeEngine(mode: 'board' | 'batch' = 'board', uart: RunPlan['uart'] = {
       let resolve: (value: { code: number; timedOut: boolean; stderr: string }) => void = () => {};
       const done = new Promise<{ code: number; timedOut: boolean; stderr: string }>((r) => (resolve = r));
       runs.push({ files: { input: '', output: '', heartbeat: '' }, exit: (code) => resolve({ code, timedOut: false, stderr: '' }) });
-      return { kill: () => {}, done };
+      return { kill: () => true, done };
     },
   };
   return { engine, runs, requests, dir: () => dir };

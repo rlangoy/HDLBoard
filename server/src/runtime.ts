@@ -198,7 +198,12 @@ export interface BatchResult {
 }
 
 export interface BatchHandle {
-  kill(): void;
+  /**
+   * Ends the run. True when that stopped a process still running; false when it had
+   * already exited or its timeout had already ended it, so the kill decided nothing
+   * (docs/impl_wave_limit_slider.md, the size guard's outcome).
+   */
+  kill(): boolean;
   /** Resolves once, when the process exits — on its own, or via `kill()`. */
   done: Promise<BatchResult>;
 }
@@ -333,7 +338,9 @@ export function createBatchHandle(
   return {
     kill: () => {
       clearTimeout(timer);
+      const running = !timedOut && child.exitCode === null && child.signalCode === null;
       terminate(child);
+      return running;
     },
     done,
   };

@@ -99,8 +99,26 @@ describe('createBatchHandle', () => {
 
   test('stops the process when killed, without reporting a timeout', async () => {
     const handle = createBatchHandle(spawnNode('setInterval(() => {}, 1000);'), () => {}, WAIT_MS);
-    handle.kill();
+    assert.equal(handle.kill(), true);
     const result = await handle.done;
     assert.equal(result.timedOut, false);
+  });
+});
+
+describe('createBatchHandle: whether a kill decided the outcome (docs/impl_wave_limit_slider.md)', () => {
+  test('false once the process has exited on its own', async () => {
+    const child = spawnNode('');
+    const handle = createBatchHandle(child, () => {}, WAIT_MS);
+    await firstValue<unknown>((deliver) => child.once('exit', deliver));
+    assert.equal(handle.kill(), false);
+    assert.equal((await handle.done).code, 0);
+  });
+
+  test('false once the timeout has ended the process', async () => {
+    const child = spawnNode('setInterval(() => {}, 1000);');
+    const handle = createBatchHandle(child, () => {}, SHORT_TIMEOUT_MS);
+    await delay(SHORT_TIMEOUT_MS + 100);
+    assert.equal(handle.kill(), false);
+    assert.equal((await handle.done).timedOut, true);
   });
 });

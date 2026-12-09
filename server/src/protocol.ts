@@ -101,6 +101,9 @@ export const UART_REFUSALS = ['idle', 'busy'] as const;
 export type UartRefusal = (typeof UART_REFUSALS)[number];
 const isUartRefusal = (word: string): word is UartRefusal => (UART_REFUSALS as readonly string[]).includes(word);
 
+/** A `WAVE-LIMIT` request: its bytes, or why it is invalid – decoded either way, so the session can clear the request. */
+export type DecodedWaveLimit = { readonly ok: true; readonly bytes: number } | { readonly ok: false; readonly reason: string };
+
 export type ClientFrame =
   | { verb: 'HELLO'; version: string }
   // `topFile`: the submitted file whose declared entity should be
@@ -121,6 +124,8 @@ export type ClientFrame =
   | { verb: 'STIM'; steps: readonly StimStep[] }
   // Whether the next batch run records a waveform (docs/waveform_viewer_spec.md § 7.1).
   | { verb: 'WAVE'; on: boolean }
+  // The waveform limit the next batch runs ask for, in bytes (protocol 11, docs/impl_wave_limit_slider.md).
+  | { verb: 'WAVE-LIMIT'; limit: DecodedWaveLimit }
   // Asks for the waveform of run `run`; answered with WAVE-BEGIN … WAVE-END, or WAVE-NONE (§ 7.4).
   | { verb: 'WAVE-GET'; run: number }
   // A synthesis check of the next RUN's hardware top (protocol 8); it holds for that RUN only.
@@ -143,8 +148,9 @@ export type ServerFrame =
   // A run wrote a waveform; sent before its DONE/ERROR (§ 7.4). `bytes`: its size on disk.
   // `endFs`: the latest simulated time the run's output named, when one did – a GHW file
   // stops at its last change (docs/impl_testbench_run_fixes.md § 3). A fifth field, so a
-  // client that reads four ignores it.
-  | { verb: 'WAVE-READY'; run: number; format: WaveFormat; bytes: number; status: WaveStatus; endFs?: number }
+  // client that reads four ignores it. `limit`: the run's waveform limit in bytes, for a client
+  // that said `HELLO 11` or later – a sixth field, the fifth then `-` when there is no end time.
+  | { verb: 'WAVE-READY'; run: number; format: WaveFormat; bytes: number; status: WaveStatus; endFs?: number; limit?: number }
   // The waveform follows as gzip in binary frames; `bytes` is its uncompressed size, for progress.
   | { verb: 'WAVE-BEGIN'; run: number; bytes: number }
   | { verb: 'WAVE-END'; run: number }
@@ -365,6 +371,8 @@ export function decodeClientFrame(text: string): ClientFrame | ProtocolError {
       if (inline !== 'on' && inline !== 'off') return { message: `WAVE requires on or off, got: ${JSON.stringify(inline)}` };
       return { verb: 'WAVE', on: inline === 'on' };
     }
+    case 'WAVE-LIMIT':
+      return { verb: 'WAVE-LIMIT', limit: decodeWaveLimit(inline, body) };
     case 'WAVE-GET': {
       const run = runNumber(inline);
       return run === undefined ? { message: `WAVE-GET requires a run number, got: ${JSON.stringify(inline)}` } : { verb: 'WAVE-GET', run };
@@ -390,6 +398,25 @@ export function decodeClientFrame(text: string): ClientFrame | ProtocolError {
 
 const RUN_NUMBER = /^\d{1,15}$/;
 
+/** Whole bytes in plain digits; a safe integer is at most 16 digits. */
+const BYTE_COUNT = /^\d{1,16}$/;
+
+/** A size in bytes: plain digits, a safe integer – 0 included. */
+function byteCount(text: string): number | undefined {
+  if (!BYTE_COUNT.test(text)) return undefined;
+  const value = Number(text);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
+/** `WAVE-LIMIT <bytes>`: a positive number of bytes, and no body. */
+function decodeWaveLimit(inline: string, body: string): DecodedWaveLimit {
+  const bytes = byteCount(inline);
+  if (bytes === undefined || bytes === 0 || body !== '') {
+    return { ok: false, reason: `WAVE-LIMIT requires a positive whole number of bytes, got: ${JSON.stringify(inline)}` };
+  }
+  return { ok: true, bytes };
+}
+
 function runNumber(text: string): number | undefined {
   return RUN_NUMBER.test(text) ? Number(text) : undefined;
 }
@@ -401,15 +428,21 @@ const END_FS = /^\d{1,30}$/;
 const wholeDigits = (n: number): string => BigInt(Math.round(n)).toString();
 
 function decodeWaveReady(inline: string): ServerFrame | ProtocolError {
-  const [runText = '', format = '', bytesText = '', status = '', endText] = inline.split(' ');
+  const fields = inline.split(' ');
+  const [runText = '', format = '', bytesText = '', status = '', endText, limitText] = fields;
   const run = runNumber(runText);
   const bytes = runNumber(bytesText);
   if (run === undefined || bytes === undefined) return { message: `WAVE-READY has a bad run or size: ${JSON.stringify(inline)}` };
   if (!WAVE_FORMATS.includes(format as WaveFormat)) return { message: `WAVE-READY has an unknown format: ${JSON.stringify(format)}` };
   if (!WAVE_STATUSES.includes(status as WaveStatus)) return { message: `WAVE-READY has an unknown status: ${JSON.stringify(status)}` };
-  if (endText !== undefined && !END_FS.test(endText)) return { message: `WAVE-READY has a bad end time: ${JSON.stringify(inline)}` };
+  if (fields.length > 6) return { message: `WAVE-READY has too many fields: ${JSON.stringify(inline)}` };
+  // With a limit after it, the end time may be `-`: none.
+  const noEnd = endText === undefined || (limitText !== undefined && endText === '-');
+  if (!noEnd && !END_FS.test(endText)) return { message: `WAVE-READY has a bad end time: ${JSON.stringify(inline)}` };
+  const limit = limitText === undefined ? undefined : byteCount(limitText);
+  if (limitText !== undefined && limit === undefined) return { message: `WAVE-READY has a bad limit: ${JSON.stringify(inline)}` };
   const frame = { verb: 'WAVE-READY', run, format: format as WaveFormat, bytes, status: status as WaveStatus } as const;
-  return endText === undefined ? frame : { ...frame, endFs: Number(endText) };
+  return { ...frame, ...(noEnd ? {} : { endFs: Number(endText) }), ...(limit === undefined ? {} : { limit }) };
 }
 
 export function encodeClientFrame(frame: ClientFrame): string {
@@ -435,6 +468,9 @@ export function encodeClientFrame(frame: ClientFrame): string {
       return `STIM ${frame.steps.map(encodeStimStep).join(' ')}`;
     case 'WAVE':
       return `WAVE ${frame.on ? 'on' : 'off'}`;
+    case 'WAVE-LIMIT':
+      if (!frame.limit.ok) throw new Error(`An invalid waveform limit cannot be encoded: ${frame.limit.reason}`);
+      return `WAVE-LIMIT ${frame.limit.bytes}`;
     case 'WAVE-GET':
       return `WAVE-GET ${frame.run}`;
     case 'SYNTH-CHECK':
@@ -579,8 +615,12 @@ export function encodeServerFrame(frame: ServerFrame): string {
       return `ERROR ${frame.stage}\n${frame.text}`;
     case 'DONE':
       return `DONE ${frame.reason}`;
-    case 'WAVE-READY':
-      return `WAVE-READY ${frame.run} ${frame.format} ${frame.bytes} ${frame.status}${frame.endFs === undefined ? '' : ` ${wholeDigits(frame.endFs)}`}`;
+    case 'WAVE-READY': {
+      const head = `WAVE-READY ${frame.run} ${frame.format} ${frame.bytes} ${frame.status}`;
+      const end = frame.endFs === undefined ? undefined : wholeDigits(frame.endFs);
+      if (frame.limit === undefined) return end === undefined ? head : `${head} ${end}`;
+      return `${head} ${end ?? '-'} ${wholeDigits(frame.limit)}`;
+    }
     case 'WAVE-BEGIN':
       return `WAVE-BEGIN ${frame.run} ${frame.bytes}`;
     case 'WAVE-END':

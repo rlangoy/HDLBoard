@@ -40,7 +40,8 @@ with `-Force` to refetch).
 
 ```
 Electron main process (main.js)
- ├─ startBackend({ port: 9010…9019, serveDir, ghdlExe, iverilogDir })   ← in-process, no child node
+ ├─ startBackend({ port: 9010…9019, serveDir, ghdlExe, iverilogDir,      ← in-process, no child node
+ │                 maxSessions: 4, maxWaveRequestBytes: 128 MiB })
  │    ├─ http.createServer()  → serves resources/frontend/
  │    └─ WebSocketServer({ noServer: true }) on upgrade "/hdlsim"
  │         ├─ spawns resources/ghdl/bin/ghdl.exe            (VHDL)

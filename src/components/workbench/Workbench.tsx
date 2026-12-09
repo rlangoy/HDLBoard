@@ -86,6 +86,7 @@ import { NoWaveformDialog } from '../waveform/NoWaveformDialog';
 import { optionsKey, type RunTarget } from '../waveform/runOrigins';
 import { useChangedCodeQuestion } from '../waveform/useChangedCodeQuestion';
 import { useWaveformView } from '../waveform/useWaveformView';
+import { MIB } from '../waveform/waveLimit';
 import { useProjectWaveViews } from './useProjectWaveViews';
 import { WaveformButton } from '../waveform/WaveformButton';
 import { WaveformPane } from '../waveform/WaveformPane';
@@ -1729,6 +1730,8 @@ export function Workbench() {
     runProjectGenerationRef.current = projectGenerationRef.current;
     getClient().run(files, topFile?.name, runTarget, {
       recordWave: waveView.waveform.recording,
+      // The slider is the desktop app's alone: a browser page leaves the limit to its backend (docs/impl_wave_limit_slider.md).
+      ...(desktopBridge() && { waveLimitBytes: waveView.waveform.limitMib * MIB }),
       board: activeBoard.ports,
       compilerOptions: project.compilerOptions,
       ...(synthCheck && { synthCheck }),
@@ -2435,7 +2438,12 @@ export function Workbench() {
                   rs232Terminal,
                 }}
                 editor={{ split: { value: tb.split.prefs.preference, onChange: tb.split.setPreference } }}
-                simulation={{ designCheck: designCheckMode, toolCheck: synthesisToolCheck, recordWaves: { value: waveView.waveform.recording, onChange: waveView.waveform.setRecording } }}
+                simulation={{
+                  designCheck: designCheckMode,
+                  toolCheck: synthesisToolCheck,
+                  recordWaves: { value: waveView.waveform.recording, onChange: waveView.waveform.setRecording },
+                  ...(desktopBridge() && { waveLimitMib: { value: waveView.waveform.limitMib, onChange: waveView.waveform.setLimitMib } }),
+                }}
                 updates={{
                   checkAtStartUp: { value: updateCheck.enabled, onChange: updateCheck.setEnabled },
                   check: { managedBy: updateCheck.managedBy, status: updateCheck.status, onCheck: updateCheck.checkNow },
