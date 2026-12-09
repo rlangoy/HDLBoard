@@ -29,3 +29,21 @@ export function limitText(bytes: number): string {
   if (bytes > 0 && bytes % MIB === 0) return `${bytes / MIB} MiB`;
   return `${String(bytes).replace(/\B(?=(\d{3})+$)/g, ',')} bytes`;
 }
+
+/** The lowest slider value above `limitBytes`, or null when the slider has none (docs/impl_wave_limit_question.md). */
+export function nextWaveLimitMib(limitBytes: number): number | null {
+  for (let mib = WAVE_LIMIT_MIN_MIB; mib <= WAVE_LIMIT_MAX_MIB; mib += WAVE_LIMIT_STEP_MIB) {
+    if (mib * MIB > limitBytes) return mib;
+  }
+  return null;
+}
+
+/**
+ * The slider value to offer after the size guard stopped a run with limit `limitBytes`, or null:
+ * none when the slider is already above that limit (raised since, or capped by the backend), the
+ * same rule as the waveform note's advice, and none when the slider has no higher value.
+ */
+export function raiseOffer(limitBytes: number, sliderMib: number): number | null {
+  if (sliderMib * MIB > limitBytes) return null;
+  return nextWaveLimitMib(limitBytes);
+}

@@ -1333,6 +1333,9 @@ export class Session {
     // What the run's terminal files hold now; whatever the dying simulator writes later is never read.
     this.finishUart();
     this.endOutput();
+    // The guard had already stopped this batch run, which had not exited yet: its outcome stands.
+    // guardKilled is reset at each batch start, so it never belongs to an earlier run.
+    const guarded = this.batchRun !== null && this.guardKilled;
     if (this.run) {
       this.run.kill();
       this.run = null;
@@ -1343,10 +1346,24 @@ export class Session {
     }
     if (reason && this.state === 'running') {
       this.setState('stopped');
-      // What the stopped run recorded is kept and offered (§ 7.4: status `stopped`).
-      this.announceWave('stopped');
+      this.announceStop(guarded);
       this.send({ verb: 'DONE', reason });
     }
+  }
+
+  /**
+   * What a stopped run recorded is kept and offered (§ 7.4: status `stopped`) – as the size
+   * guard's, with its message, when the guard stopped it before Stop arrived
+   * (docs/impl_wave_limit_question.md).
+   */
+  private announceStop(guarded: boolean): void {
+    if (!guarded) {
+      this.announceWave('stopped');
+      return;
+    }
+    const limit = this.wave?.maxBytes ?? 0;
+    this.announceWave('size-limit');
+    this.send({ verb: 'LOG', text: sizeLimitMessage(limit) });
   }
 
   /** Compiling or running: what closing it to make room would interrupt (sessionLimit.ts). */

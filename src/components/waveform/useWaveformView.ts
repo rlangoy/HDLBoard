@@ -20,6 +20,7 @@ import type { WaveFocus } from './useWaveView';
 import type { PaneFolds } from '../workbench/paneFolds';
 import type { ViewMemory } from './viewSetup';
 import { buttonState, type ButtonState } from './waveState';
+import { RunEndWatch } from './runEndWatch';
 
 /** The overlay slot of the editor area that the view takes (W8). */
 export interface OverlaySlot {
@@ -59,7 +60,12 @@ export interface WaveformView {
   readonly openingOrigin: RunOrigin | null;
   /** A board state arrived: the run is a board run (W1). */
   boardStateSeen(): void;
-  runEnded(): void;
+  /**
+   * The run ended, with `DONE <reason>` or with no reason (an `ERROR`, a closed socket): its
+   * waveform limit in bytes when the backend's size guard stopped it, else undefined
+   * (docs/impl_wave_limit_question.md).
+   */
+  runEnded(reason?: string): number | undefined;
   readonly pane: {
     readonly title: string;
     readonly memory: React.MutableRefObject<ViewMemory | null>;
@@ -86,12 +92,14 @@ export type StartedRun = RunInfo & { readonly title: string; readonly source: st
 const LINK_LINE = '✓ Testbench finished – ';
 
 /**
- * Per run: whether it offered a waveform (WAVE-READY comes before DONE), and whether it
- * is a board run. `onOffered` runs right after a WAVE-READY has been handled, with its run.
+ * Per run: whether it offered a waveform (WAVE-READY comes before DONE), whether the size
+ * guard stopped it, and whether it is a board run. `onOffered` runs right after a
+ * WAVE-READY has been handled, with its run.
  */
 function useRunTracking(waveform: Waveform, log: WaveformViewInput['log'], onOffered: (run: number) => void) {
   const offered = useRef(false);
   const board = useRef(false);
+  const ends = useRef(new RunEndWatch());
   const latest = useRef(waveform);
   latest.current = waveform;
   const offeredRef = useRef(onOffered);
@@ -101,6 +109,7 @@ function useRunTracking(waveform: Waveform, log: WaveformViewInput['log'], onOff
       ...waveform.handlers,
       onReady: (ready) => {
         offered.current = true;
+        ends.current.offered(ready);
         waveform.handlers.onReady(ready);
         offeredRef.current(ready.run);
       },
@@ -112,14 +121,16 @@ function useRunTracking(waveform: Waveform, log: WaveformViewInput['log'], onOff
     board.current = true;
     latest.current.boardRunSeen();
   }, []);
-  const runEnded = useCallback(() => {
+  const runEnded = useCallback((reason?: string) => {
     latest.current.runEnded();
     if (offered.current && !latest.current.openedOnce) log(LINK_LINE, true);
     offered.current = false;
+    return ends.current.ended(reason);
   }, [log]);
   const reset = useCallback(() => {
     offered.current = false;
     board.current = false;
+    ends.current.started();
   }, []);
   return { clientHandlers, boardStateSeen, runEnded, reset };
 }
@@ -211,9 +222,9 @@ function useViewRuns(waveform: Waveform, input: WaveformViewInput) {
     pending.current = false;
   });
   const { runEnded: endRun, reset } = runs;
-  const runEnded = useCallback(() => {
+  const runEnded = useCallback((reason?: string) => {
     pending.current = false;
-    endRun();
+    return endRun(reason);
   }, [endRun]);
   const runReset = useCallback(
     (run: RunOrigin) => {

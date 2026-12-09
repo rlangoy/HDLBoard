@@ -1,6 +1,6 @@
 # Implementation plan: desktop waveform limit slider
 
-Status: implemented on branch `wave-limit-slider` (2026-12-09). Step 5 was measured in the desktop app at 16, 32 and 128 MiB (docs/waveform_viewer_spec.md § 7.5); 64 MiB was not measured separately, and a lab PC with little memory has not been tried. The plan was drafted by Codex and reviewed in 8 Codex rounds (review log at the end). This replaces the fixed 512 MiB desktop limit in `docs/impl_desktop_wave_limit.md`.
+Status: implemented on branch `wave-limit-slider` (2026-12-09). Step 5 was measured in the desktop app at 16, 32 and 128 MiB (docs/waveform_viewer_spec.md § 7.5); 64 MiB was not measured separately, and a lab PC with little memory has not been tried. The plan was drafted by Codex and reviewed in 8 Codex rounds (review log at the end). This replaces the fixed 512 MiB desktop limit in `docs/impl_desktop_wave_limit.md`. After a run the guard stopped, the desktop app also asks whether to raise the limit: docs/impl_wave_limit_question.md.
 
 ## Goal
 

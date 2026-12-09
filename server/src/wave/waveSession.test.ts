@@ -31,8 +31,11 @@ interface FakeRun {
   grow(bytes: number): void;
   /** The process has exited, but its end is not delivered yet: a kill now comes too late. */
   exited: boolean;
-  /** How the process ends when killed; a simulator may handle SIGTERM and exit cleanly. */
-  onKill: Partial<BatchResult>;
+  /**
+   * How the process ends when killed; a simulator may handle SIGTERM and exit cleanly. Null:
+   * it is still exiting, and its end comes when the test calls `finish`.
+   */
+  onKill: Partial<BatchResult> | null;
   killed: boolean;
 }
 
@@ -77,7 +80,7 @@ function waveEngine(content = 'wave data') {
         kill: () => {
           if (run.exited) return false;
           run.killed = true;
-          run.finish(run.onKill);
+          if (run.onKill !== null) run.finish(run.onKill);
           return true;
         },
         done,
@@ -428,6 +431,31 @@ describe('the waveform limit (docs/impl_wave_limit_slider.md)', () => {
     s.destroy();
     assert.deepEqual(verbs(frames), ['READY', 'WAVE-READY', 'DONE']);
     assert.equal(framesOf(frames, 'WAVE-READY')[0].status, 'stopped');
+  });
+
+  test('Stop after the guard’s kill, before the simulator exits, keeps the guard’s outcome', async () => {
+    const { s, frames, runs } = await guardedRun((run) => (run.onKill = null));
+    assert.equal(runs[0].killed, true);
+    assert.deepEqual(verbs(frames), ['READY']);
+    s.handleStop();
+    runs[0].finish({ code: 0 });
+    await settle();
+    s.destroy();
+    assert.deepEqual(verbs(frames), ['READY', 'WAVE-READY', 'LOG', 'DONE']);
+    assert.equal(framesOf(frames, 'WAVE-READY')[0].status, 'size-limit');
+    assert.match(framesOf(frames, 'LOG')[0].text, /passed the 4 bytes limit, so the simulation was stopped there/);
+    assert.deepEqual(frames.at(-1), { verb: 'DONE', reason: 'stopped' });
+  });
+
+  test('a guarded run that ended leaves no guard outcome for the next run’s Stop', async () => {
+    const { s, frames, runs } = await guardedRun(() => undefined);
+    runs[0].finish({ code: 0 });
+    await settle();
+    await s.handleRun(FILES, 'tb.vhdl');
+    s.handleStop();
+    await settle();
+    s.destroy();
+    assert.equal(framesOf(frames, 'WAVE-READY').at(-1)?.status, 'stopped');
   });
 
   /** The limit `WAVE-READY` names for a version-11 client after one run with `options` and `request`. */
