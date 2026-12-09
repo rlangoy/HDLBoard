@@ -83,6 +83,8 @@ import { filesInZip, isZipName, projectFileInZip, zipPathOf, type ZipMember } fr
 import { DEFAULT_SHOWN_FILE, TOP_LEVEL_ENTITY, type VhdlFile } from './files';
 import { BUSY_STAGE, HdlClient, REFUSED_REASON, busyNotice, filesForRun, hdlBackendHttpUrl, hdlBackendUrl, type SynthResult } from './hdlClient';
 import { NoWaveformDialog } from '../waveform/NoWaveformDialog';
+import { optionsKey, type RunTarget } from '../waveform/runOrigins';
+import { useChangedCodeQuestion } from '../waveform/useChangedCodeQuestion';
 import { useWaveformView } from '../waveform/useWaveformView';
 import { useProjectWaveViews } from './useProjectWaveViews';
 import { WaveformButton } from '../waveform/WaveformButton';
@@ -1707,6 +1709,12 @@ export function Workbench() {
       topFileName: topFile?.name,
       title: runTarget ?? topFile?.name.replace(/\.[^.]+$/, '') ?? 'testbench',
       source: runSource(fileId, unitName),
+      // What the run is given, so the Waveform button can tell when the code has changed since.
+      inputs: {
+        files: runFiles.map(({ id, name, content }) => ({ id, name, content })),
+        options: optionsKey(project.compilerOptions),
+        target: fileId === null ? null : { fileId, runTarget, unitName },
+      },
     });
     logRunBoard(isPortlessTop(topFile && tb.fileAnalysis(topFile.id), runTarget));
     warnProjectChecks(runFiles, topFile ? { fileId: topFile.id, unit: runTarget } : null);
@@ -1895,11 +1903,37 @@ export function Workbench() {
   const shownTb = waveView.waveform.recording && !isSimulating ? tb.shownTestbench : null;
   const waveRunTarget =
     shownTb && (waveView.button.state === 'empty' || waveView.source !== runSource(shownTb.fileId, shownTb.unitName)) ? shownTb : null;
+  // The code has changed since the waveform the button opens was recorded: ask whether to run
+  // it again first (docs/impl_changed_code_waveform.md). Never while a run is going on, or
+  // when a run would record no waveform.
+  const changedCode = useChangedCodeQuestion({
+    origin: waveView.openingOrigin,
+    projectKey: String(projectGeneration),
+    enabled: !isSimulating && waveView.waveform.recording && (waveView.button.state === 'new' || waveView.button.state === 'enabled'),
+    files,
+    options: optionsKey(project.compilerOptions),
+    canRun: ({ fileId, runTarget, unitName }: RunTarget) => {
+      const analysis = files.some((f) => f.id === fileId) ? tb.fileAnalysis(fileId) : undefined;
+      const unit = unitName ?? runTarget;
+      return analysis !== undefined && (unit === null || findUnit(analysis, unit) !== undefined);
+    },
+    runAndShow: ({ fileId, runTarget, unitName }: RunTarget) => {
+      if (isSimulating) return;
+      // The unit by name, even where the run did not need it: a unit added above it since must not run instead.
+      runAsTop(fileId, runTarget ?? unitName, unitName);
+      waveView.openWhenReady();
+    },
+    showOld: waveView.button.onToggle,
+  });
   const waveButton = {
     ...waveView.button,
     runsTestbench: waveRunTarget !== null,
     onToggle: () => {
-      if (waveView.button.state === 'pressed' || waveRunTarget === null) return waveView.button.onToggle();
+      if (waveView.button.state === 'pressed') return waveView.button.onToggle();
+      if (waveRunTarget === null) {
+        if (!changedCode.ask()) waveView.button.onToggle();
+        return;
+      }
       handleRunPane('tb', waveRunTarget);
       waveView.openWhenReady();
     },
@@ -2184,6 +2218,7 @@ export function Workbench() {
         />
       )}
       <NoWaveformDialog {...waveView.dialog} />
+      {changedCode.dialog}
       <PickerWaitNotice phase={pickerWait.phase} />
       <AboutDialog
         open={dialog === 'about'}

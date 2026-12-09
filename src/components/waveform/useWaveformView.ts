@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { VhdlFile } from '../workbench/files';
 import type { WaveClientHandlers } from '../workbench/hdlClient';
 import { filesOfRun, findDeclaration, scopeFileName, type DeclarationTarget } from './declarations';
-import { filesOf, newestOrigin, originOf, withOrigin, type RunOrigin, type RunOrigins } from './runOrigins';
+import { filesOf, newestOrigin, originOf, withOrigin, type RunInputs, type RunOrigin, type RunOrigins } from './runOrigins';
 import { useWaveform, type RunInfo, type Waveform } from './useWaveform';
 import type { SavedViews } from './useSavedView';
 import type { WaveFocus } from './useWaveView';
@@ -48,10 +48,15 @@ export interface WaveformView {
   readonly waveform: Waveform;
   /** The client's waveform handlers, which also note that this run offered one. */
   readonly clientHandlers: WaveClientHandlers;
-  /** `source`: which testbench runs (its file and unit), to tell whose waveform is shown. */
-  runStarted(info: RunInfo & { readonly title: string; readonly source: string }): void;
+  /**
+   * `source`: which testbench runs (its file and unit), to tell whose waveform is shown;
+   * `inputs`: what it is given, to tell later whether the code has changed since.
+   */
+  runStarted(info: StartedRun): void;
   /** The `source` of the run whose waveform the view has now, or null. */
   readonly source: string | null;
+  /** The run whose waveform the button opens – the newest offered, else the one kept on screen – or null. */
+  readonly openingOrigin: RunOrigin | null;
   /** A board state arrived: the run is a board run (W1). */
   boardStateSeen(): void;
   runEnded(): void;
@@ -75,6 +80,8 @@ export interface WaveformView {
   readonly links: { readonly onOpenTime?: (fs: number) => void; readonly onOpenWaveform?: () => void };
   readonly dialog: { readonly open: boolean; readonly afterBoardRun: boolean; readonly onClose: () => void };
 }
+
+export type StartedRun = RunInfo & { readonly title: string; readonly source: string; readonly inputs?: RunInputs };
 
 const LINK_LINE = '✓ Testbench finished – ';
 
@@ -151,16 +158,19 @@ function useOverlaySync(waveform: Waveform, overlay: OverlaySlot) {
   }, [open, hide]);
 }
 
-/** Another project starts with no waveform and the first view (FR-17); only a change of project does this. */
-function useProjectReset(projectKey: string, reset: () => void, memory: React.MutableRefObject<ViewMemory | null>) {
+/**
+ * Another project starts with no waveform, no runs of the old one, and the first view
+ * (FR-17); only a change of project does this.
+ */
+function useProjectReset(projectKey: string, resets: ReadonlyArray<() => void>, memory: React.MutableRefObject<ViewMemory | null>) {
   const seen = useRef(projectKey);
-  const latestReset = useRef(reset);
-  latestReset.current = reset;
+  const latestResets = useRef(resets);
+  latestResets.current = resets;
   useEffect(() => {
     if (seen.current === projectKey) return;
     seen.current = projectKey;
     memory.current = null;
-    latestReset.current();
+    for (const reset of latestResets.current) reset();
   }, [projectKey, memory]);
 }
 
@@ -195,7 +205,8 @@ function useViewRuns(waveform: Waveform, input: WaveformViewInput) {
   };
   const runs = useRunTracking(waveform, input.log, (run) => {
     const origin = running.current;
-    if (origin !== null) setOrigins((kept) => withOrigin(kept, run, origin));
+    const shown = waveform.state.dataRun;
+    if (origin !== null) setOrigins((kept) => withOrigin(kept, [run, origin], shown));
     if (pending.current) showView();
     pending.current = false;
   });
@@ -215,7 +226,19 @@ function useViewRuns(waveform: Waveform, input: WaveformViewInput) {
   const openWhenReady = useCallback(() => {
     pending.current = true;
   }, []);
-  return { ...runs, showView, runEnded, reset: runReset, openWhenReady, origins };
+  // Another project: no run of this one is going on, and none has offered a waveform.
+  const forget = useCallback(() => {
+    pending.current = false;
+    running.current = null;
+    setOrigins([]);
+  }, []);
+  return { ...runs, showView, runEnded, reset: runReset, openWhenReady, origins, forget };
+}
+
+/** A run's origin as it starts: its testbench, the files Go to declaration searches, what it is given. */
+function originOfStart(info: StartedRun, files: readonly VhdlFile[]): RunOrigin {
+  const fileIds = filesOfRun(files, info.topFileName).map((file) => file.id);
+  return { source: info.source, fileIds, ...(info.inputs && { inputs: info.inputs }) };
 }
 
 export function useWaveformView(input: WaveformViewInput): WaveformView {
@@ -226,22 +249,19 @@ export function useWaveformView(input: WaveformViewInput): WaveformView {
   const [dialogOpen, setDialogOpen] = useState(false);
   const memory = useRef<ViewMemory | null>(null);
   useOverlaySync(waveform, input.overlay);
-  useProjectReset(input.projectKey, waveform.reset, memory);
+  useProjectReset(input.projectKey, [waveform.reset, runs.forget], memory);
   const state = buttonState(waveform.state);
   const { files } = input;
   // The files of the run whose waveform is on screen – not the newest run's, which may still be loading.
   const shownOrigin = originOf(runs.origins, waveform.state.dataRun);
   const runFiles = useCallback(() => filesOf(shownOrigin, files()), [shownOrigin, files]);
-  const open = () => {
-    if (state === 'empty') return setDialogOpen(true);
-    runs.showView();
-  };
+  const open = () => (state === 'empty' ? setDialogOpen(true) : runs.showView());
   const openAt = (fs: number) => {
     setFocus((previous) => ({ fs, id: (previous?.id ?? 0) + 1 }));
     open();
   };
-  const runStarted = (info: RunInfo & { readonly title: string; readonly source: string }) => {
-    runs.reset({ source: info.source, fileIds: filesOfRun(input.files(), info.topFileName).map((file) => file.id) });
+  const runStarted = (info: StartedRun) => {
+    runs.reset(originOfStart(info, input.files()));
     setTitle(info.title);
     waveform.runStarted(info);
   };
@@ -250,6 +270,7 @@ export function useWaveformView(input: WaveformViewInput): WaveformView {
     clientHandlers: runs.clientHandlers,
     runStarted,
     source: newestOrigin(runs.origins)?.source ?? null,
+    openingOrigin: originOf(runs.origins, waveform.state.ready?.run ?? waveform.state.dataRun),
     boardStateSeen: runs.boardStateSeen,
     runEnded: runs.runEnded,
     openWhenReady: runs.openWhenReady,
