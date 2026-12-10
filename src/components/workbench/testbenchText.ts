@@ -30,6 +30,8 @@ export const TEXT = {
   previousRegion: 'Previous testbench region (Alt+PageUp)',
   nextRegion: 'Next testbench region (Alt+PageDown)',
   createTestbench: 'Create testbench',
+  createAnotherTestbench: 'Create testbench…',
+  whichDesignToTest: 'Which design should the testbench test?',
   openExisting: 'Open existing…',
   showDesignOnly: 'Show design only',
   showTestbenchOnly: 'Show testbench only',
@@ -73,6 +75,11 @@ export const regionCount = (n: number, m: number): string => `${n}/${m}`;
 export const roleConflictText = (name: string, other: string, role: 'tb' | 'rtl'): string =>
   `The split shows one testbench beside one design. As a ${role === 'tb' ? 'testbench' : 'design'}, ${name} would sit beside ${other}, which is one too.`;
 export const keepFile = (name: string): string => `Keep ${name}`;
+export const severalDesignsIn = (fileName: string): string => `${fileName} declares more than one design.`;
+export const testbenchForFile = (fileName: string): string => `A testbench for ${fileName}`;
+export const testbenchForUnit = (fileName: string, unitName: string): string => `A testbench for ${fileName} › ${unitName}`;
+export const designFileGone = (fileName: string): string =>
+  `Create testbench: ${fileName} is no longer in the project, so no testbench was made.`;
 
 export interface RuleText {
   /** The construct, as the student would write it. */

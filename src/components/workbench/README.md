@@ -770,9 +770,11 @@ string). Change the repository address in this one place.
 ### `testbenchTemplate/`
 
 What *Create testbench* writes (docs/impl_split_screen.md § 4.6). It makes `<stem>_tb` at
-once (`freeTestbenchFileName`); New File asks for a name only when that one is taken or not
-legal. `testbenchFor` picks
-the file's first design unit and reads its interface: `vhdlInterface.ts` (generics,
+once (`freeTestbenchFileName`), or `<unit>_tb` for a unit chosen in a file of several
+designs (`testbenchCreation/`); New File asks for a name only when that one is taken or not
+legal. `designUnitsOf` gives the units a testbench can be made for (design units, and others
+with ports). `testbenchFor` tests the chosen unit (a choice the file no longer declares gives
+the empty testbench naming it), else the file's first design unit, and reads its interface: `vhdlInterface.ts` (generics,
 ports and the context clause before the entity) and `verilogInterface.ts` (parameters
 and ports, ANSI or Verilog-1995 headers). Both read the detector's blanked source for
 structure and a comment-free copy of the same length for default values, and give
@@ -781,6 +783,18 @@ declare as it stands. `vhdlTestbench.ts` and `verilogTestbench.ts` write the fil
 signal per port, the generics or parameters as constants passed on, every port mapped,
 and an empty stimulus block with comments on where the test goes. Otherwise, and when
 the testbench is in the other language, the empty template of `newFile.ts`.
+
+### `testbenchCreation/`
+
+The *Create testbench* flow (docs/impl_testbench_unit_choice.md), out of `Workbench.tsx`.
+`flow.ts` decides each step from the project as it reads then (ask, name in New File, write,
+the design is gone); `useCreateTestbench` keeps the dialogs' state and carries the steps out.
+It takes the design file and the unit its pane shows; when the file
+declares two or more units to test (`unitChoice.ts` `unitQuestionFor`), `TestbenchUnitDialog`
+asks which, preselecting the shown unit. It then writes the testbench through the
+`testbenchTemplate/` functions, or keeps the request (`TestbenchRequest`) while New File names
+it; a design file deleted meanwhile gets a console line, not a file. Reached from the empty TB
+pane and from the design pane's RTL badge (*Create testbench…*), for a second testbench.
 
 ### `helpResources.ts`
 

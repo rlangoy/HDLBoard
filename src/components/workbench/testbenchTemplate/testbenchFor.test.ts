@@ -3,6 +3,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { analyzeFile } from '../tbDetect';
+import { analysisOf, CHECKER_THEN_MODEL_V, INV_VHD, MIXED_VHD } from '../testbenchCreation/fixtures.testSupport';
 import { freeTestbenchFileName, testbenchFor } from '.';
 
 const AND_GATE_VHDL = `library ieee;
@@ -202,5 +203,54 @@ describe('freeTestbenchFileName', () => {
 
   test('leaves the choice to the student when the name is no legal identifier', () => {
     expect(freeTestbenchFileName({ name: 'my-gate.vhd', folder: 'vhdl' }, ['my-gate.vhd'])).toBeUndefined();
+  });
+});
+
+describe('testbenchFor a file of several designs', () => {
+  const inv = { fileName: 'inv.vhd', analysis: analysisOf('inv.vhd', INV_VHD) };
+
+  test('wires the unit the student chose', () => {
+    expect(testbenchFor('invters_tb.vhd', 'vhdl', { ...inv, unitName: 'invters' })).toContain('uut : entity work.invters');
+  });
+
+  test('maps every port of the chosen unit', () => {
+    const text = testbenchFor('invters_tb.vhd', 'vhdl', { ...inv, unitName: 'invters' });
+    expect(text.match(/\b(\w+) => \1\b/g)).toEqual(['a1 => a1', 'a2 => a2', 'a3 => a3', 'f1 => f1', 'f2 => f2', 'f3 => f3']);
+  });
+
+  test('finds the chosen unit in any case', () => {
+    expect(testbenchFor('invters_tb.vhd', 'vhdl', { ...inv, unitName: 'INVTERS' })).toContain('uut : entity work.invters');
+  });
+
+  test('wires the one unit with ports when nobody chose and the detector sees no design', () => {
+    const design = { fileName: 'm.v', analysis: analysisOf('m.v', CHECKER_THEN_MODEL_V) };
+    expect(testbenchFor('m_tb.v', 'verilog', design)).toContain('sim_model uut (');
+  });
+
+  test('wires the first design when nobody chose', () => {
+    expect(testbenchFor('inv_tb.vhd', 'vhdl', inv)).toContain('uut : entity work.inv\n');
+  });
+
+  test('a chosen unit that is gone gives the empty testbench naming it, not another unit', () => {
+    expect(testbenchFor('gone_tb.vhd', 'vhdl', { ...inv, unitName: 'gone' })).not.toContain('entity work.inv');
+  });
+
+  test('wires a chosen unit the file still declares though it is no longer offered', () => {
+    const mixed = { fileName: 'buf.vhd', analysis: analysisOf('buf.vhd', MIXED_VHD), unitName: 'buf_tb' };
+    expect(testbenchFor('buf_tb_tb.vhd', 'vhdl', mixed)).toContain('uut : entity work.buf_tb');
+  });
+
+  test('the empty testbench names the unit that is gone', () => {
+    expect(testbenchFor('gone_tb.vhd', 'vhdl', { ...inv, unitName: 'gone' })).toContain('gone');
+  });
+});
+
+describe('freeTestbenchFileName for a chosen unit', () => {
+  test('is <unit>_tb', () => {
+    expect(freeTestbenchFileName({ name: 'inv.vhd', folder: 'vhdl' }, ['inv.vhd', 'inv_tb.vhd'], 'invters')).toBe('invters_tb.vhd');
+  });
+
+  test('is undefined when <unit>_tb is taken, in any case', () => {
+    expect(freeTestbenchFileName({ name: 'inv.vhd', folder: 'vhdl' }, ['inv.vhd', 'INVTERS_TB.vhd'], 'invters')).toBeUndefined();
   });
 });

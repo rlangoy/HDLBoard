@@ -83,6 +83,8 @@ export interface RolePaneHeaderProps extends FilePaneHeaderProps {
   onSetRole: (role: UnitRole | undefined) => void;
   pairOptions: readonly PairOption[];
   onPairWith: (fileId: string) => void;
+  /** Design pane only: Create testbench, for another testbench of this design. */
+  onCreateTestbench?: () => void;
 }
 
 /**
@@ -246,7 +248,8 @@ function detectedText({ roleOverride, unit, designCheck }: Pick<RolePaneHeaderPr
 }
 
 /** The role badge of a split pane: the view (D19), detection, role override, pairing. */
-function RoleBadge({ pane, unit, roleOverride, onSetRole, pairOptions, onPairWith, viewControl, designCheck }: RolePaneHeaderProps) {
+function RoleBadge(props: RolePaneHeaderProps) {
+  const { pane, unit, roleOverride, onSetRole, pairOptions, onPairWith, viewControl, designCheck, onCreateTestbench } = props;
   const pairList = usePopover<HTMLDivElement>();
   return (
     <BadgeMenu pane={pane} simOnly={designCheck?.simOnly?.tooltip}>
@@ -260,6 +263,7 @@ function RoleBadge({ pane, unit, roleOverride, onSetRole, pairOptions, onPairWit
           <MenuItem checked={roleOverride === 'rtl'} onClick={() => choose(() => onSetRole('rtl'))} label={TEXT.treatAsDesign} />
           <MenuItem checked={roleOverride === undefined} onClick={() => choose(() => onSetRole(undefined))} label={TEXT.useDetection} />
           {designCheck && <SimModelItem designCheck={designCheck} onChoose={choose} />}
+          {onCreateTestbench && <MenuItem onClick={() => choose(onCreateTestbench)} label={TEXT.createAnotherTestbench} />}
           <div ref={pairList.rootRef}>
             <button type="button" role="menuitem" className="wb-menu__item" aria-expanded={pairList.open} onClick={() => pairList.setOpen(!pairList.open)}>
               {TEXT.pairWith}
