@@ -142,7 +142,7 @@ describe('Session runs that outlive their request', () => {
       else process.env.HDLBOARD_SIM_MEMORY_MB = capMb;
       const frames: ServerFrame[] = [];
       const { engine, compiles } = controlledEngine();
-      engine.startBatchRun = () => ({ kill: () => {}, done: Promise.resolve({ code: null, timedOut: false, stderr: '' }) });
+      engine.startBatchRun = () => ({ kill: () => false, done: Promise.resolve({ code: null, timedOut: false, stderr: '' }) });
       const session = new Session((frame) => frames.push(frame), () => engine);
       const run = session.handleRun(FILES, 'top.vhdl');
       await settle(); // the compile has started
