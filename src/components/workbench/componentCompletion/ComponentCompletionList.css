@@ -1,0 +1,46 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Copyright (C) 2026 Rune Langøy */
+
+/* The entities a component declaration may be completed with (ComponentCompletionList.tsx):
+   under (or above) the line where `component` was typed, over the code, its own scroll for a
+   long list. Its largest size is set where it is placed (listPlacement.ts). */
+.wb-completion {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box; /* the placement's largest size includes the padding and border */
+  min-width: min(220px, 100vw - 16px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--wb-border);
+  border-radius: 6px;
+  background: var(--wb-menu-bg);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.2); /* theme-exempt: shadow */
+  font-size: 12.5px;
+}
+
+.wb-completion__option {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: var(--wb-text);
+  cursor: pointer;
+}
+
+.wb-completion__option.is-active {
+  background: var(--wb-hover);
+}
+
+.wb-completion__name {
+  font-family: var(--wb-code-font);
+  font-weight: 600;
+}
+
+.wb-completion__file {
+  color: var(--wb-text-muted);
+  font-size: 11.5px;
+}

@@ -3,14 +3,14 @@
 
 /**
  * A VHDL entity's interface, read for a testbench template: its generics, its ports
- * and the context clause before it. Read by pattern from the blanked source, like the
- * testbench detector's units (tbDetect/designUnits.ts). Anything the template could
- * not declare as it stands (a generic type, an unconstrained vector port, `linkage`)
- * gives `undefined`, never a partial interface. Pure.
+ * and the context clause before it, from the entity as vhdlEntityInterface.ts reads
+ * it. Anything the template could not declare as it stands (a generic type, an
+ * unconstrained vector port, `linkage`) gives `undefined`, never a partial interface. Pure.
  */
 
-import { skipBalanced } from '../tbDetect/designUnits';
-import { isBlank, sourceText, splitTopLevel, squeezeSpace, wordsOf, type Range, type SourceText } from './sourceText';
+import { entityInterfaces, type InterfaceDeclaration } from '../vhdlEntityInterface';
+import { sameName } from '../vhdlUnits';
+import { sourceText, squeezeSpace } from './sourceText';
 import type { DesignInterface, DesignParameter, DesignPort, PortMode } from './types';
 import { isConstrained, standInValue } from './vhdlTypes';
 
@@ -18,7 +18,6 @@ import { isConstrained, standInValue } from './vhdlTypes';
 const DEFAULT_CONTEXT: readonly string[] = ['library ieee;', 'use ieee.std_logic_1164.all;'];
 
 const CONTEXT_ITEM = /^(?:library|use)\b|^context\s+[\w.]+$/i;
-const MODE = /^(in|out|inout|buffer|linkage)\b\s*/i;
 const PORT_MODES: ReadonlyMap<string, PortMode> = new Map([
   ['in', 'in'],
   ['out', 'out'],
@@ -26,48 +25,20 @@ const PORT_MODES: ReadonlyMap<string, PortMode> = new Map([
   ['buffer', 'out'],
 ]);
 
-/** One `names : [mode] subtype [:= value]` of an interface list. */
-interface Declaration {
-  readonly names: readonly string[];
-  /** Lower case; `undefined` when none is written. */
-  readonly mode: string | undefined;
-  readonly subtype: string;
-  readonly value: string | undefined;
-}
-
-/** A `generic ( … )` or `port ( … )` clause: what is inside the brackets, and where the clause ends. */
-interface Clause {
-  readonly list: Range;
-  readonly end: number;
-}
-
 export function readVhdlInterface(source: string, entityName: string): DesignInterface | undefined {
-  if (!/^\w+$/.test(entityName)) return undefined;
   const read = sourceText('vhdl', source);
-  const entity = new RegExp(`\\bentity\\s+(${entityName})\\s+is\\b`, 'i').exec(read.code);
-  if (!entity) return undefined;
-  const generics = clauseAt(read.code, entity.index + entity[0].length, 'generic');
-  const ports = clauseAt(read.code, generics?.end ?? entity.index + entity[0].length, 'port');
-  const parameters = generics ? readGenerics(read, generics.list) : [];
-  const portList = ports ? readPorts(read, ports.list) : [];
-  if (parameters === undefined || portList === undefined) return undefined;
-  return { name: entity[1], parameters, ports: portList, context: contextClause(read.code, entity.index) };
+  const entity = entityInterfaces(read).find((candidate) => sameName(candidate.name, entityName));
+  if (entity === undefined) return undefined;
+  const parameters = readGenerics(entity.generics);
+  const ports = readPorts(entity.ports);
+  if (parameters === undefined || ports === undefined) return undefined;
+  return { name: entity.name, parameters, ports, context: contextClause(read.code, entity.start) };
 }
 
-/** The `keyword ( … );` clause that starts at `at`, after white space, if there is one. */
-function clauseAt(code: string, at: number, keyword: 'generic' | 'port'): Clause | undefined {
-  const start = new RegExp(`^\\s*${keyword}\\s*\\(`, 'i').exec(code.slice(at));
-  if (!start) return undefined;
-  const open = at + start[0].length - 1;
-  const close = skipBalanced(code, open);
-  const semicolon = /^\s*;/.exec(code.slice(close));
-  return { list: { from: open + 1, to: close - 1 }, end: close + (semicolon?.[0].length ?? 0) };
-}
-
-function readGenerics(read: SourceText, list: Range): DesignParameter[] | undefined {
+function readGenerics(declarations: readonly InterfaceDeclaration[]): DesignParameter[] | undefined {
   const parameters: DesignParameter[] = [];
-  for (const declaration of declarationsIn(read, list)) {
-    if (declaration === undefined || (declaration.mode !== undefined && declaration.mode !== 'in')) return undefined;
+  for (const declaration of declarations) {
+    if (declaration.mode !== undefined && declaration.mode !== 'in') return undefined;
     const value = declaration.value ?? standInValue(declaration.subtype);
     if (value === undefined) return undefined;
     const standIn = declaration.value === undefined;
@@ -76,41 +47,14 @@ function readGenerics(read: SourceText, list: Range): DesignParameter[] | undefi
   return parameters;
 }
 
-function readPorts(read: SourceText, list: Range): DesignPort[] | undefined {
+function readPorts(declarations: readonly InterfaceDeclaration[]): DesignPort[] | undefined {
   const ports: DesignPort[] = [];
-  for (const declaration of declarationsIn(read, list)) {
-    const mode = declaration && PORT_MODES.get(declaration.mode ?? 'in');
-    if (declaration === undefined || mode === undefined || !isConstrained(declaration.subtype)) return undefined;
+  for (const declaration of declarations) {
+    const mode = PORT_MODES.get(declaration.mode ?? 'in');
+    if (mode === undefined || !isConstrained(declaration.subtype)) return undefined;
     ports.push(...declaration.names.map((name) => ({ name, mode, type: declaration.subtype })));
   }
   return ports;
-}
-
-/** Each declaration of an interface list, `undefined` for one that is not `names : [mode] subtype [:= value]`. */
-function declarationsIn(read: SourceText, list: Range): (Declaration | undefined)[] {
-  return splitTopLevel(read.code, list, ';')
-    .filter((part) => !isBlank(read.code, part))
-    .map((part) => readDeclaration(read, part));
-}
-
-function readDeclaration(read: SourceText, range: Range): Declaration | undefined {
-  const code = read.code.slice(range.from, range.to);
-  const colon = code.search(/:(?!=)/);
-  if (colon < 0) return undefined;
-  const names = code.slice(0, colon).replace(/^\s*(?:signal|constant)\s+/i, '').split(',').map((name) => name.trim());
-  if (!names.every((name) => /^[A-Za-z]\w*$/.test(name))) return undefined;
-  const assign = code.indexOf(':=', colon);
-  const typeEnd = assign < 0 ? code.length : assign;
-  const modeAndType = wordsOf(read.text, { from: range.from + colon + 1, to: range.from + typeEnd });
-  const mode = MODE.exec(modeAndType);
-  const subtype = modeAndType.slice(mode?.[0].length ?? 0);
-  if (subtype === '') return undefined;
-  return {
-    names,
-    mode: mode?.[1].toLowerCase(),
-    subtype,
-    value: assign < 0 ? undefined : wordsOf(read.text, { from: range.from + assign + 2, to: range.to }),
-  };
 }
 
 /** The library and use clauses right before the entity, as written; the IEEE basics when there are none. */

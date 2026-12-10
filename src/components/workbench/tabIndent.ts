@@ -19,7 +19,7 @@ export interface IndentEdit {
 
 const TAB = '\t';
 /** One level of indentation written with spaces, as the editor shows a tab (CodeEditor.css tab-size). */
-const SPACES_PER_LEVEL = 4;
+export const SPACES_PER_LEVEL = 4;
 
 /** The lines a selection touches: from the start of the first to the end of the last (a final newline ends it). */
 function touchedLines(text: string, start: number, end: number): { from: number; to: number } {

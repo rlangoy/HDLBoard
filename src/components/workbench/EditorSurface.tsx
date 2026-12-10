@@ -34,6 +34,8 @@ import { useCaretSymbol } from './symbols/useCaretSymbol';
 import { useHoveredSymbol } from './symbols/useHoveredSymbol';
 import { StoppedValueTip } from './stoppedValues/StoppedValueTip';
 import { usePinnedSymbol } from './symbols/usePinnedSymbol';
+import { ComponentCompletionList, optionId } from './componentCompletion/ComponentCompletionList';
+import { useComponentCompletion } from './componentCompletion/useComponentCompletion';
 
 /** The file a surface edits. */
 export interface EditorTab {
@@ -341,6 +343,9 @@ export function EditorSurface({
   useRevealLine(textareaRef, { ...file, extraRowsAbove: (line) => extraRowsAbove(line, extraRows) }, reveal);
   const quickFix = useQuickFix(textareaRef, diagnostics, () => onDismissDiagnostics?.(file.id));
   const pastedArchitecture = usePastedArchitecture(textareaRef, file.id, { files: projectFiles, onChange });
+  // Typing `component` in an architecture's declarations offers the project's entities (docs/impl_component_completion.md).
+  const completion = useComponentCompletion(textareaRef, { file, projectFiles, extraRowsAbove: (line) => extraRowsAbove(line, extraRows) });
+  const completionListId = useId();
   useLayoutEffect(() => {
     findAttach?.(textareaRef.current);
     return () => findAttach?.(null);
@@ -381,6 +386,7 @@ export function EditorSurface({
 
   const handleScroll = (e: UIEvent<HTMLTextAreaElement>) => {
     hovered.clear(); // the text moved under the pointer; the next pointer move highlights again
+    completion.refresh(); // the list follows its line, and closes once the line is out of view
     const { scrollTop, scrollLeft } = e.currentTarget;
     if (preRef.current) {
       preRef.current.scrollTop = scrollTop;
@@ -444,7 +450,10 @@ export function EditorSurface({
           onChange={(e) => onChange(file.id, e.target.value)}
           onPaste={handlePaste}
           {...hovered.handlers}
-          onSelect={atCaret.onSelect}
+          onSelect={(e) => {
+            atCaret.onSelect(e);
+            completion.refresh();
+          }}
           onPointerDown={(e) => {
             tabLeaves.current = false;
             onFindDismiss?.();
@@ -453,8 +462,13 @@ export function EditorSurface({
           onMouseDown={extraRowClicks.onMouseDown}
           onBlur={() => {
             tabLeaves.current = false;
+            completion.close();
           }}
           onKeyDown={(e) => {
+            if (completion.onKeyDown(e)) {
+              e.preventDefault();
+              return;
+            }
             if (isQuickFixKey(e) && quickFix.applyAtCaret()) {
               e.preventDefault();
               return;
@@ -478,6 +492,9 @@ export function EditorSurface({
           }}
           aria-label={label ?? `${file.name} source`}
           aria-describedby={statusId}
+          aria-autocomplete="list"
+          aria-controls={completion.open ? completionListId : undefined}
+          aria-activedescendant={completion.open ? optionId(completionListId, completion.open.active) : undefined}
         />
         <OverlayScrollbar targetRef={textareaRef} axis="y" metrics={scroll.y} endInset={cornerInset} />
         <OverlayScrollbar targetRef={textareaRef} axis="x" metrics={scroll.x} endInset={cornerInset} />
@@ -488,6 +505,8 @@ export function EditorSurface({
     </div>
     {/* After a run stopped on an error: the hovered name's last value, beside the pointer (docs/impl_values_at_error.md § 5). */}
     <StoppedValueTip symbol={hovered.symbol} lines={lines} at={hovered.restPoint} />
+    {/* Outside the body, as the dialog below: a click in the list is not a click in the code. */}
+    <ComponentCompletionList listId={completionListId} completion={completion} />
     {/* Outside the body: a click in the dialog is not a click in the code. */}
     {pastedArchitecture.pending && (
       <PasteArchitectureDialog
