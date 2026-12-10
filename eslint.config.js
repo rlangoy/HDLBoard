@@ -161,6 +161,11 @@ const NEW_CODE = [
   'src/components/workbench/verilogDirectiveScan.ts',
   'src/components/workbench/verilogDirectiveScan.test.ts',
   'src/components/workbench/useStoredSwitch.ts',
+  // Completing a component declaration from the project's entities (docs/impl_component_completion.md).
+  'src/components/workbench/componentCompletion/**/*.ts',
+  'src/components/workbench/componentCompletion/**/*.tsx',
+  'src/components/workbench/vhdlEntityInterface.ts',
+  'src/components/workbench/vhdlEntityInterface.test.ts',
 ];
 
 const MAX_FUNCTION_LINES = 40;
