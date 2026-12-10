@@ -353,6 +353,13 @@
   color: var(--wb-split-empty-btn-primary-fg);
 }
 
+/* The filled lavender (testbench) button has its own pair: in the dark theme, dark text on a light fill. */
+.wb-split-empty.is-tb .wb-split-empty__btn.is-primary {
+  border-color: var(--wb-split-empty-btn-tb-primary-bg);
+  background: var(--wb-split-empty-btn-tb-primary-bg);
+  color: var(--wb-split-empty-btn-tb-primary-fg);
+}
+
 /* ---- suggestion chip (§ 4.7) ----------------------------------------- */
 
 .wb-tbchip {

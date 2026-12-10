@@ -20,6 +20,8 @@ export interface DialogProps {
   subtitle?: ReactNode;
   /** Shown in the white badge at the left of the header band. */
   icon: ReactNode;
+  /** The icon stands on the header band itself, with no white badge: About's logo, drawn as the app header draws it. */
+  iconOnBand?: boolean;
   /** `id` of the element inside `children` that best describes the dialog. */
   describedBy?: string;
   /** `wide` (760 px) for content with a table; the default is 560 px. */
@@ -42,7 +44,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled])';
  * back to whatever had it before — so a keyboard user lands back on the
  * header button they opened it from.
  */
-export function Dialog({ open, onClose, title, subtitle, icon, describedBy, size = 'default', variant, footer, children }: DialogProps) {
+export function Dialog({ open, onClose, title, subtitle, icon, iconOnBand = false, describedBy, size = 'default', variant, footer, children }: DialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const titleId = `${useId()}-title`;
@@ -97,7 +99,7 @@ export function Dialog({ open, onClose, title, subtitle, icon, describedBy, size
         onKeyDown={handleKeyDown}
       >
         <header className="wb-dialog__hero">
-          <div className="wb-dialog__badge">{icon}</div>
+          <div className={`wb-dialog__badge${iconOnBand ? ' wb-dialog__badge--on-band' : ''}`}>{icon}</div>
           <div className="wb-dialog__heading">
             <h2 id={titleId} className="wb-dialog__title">
               {title}

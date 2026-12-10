@@ -3,7 +3,7 @@
 
 import { Dialog } from './Dialog';
 import { ExternalLink } from './ExternalLink';
-import { LOGO_DATA_URI } from './logo';
+import { HeaderLogo } from './logo';
 import { APP_NAME, ELECTRON_URL, GHDL_URL, ICARUS_URL, REACT_URL, REPO_URL, TYPESCRIPT_URL, VITE_URL, WS_URL } from './project';
 import type { UpdateStatus } from './useUpdateCheck';
 import './AboutDialog.css';
@@ -80,7 +80,9 @@ export function AboutDialog({ open, onClose, updates }: AboutDialogProps) {
       onClose={onClose}
       title={APP_NAME}
       subtitle={`Version ${__APP_VERSION__}`}
-      icon={<img src={LOGO_DATA_URI} alt="" />}
+      // The logo as the app header shows it, on the same band colours, so it follows the appearance too.
+      icon={<HeaderLogo className="wb-about__logo" />}
+      iconOnBand
       describedBy="wb-about-notice"
     >
       <p className="wb-dialog__lead">

@@ -726,6 +726,10 @@ async function startBackendOrDie(paths) {
       // One window, one user, one machine: the multi-student bound that
       // matters on a shared LAN server is irrelevant here.
       maxSessions: 4,
+      // Settings › Simulation › Waveforms has a slider up to 128 MiB here: on the
+      // student's own machine a larger waveform costs only their own disk and memory
+      // (docs/impl_wave_limit_slider.md). The hosted server sets no ceiling.
+      maxWaveRequestBytes: 128 * 1024 * 1024,
     }),
   );
   console.log(`backend port: ${handle.port}`);

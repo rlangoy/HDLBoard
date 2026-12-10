@@ -85,7 +85,9 @@ import { BUSY_STAGE, HdlClient, REFUSED_REASON, busyNotice, filesForRun, hdlBack
 import { NoWaveformDialog } from '../waveform/NoWaveformDialog';
 import { optionsKey, type RunTarget } from '../waveform/runOrigins';
 import { useChangedCodeQuestion } from '../waveform/useChangedCodeQuestion';
+import { useRaiseLimitQuestion } from '../waveform/useRaiseLimitQuestion';
 import { useWaveformView } from '../waveform/useWaveformView';
+import { MIB } from '../waveform/waveLimit';
 import { useProjectWaveViews } from './useProjectWaveViews';
 import { WaveformButton } from '../waveform/WaveformButton';
 import { WaveformPane } from '../waveform/WaveformPane';
@@ -629,6 +631,18 @@ export function Workbench() {
     savedViews: useProjectWaveViews(project, setProject),
   });
   const { clientHandlers: waveHandlers, boardStateSeen, runEnded: endRunWaveform } = waveView;
+  // The size guard stopped a run: the desktop app asks whether to raise its limit
+  // (docs/impl_wave_limit_question.md). The client's handlers are made once, so they reach
+  // this render's question through a ref, with the slider and project as they are now.
+  const raiseLimit = useRaiseLimitQuestion({
+    desktop: Boolean(desktopBridge()),
+    sliderMib: waveView.waveform.limitMib,
+    setSliderMib: waveView.waveform.setLimitMib,
+    projectKey: String(projectGeneration),
+    log: appendLog,
+  });
+  const raiseLimitRef = useRef(raiseLimit.ask);
+  raiseLimitRef.current = raiseLimit.ask;
   const getClient = useCallback((): HdlClient => {
     if (!clientRef.current) {
       clientRef.current = new HdlClient(hdlBackendUrl(HDL_WS_PORT), {
@@ -698,8 +712,11 @@ export function Workbench() {
           const refused = reason === REFUSED_REASON;
           if (!endedForExample && !refused) appendLog(completed ? 'Simulation complete.' : 'Simulation stopped.', completed ? 'success' : undefined);
           blankBoard();
-          endRunWaveform();
+          const guardLimit = endRunWaveform(reason);
           endRunUart();
+          // Not for a run ended for an opened example, nor one of a project closed since.
+          const sameProject = runProjectGenerationRef.current === projectGenerationRef.current;
+          if (guardLimit !== undefined && !endedForExample && sameProject) raiseLimitRef.current(guardLimit);
         },
         onClosed: () => {
           stopElapsedTimer();
@@ -1689,6 +1706,7 @@ export function Workbench() {
   // `runTarget`: the unit to elaborate when the backend must be told (`RUN <file> @<unit>`, D20).
   const startRun = (fileId: string | null, runTarget: string | null = null, unitName: string | null = null) => {
     quietEnd.current = false;
+    raiseLimit.close();
     stopWhenReady.current = false;
     setLogLines([]);
     stopElapsedTimer();
@@ -1731,6 +1749,8 @@ export function Workbench() {
     runProjectGenerationRef.current = projectGenerationRef.current;
     getClient().run(files, topFile?.name, runTarget, {
       recordWave: waveView.waveform.recording,
+      // The slider is the desktop app's alone: a browser page leaves the limit to its backend (docs/impl_wave_limit_slider.md).
+      ...(desktopBridge() && { waveLimitBytes: waveView.waveform.limitMib * MIB }),
       board: activeBoard.ports,
       compilerOptions: project.compilerOptions,
       ...(synthCheck && { synthCheck }),
@@ -2219,6 +2239,7 @@ export function Workbench() {
       )}
       <NoWaveformDialog {...waveView.dialog} />
       {changedCode.dialog}
+      {raiseLimit.dialog}
       <PickerWaitNotice phase={pickerWait.phase} />
       <AboutDialog
         open={dialog === 'about'}
@@ -2437,7 +2458,12 @@ export function Workbench() {
                   rs232Terminal,
                 }}
                 editor={{ split: { value: tb.split.prefs.preference, onChange: tb.split.setPreference } }}
-                simulation={{ designCheck: designCheckMode, toolCheck: synthesisToolCheck, recordWaves: { value: waveView.waveform.recording, onChange: waveView.waveform.setRecording } }}
+                simulation={{
+                  designCheck: designCheckMode,
+                  toolCheck: synthesisToolCheck,
+                  recordWaves: { value: waveView.waveform.recording, onChange: waveView.waveform.setRecording },
+                  ...(desktopBridge() && { waveLimitMib: { value: waveView.waveform.limitMib, onChange: waveView.waveform.setLimitMib } }),
+                }}
                 updates={{
                   checkAtStartUp: { value: updateCheck.enabled, onChange: updateCheck.setEnabled },
                   check: { managedBy: updateCheck.managedBy, status: updateCheck.status, onCheck: updateCheck.checkNow },

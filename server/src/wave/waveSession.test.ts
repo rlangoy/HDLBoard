@@ -7,7 +7,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { existsSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
@@ -27,6 +27,15 @@ interface FakeRun {
   finish(result: Partial<BatchResult>): void;
   /** A line of the simulator's output. */
   print(line: string): void;
+  /** The simulator writes `bytes` more of its waveform. */
+  grow(bytes: number): void;
+  /** The process has exited, but its end is not delivered yet: a kill now comes too late. */
+  exited: boolean;
+  /**
+   * How the process ends when killed; a simulator may handle SIGTERM and exit cleanly. Null:
+   * it is still exiting, and its end comes when the test calls `finish`.
+   */
+  onKill: Partial<BatchResult> | null;
   killed: boolean;
 }
 
@@ -58,14 +67,21 @@ function waveEngine(content = 'wave data') {
         dir: plan.dir,
         waveFile,
         killed: false,
+        exited: false,
+        onKill: { code: null },
         finish: (result) => settleRun({ code: 0, timedOut: false, stderr: '', ...result }),
         print: (line) => onOutput(line),
+        grow: (bytes) => {
+          if (waveFile !== undefined) appendFileSync(join(plan.dir, waveFile), 'x'.repeat(bytes));
+        },
       };
       runs.push(run);
       return {
         kill: () => {
+          if (run.exited) return false;
           run.killed = true;
-          run.finish({ code: null });
+          if (run.onKill !== null) run.finish(run.onKill);
+          return true;
         },
         done,
       };
@@ -279,7 +295,7 @@ describe('recording a waveform', () => {
     assert.equal(runs[0].killed, true);
     assert.deepEqual(verbs(frames), ['READY', 'WAVE-READY', 'LOG', 'DONE']);
     assert.equal((frames[1] as { status: string }).status, 'size-limit');
-    assert.match((frames[2] as { text: string }).text, /too large/);
+    assert.match((frames[2] as { text: string }).text, /passed the 4 bytes limit, so the simulation was stopped there/);
     assert.deepEqual(frames[3], { verb: 'DONE', reason: 'stopped' });
   });
 
@@ -291,5 +307,255 @@ describe('recording a waveform', () => {
     await settle();
     s.destroy();
     assert.equal((frames[1] as { status: string }).status, 'timeout');
+  });
+});
+
+/** The frames of one kind, as the test reads them. */
+const framesOf = <V extends ServerFrame['verb']>(frames: readonly ServerFrame[], verb: V) =>
+  frames.filter((f): f is Extract<ServerFrame, { verb: V }> => f.verb === verb);
+const NO_TICK = 60_000;
+
+describe('the waveform limit (docs/impl_wave_limit_slider.md)', () => {
+  /**
+   * One recorded run whose 9-byte waveform is checked against `limit`, with the guard never
+   * ticking, for a client that said `hello` (null: no HELLO).
+   */
+  async function endedRun(limit: number, result: Partial<BatchResult> = {}, hello: string | null = '11') {
+    const recorded = session({ maxWaveBytes: limit, waveCheckMs: NO_TICK });
+    if (hello !== null) recorded.s.handleHello(hello);
+    recorded.s.handleWave(true);
+    await recorded.s.handleRun(FILES, 'tb.vhdl');
+    recorded.runs[0].finish(result);
+    await settle();
+    recorded.s.destroy();
+    return recorded;
+  }
+
+  test('a run that ends between two checks, over its limit, is marked size-limit and still completed', async () => {
+    const { frames } = await endedRun(8);
+    assert.deepEqual(verbs(frames), ['READY', 'WAVE-READY', 'LOG', 'DONE']);
+    assert.equal(framesOf(frames, 'WAVE-READY')[0].status, 'size-limit');
+    assert.equal(framesOf(frames, 'LOG')[0].text, 'The waveform passed the 8 bytes limit and is marked as too large.');
+    assert.deepEqual(frames.at(-1), { verb: 'DONE', reason: 'completed' });
+  });
+
+  test('a client older than protocol 11 gets such a run as complete, which it does not read as stopped', async () => {
+    for (const hello of [null, '10']) {
+      const { frames } = await endedRun(8, {}, hello);
+      assert.equal(framesOf(frames, 'WAVE-READY')[0].status, 'complete', `HELLO ${hello}`);
+      assert.match(framesOf(frames, 'LOG')[0].text, /marked as too large/);
+      assert.deepEqual(frames.at(-1), { verb: 'DONE', reason: 'completed' });
+    }
+  });
+
+  test('a client older than protocol 11 keeps its own outcome for a run that timed out over the limit', async () => {
+    const { frames } = await endedRun(8, { code: null, timedOut: true }, '10');
+    assert.equal(framesOf(frames, 'WAVE-READY')[0].status, 'timeout');
+  });
+
+  test('a waveform exactly at its limit is complete', async () => {
+    const { frames } = await endedRun(9);
+    assert.deepEqual(verbs(frames), ['READY', 'WAVE-READY', 'DONE']);
+    assert.equal(framesOf(frames, 'WAVE-READY')[0].status, 'complete');
+  });
+
+  test('a timeout over the limit keeps its error, after the note', async () => {
+    const { frames } = await endedRun(8, { code: null, timedOut: true });
+    assert.deepEqual(verbs(frames), ['READY', 'WAVE-READY', 'LOG', 'ERROR']);
+    assert.equal(framesOf(frames, 'WAVE-READY')[0].status, 'size-limit');
+    assert.match(framesOf(frames, 'ERROR')[0].text, /Simulation exceeded/);
+  });
+
+  test('a failing run over the limit keeps its runtime error', async () => {
+    const { frames } = await endedRun(8, { code: 1, stderr: 'assertion failure' });
+    assert.deepEqual(verbs(frames).slice(0, 3), ['READY', 'WAVE-READY', 'LOG']);
+    assert.equal(framesOf(frames, 'WAVE-READY')[0].status, 'size-limit');
+    assert.equal(framesOf(frames, 'ERROR')[0].stage, 'runtime');
+    assert.equal(framesOf(frames, 'DONE').length, 0);
+  });
+
+  /** A run the guard catches over a 4-byte limit within a few ticks; `prepare` sets up the fake first. */
+  async function guardedRun(prepare: (run: FakeRun) => void) {
+    const recorded = session({ maxWaveBytes: 4, waveCheckMs: 5 });
+    recorded.s.handleHello('11');
+    recorded.s.handleWave(true);
+    await recorded.s.handleRun(FILES, 'tb.vhdl');
+    prepare(recorded.runs[0]);
+    await wait(40);
+    await settle();
+    return recorded;
+  }
+
+  test('the guard stops a run even when the simulator then exits cleanly (vvp catches SIGTERM)', async () => {
+    const { s, frames } = await guardedRun((run) => (run.onKill = { code: 0 }));
+    s.destroy();
+    assert.deepEqual(verbs(frames), ['READY', 'WAVE-READY', 'LOG', 'DONE']);
+    assert.match(framesOf(frames, 'LOG')[0].text, /so the simulation was stopped there/);
+    assert.deepEqual(frames.at(-1), { verb: 'DONE', reason: 'stopped' });
+  });
+
+  test('a guard kill followed by an error exit is the guard’s stop, not a runtime error', async () => {
+    const { s, frames } = await guardedRun((run) => (run.onKill = { code: 1, stderr: 'killed' }));
+    s.destroy();
+    assert.deepEqual(frames.at(-1), { verb: 'DONE', reason: 'stopped' });
+    assert.equal(framesOf(frames, 'ERROR').length, 0);
+  });
+
+  test('a kill after the process exited decides nothing: the run keeps its own outcome', async () => {
+    const { s, frames, runs } = await guardedRun((run) => (run.exited = true));
+    assert.equal(runs[0].killed, false);
+    runs[0].finish({});
+    await settle();
+    s.destroy();
+    assert.deepEqual(verbs(frames), ['READY', 'WAVE-READY', 'LOG', 'DONE']);
+    assert.equal(framesOf(frames, 'WAVE-READY')[0].status, 'size-limit');
+    assert.match(framesOf(frames, 'LOG')[0].text, /marked as too large/);
+    assert.deepEqual(frames.at(-1), { verb: 'DONE', reason: 'completed' });
+  });
+
+  test('a timeout before the guard’s tick keeps its own error', async () => {
+    const { s, frames, runs } = await guardedRun((run) => (run.exited = true));
+    runs[0].finish({ code: null, timedOut: true });
+    await settle();
+    s.destroy();
+    assert.match(framesOf(frames, 'ERROR')[0].text, /Simulation exceeded/);
+    assert.equal(framesOf(frames, 'DONE').length, 0);
+  });
+
+  test('Stop over the limit stays stopped', async () => {
+    const { s, frames } = session({ maxWaveBytes: 4, waveCheckMs: NO_TICK });
+    s.handleWave(true);
+    await s.handleRun(FILES, 'tb.vhdl');
+    s.handleStop();
+    await settle();
+    s.destroy();
+    assert.deepEqual(verbs(frames), ['READY', 'WAVE-READY', 'DONE']);
+    assert.equal(framesOf(frames, 'WAVE-READY')[0].status, 'stopped');
+  });
+
+  test('Stop after the guard’s kill, before the simulator exits, keeps the guard’s outcome', async () => {
+    const { s, frames, runs } = await guardedRun((run) => (run.onKill = null));
+    assert.equal(runs[0].killed, true);
+    assert.deepEqual(verbs(frames), ['READY']);
+    s.handleStop();
+    runs[0].finish({ code: 0 });
+    await settle();
+    s.destroy();
+    assert.deepEqual(verbs(frames), ['READY', 'WAVE-READY', 'LOG', 'DONE']);
+    assert.equal(framesOf(frames, 'WAVE-READY')[0].status, 'size-limit');
+    assert.match(framesOf(frames, 'LOG')[0].text, /passed the 4 bytes limit, so the simulation was stopped there/);
+    assert.deepEqual(frames.at(-1), { verb: 'DONE', reason: 'stopped' });
+  });
+
+  test('a guarded run that ended leaves no guard outcome for the next run’s Stop', async () => {
+    const { s, frames, runs } = await guardedRun(() => undefined);
+    runs[0].finish({ code: 0 });
+    await settle();
+    await s.handleRun(FILES, 'tb.vhdl');
+    s.handleStop();
+    await settle();
+    s.destroy();
+    assert.equal(framesOf(frames, 'WAVE-READY').at(-1)?.status, 'stopped');
+  });
+
+  /** The limit `WAVE-READY` names for a version-11 client after one run with `options` and `request`. */
+  async function limitOfRun(options: ConstructorParameters<typeof Session>[2], request?: number) {
+    const { s, frames, runs } = session({ waveCheckMs: NO_TICK, ...options });
+    s.handleHello('11');
+    s.handleWave(true);
+    if (request !== undefined) s.handleWaveLimit({ ok: true, bytes: request });
+    await s.handleRun(FILES, 'tb.vhdl');
+    runs[0].finish({});
+    await settle();
+    s.destroy();
+    return framesOf(frames, 'WAVE-READY')[0].limit;
+  }
+
+  test('a request is honoured up to the allowed ceiling, and clamped to it', async () => {
+    assert.equal(await limitOfRun({ maxWaveBytes: 16, maxWaveRequestBytes: 128 }, 64), 64);
+    assert.equal(await limitOfRun({ maxWaveBytes: 16, maxWaveRequestBytes: 128 }, 500), 128);
+  });
+
+  test('a backend without a ceiling honours no request above its server limit', async () => {
+    assert.equal(await limitOfRun({ maxWaveBytes: 16 }, 500), 16);
+    assert.equal(await limitOfRun({ maxWaveBytes: 16 }, 10), 10);
+  });
+
+  test('without a request, a run gets the server limit, never above the ceiling', async () => {
+    assert.equal(await limitOfRun({ maxWaveBytes: 16, maxWaveRequestBytes: 128 }), 16);
+    assert.equal(await limitOfRun({ maxWaveBytes: 512, maxWaveRequestBytes: 128 }), 128);
+  });
+
+  test('an invalid WAVE-LIMIT is refused at once and clears the request', async () => {
+    const { s, frames, runs } = session({ maxWaveBytes: 16, maxWaveRequestBytes: 128, waveCheckMs: NO_TICK });
+    s.handleHello('11');
+    s.handleWave(true);
+    s.handleWaveLimit({ ok: true, bytes: 64 });
+    s.handleWaveLimit({ ok: false, reason: 'WAVE-LIMIT requires a positive whole number of bytes, got: "x"' });
+    assert.deepEqual(frames.at(-1), { verb: 'ERROR', stage: 'protocol', text: 'WAVE-LIMIT requires a positive whole number of bytes, got: "x"' });
+    await s.handleRun(FILES, 'tb.vhdl');
+    runs[0].finish({});
+    await settle();
+    s.destroy();
+    assert.equal(framesOf(frames, 'WAVE-READY')[0].limit, 16);
+  });
+
+  test('a WAVE-LIMIT sent while a run compiles is for the next run only', async () => {
+    const { s, frames, runs } = session({ maxWaveBytes: 16, maxWaveRequestBytes: 128, waveCheckMs: NO_TICK });
+    s.handleHello('11');
+    s.handleWave(true);
+    s.handleWaveLimit({ ok: true, bytes: 32 });
+    const compiling = s.handleRun(FILES, 'tb.vhdl');
+    s.handleWaveLimit({ ok: true, bytes: 64 });
+    await compiling;
+    runs[0].finish({});
+    await settle();
+    await s.handleRun(FILES, 'tb.vhdl');
+    runs[1].finish({});
+    await settle();
+    s.destroy();
+    assert.deepEqual(framesOf(frames, 'WAVE-READY').map((f) => f.limit), [32, 64]);
+  });
+
+  test('Reset keeps the run’s limit, even after a new request', async () => {
+    const { s, frames, runs } = session({ maxWaveBytes: 16, maxWaveRequestBytes: 128, waveCheckMs: NO_TICK });
+    s.handleHello('11');
+    s.handleWave(true);
+    s.handleWaveLimit({ ok: true, bytes: 32 });
+    await s.handleRun(FILES, 'tb.vhdl');
+    s.handleWaveLimit({ ok: true, bytes: 64 });
+    s.handleReset();
+    runs[1].finish({});
+    await settle();
+    s.destroy();
+    assert.deepEqual(framesOf(frames, 'WAVE-READY').map((f) => f.limit), [32]);
+  });
+
+  test('the guard checks against the run’s own limit', async () => {
+    const { s, frames, runs } = session({ maxWaveBytes: 4, maxWaveRequestBytes: 128, waveCheckMs: 5 });
+    s.handleWave(true);
+    s.handleWaveLimit({ ok: true, bytes: 64 });
+    await s.handleRun(FILES, 'tb.vhdl');
+    await wait(30);
+    assert.equal(runs[0].killed, false);
+    runs[0].grow(100);
+    await wait(40);
+    await settle();
+    s.destroy();
+    assert.equal(runs[0].killed, true);
+    assert.match(framesOf(frames, 'LOG')[0].text, /passed the 64 bytes limit/);
+  });
+
+  test('only a client that said HELLO 11 or later gets the limit in WAVE-READY', async () => {
+    for (const [hello, expected] of [[undefined, undefined], ['10', undefined], ['11', 16]] as const) {
+      const { s, frames, runs } = session({ maxWaveBytes: 16, waveCheckMs: NO_TICK });
+      if (hello !== undefined) s.handleHello(hello);
+      s.handleWave(true);
+      await s.handleRun(FILES, 'tb.vhdl');
+      runs[0].finish({});
+      await settle();
+      s.destroy();
+      assert.equal(framesOf(frames, 'WAVE-READY')[0].limit, expected, `HELLO ${hello}`);
+    }
   });
 });

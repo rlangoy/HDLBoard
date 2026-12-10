@@ -32,6 +32,7 @@ const occurrence: Layer = { name: '--wb-occ-bg', over: '--wb-code-bg' };
 
 const PAIRS: readonly Pair[] = [
   ['--wb-text', '--wb-sidebar-bg', TEXT],
+  ['--wb-split-empty-btn-tb-primary-fg', '--wb-split-empty-btn-tb-primary-bg', TEXT],
   ['--wb-text-muted', '--wb-sidebar-bg', TEXT],
   ['--wb-text', '--wb-dialog-bg', TEXT],
   ['--wb-text-body', '--wb-dialog-bg', TEXT],

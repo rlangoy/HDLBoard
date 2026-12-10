@@ -41,7 +41,9 @@ function stimStepText({ bits, holdNs }: TimedStim): string {
 // `UART-REFUSED` and `UART-RECV` back (docs/impl_rs232_terminal.md § 6).
 // 10: `VALUES-PENDING` before a runtime ERROR, then `VALUES` (a run's last values before
 // the error) or `VALUES-NONE` (docs/impl_values_at_error.md § 4.6).
-const PROTOCOL_VERSION = '10';
+// 11: `WAVE-LIMIT <bytes>` before RUN – the desktop's waveform limit – and the run's limit
+// in `WAVE-READY` (docs/impl_wave_limit_slider.md).
+const PROTOCOL_VERSION = '11';
 /**
  * The `ERROR` stage of a full server (server/src/sessionLimit.ts): this connection was
  * refused, or closed to make room for another student. The server closes the socket next.
@@ -69,6 +71,8 @@ const RUN_ENDING_STAGES: readonly string[] = ['analyze', 'elaborate', 'runtime',
 const SYNTH_PROTOCOL = 8;
 /** The first protocol with the RS232 terminal; an older backend gets no UART frame. */
 const UART_PROTOCOL = 9;
+/** The first protocol that takes WAVE-LIMIT; an older backend records with its own limit. */
+const WAVE_LIMIT_PROTOCOL = 11;
 /** How much of a malformed terminal frame the developer console shows. */
 const MALFORMED_PREVIEW_CHARS = 80;
 
@@ -172,6 +176,11 @@ export function parseUartPins(inline: string): UartPinsFrame | undefined {
 export interface RunSettings {
   /** Whether a batch run records a waveform (WAVE). */
   readonly recordWave: boolean;
+  /**
+   * The waveform limit the run asks for, in bytes (WAVE-LIMIT): the desktop app's slider.
+   * Omitted, no WAVE-LIMIT is sent and the backend uses its own limit, as a browser page does.
+   */
+  readonly waveLimitBytes?: number;
   /** The board's port names (BOARD). */
   readonly board: BoardPorts;
   /** A synthesis check beside the run (SYNTH-CHECK); absent, none. Answered through `onSynthResult`. */
@@ -208,7 +217,7 @@ export interface HdlClientHandlers {
   uart?: UartClientHandlers;
 }
 
-/** `WAVE-READY <run> <format> <bytes> <status> [<endFs>]`: a run wrote a waveform. */
+/** `WAVE-READY <run> <format> <bytes> <status> [<endFs|-> [<limit>]]`: a run wrote a waveform. */
 export interface WaveReady {
   readonly run: number;
   readonly format: WaveFormat;
@@ -216,6 +225,8 @@ export interface WaveReady {
   readonly status: RunWaveStatus;
   /** The latest simulated time the run's output named, in fs, when the backend says (a GHW stops at its last change). */
   readonly endFs?: number;
+  /** The run's waveform limit in bytes, from a backend at protocol 11 or later. */
+  readonly limit?: number;
 }
 
 export interface WaveClientHandlers {
@@ -234,19 +245,35 @@ const WAVE_STATUSES: readonly string[] = ['complete', 'stopped', 'timeout', 'siz
 const RUN_NUMBER = /^\d{1,15}$/;
 /** Whole femtoseconds; past 2^53 a `Number` is not exact, but the end only lengthens the waveform. */
 const END_FS = /^\d{1,30}$/;
+/** Whole bytes; a safe integer is at most 16 digits. */
+const BYTE_COUNT = /^\d{1,16}$/;
+
+/** A limit in bytes: plain digits, a safe integer, 0 included (a valid HDL_MAX_WAVE_BYTES). */
+function byteCount(text: string): number | undefined {
+  if (!BYTE_COUNT.test(text)) return undefined;
+  const value = Number(text);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
 
 /**
  * `WAVE-READY`'s inline arguments, or undefined when they are malformed. The end time is
- * optional (an older backend sends none); a malformed one is dropped and the waveform is
- * still offered, at the length its file has.
+ * optional (an older backend sends none); in a frame of five fields a malformed one is
+ * dropped and the waveform is still offered, at the length its file has. A sixth field,
+ * the run's limit (protocol 11), is read strictly: its end time is digits or `-`.
  */
 export function parseWaveReady(inline: string): WaveReady | undefined {
-  const [run = '', format = '', bytes = '', status = '', end = ''] = inline.split(' ');
+  const fields = inline.split(' ');
+  const [run = '', format = '', bytes = '', status = '', end = '', limitText] = fields;
   if (!RUN_NUMBER.test(run) || !RUN_NUMBER.test(bytes)) return undefined;
   if (!WAVE_FORMATS.includes(format) || !WAVE_STATUSES.includes(status)) return undefined;
   const ready = { run: Number(run), format: format as WaveFormat, bytes: Number(bytes), status: status as RunWaveStatus };
+  if (fields.length > 6) return undefined;
   const endFs = END_FS.test(end) ? Number(end) : undefined;
-  return endFs !== undefined && Number.isFinite(endFs) ? { ...ready, endFs } : ready;
+  const withEnd = endFs !== undefined && Number.isFinite(endFs) ? { ...ready, endFs } : ready;
+  if (limitText === undefined) return withEnd;
+  const limit = byteCount(limitText);
+  if (limit === undefined || (end !== '-' && !END_FS.test(end))) return undefined;
+  return { ...withEnd, limit };
 }
 
 /** A busy message, split into its text and the download link it ends in, if any. */
@@ -709,7 +736,7 @@ export class HdlClient {
    * `findTopEntity`. `settings` go in the WAVE, BOARD, OPTIONS and SYNTH-CHECK frames just before the RUN.
    */
   run(files: VhdlFile[], topFileName: string | undefined, runTarget: string | null, settings: RunSettings): void {
-    const { recordWave, board, compilerOptions, synthCheck, uart } = settings;
+    const { recordWave, waveLimitBytes, board, compilerOptions, synthCheck, uart } = settings;
     // The last run's waveform goes when this run starts (W10), on the server too.
     this.waveOffered = false;
     // This run uses the socket, and the last run's check and values will never be answered.
@@ -728,6 +755,8 @@ export class HdlClient {
       }
       // WAVE goes right before the RUN it is for (docs/waveform_viewer_spec.md § 7.1).
       ws.send(`WAVE ${recordWave ? 'on' : 'off'}`);
+      // WAVE-LIMIT beside it, only from the desktop and only to a backend that takes it (docs/impl_wave_limit_slider.md).
+      if (waveLimitBytes !== undefined && this.backendSpeaks(WAVE_LIMIT_PROTOCOL)) ws.send(`WAVE-LIMIT ${waveLimitBytes}`);
       // BOARD too: settings for the next run, sent before every RUN, so a reconnect needs no state.
       if (this.backendKnowsBoard) ws.send(boardFrame);
       // OPTIONS too, always: a project without options must not keep the last project's.

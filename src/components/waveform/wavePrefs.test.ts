@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Rune Langøy
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadCursorShown, loadReportColouring } from './wavePrefs';
+import { loadCursorShown, loadReportColouring, loadWaveLimitMib } from './wavePrefs';
 
 /** A browser whose storage holds `text` for every key. */
 function storing(text: string | null): void {
@@ -34,5 +34,28 @@ describe('stored cursor', () => {
   it('is hidden once switched off', () => {
     storing('off');
     expect(loadCursorShown()).toBe(false);
+  });
+});
+
+describe('stored waveform limit (docs/impl_wave_limit_slider.md)', () => {
+  it.each([null, '', 'abc', '8', '0', '-16', '20', '144', '16.0', '32 ', '1e2', '00032'])('is 16 MiB when %j is stored', (text) => {
+    storing(text);
+    expect(loadWaveLimitMib()).toBe(16);
+  });
+
+  it.each(['16', '32', '64', '128'])('is the stored %s MiB', (text) => {
+    storing(text);
+    expect(loadWaveLimitMib()).toBe(Number(text));
+  });
+
+  it('is 16 MiB when storage is blocked', () => {
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: () => {
+          throw new Error('blocked');
+        },
+      },
+    });
+    expect(loadWaveLimitMib()).toBe(16);
   });
 });

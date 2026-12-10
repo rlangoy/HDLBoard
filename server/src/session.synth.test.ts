@@ -46,7 +46,7 @@ function engineOf({ tool = nodeTool(''), compiles = true }: EngineSetup = {}) {
     prepare: (request): Promise<PrepareResult> =>
       Promise.resolve(compiles ? { ok: true, plan: planOf(request.dir) } : { ok: false, stage: 'analyze', text: 'top.vhd:1:1: error' }),
     startBoardRun: () => assert.fail('these tests only prepare batch runs'),
-    startBatchRun: (): BatchHandle => ({ kill: () => {}, done: new Promise(() => {}) }),
+    startBatchRun: (): BatchHandle => ({ kill: () => true, done: new Promise(() => {}) }),
     synthCommand: (_inputs, target) => {
       asked.push(target);
       return tool;

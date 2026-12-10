@@ -14,19 +14,27 @@ import { compileArguments } from '../verilog/process.js';
 import { batchRunArguments } from '../verilog/run.js';
 import { validateSourceName } from '../verilog/fileNames.js';
 import { WAVE_MODULE_NAME, waveModuleSource, wavePlusarg } from '../verilog/waveModule.js';
-import { isOwnDumpNotice, sizeLimitMessage } from './waveConsole.js';
+import { isOwnDumpNotice, limitText, overLimitMessage, sizeLimitMessage } from './waveConsole.js';
 import { sendWaveFile } from './waveTransfer.js';
 
 const SYSTEM_INSTALL = { iverilog: 'iverilog', vvp: 'vvp' };
 
 describe('WAVE frames', () => {
   test('client frames round-trip', () => {
-    for (const text of ['WAVE on', 'WAVE off', 'WAVE-GET 7']) {
+    for (const text of ['WAVE on', 'WAVE off', 'WAVE-GET 7', 'WAVE-LIMIT 33554432']) {
       const frame = decodeClientFrame(text);
       assert.ok(!('message' in frame), text);
       assert.equal(encodeClientFrame(frame), text);
     }
     assert.deepEqual(decodeClientFrame('WAVE on'), { verb: 'WAVE', on: true });
+    assert.deepEqual(decodeClientFrame('WAVE-LIMIT 33554432'), { verb: 'WAVE-LIMIT', limit: { ok: true, bytes: 33554432 } });
+  });
+
+  test('an invalid WAVE-LIMIT is decoded as invalid, so the session can clear the request', () => {
+    for (const text of ['WAVE-LIMIT', 'WAVE-LIMIT 0', 'WAVE-LIMIT -5', 'WAVE-LIMIT 1.5', 'WAVE-LIMIT 1e9', 'WAVE-LIMIT 99999999999999999', 'WAVE-LIMIT 16 32', 'WAVE-LIMIT 16\nbody']) {
+      const frame = decodeClientFrame(text);
+      assert.ok(!('message' in frame) && frame.verb === 'WAVE-LIMIT' && !frame.limit.ok, text);
+    }
   });
 
   test('bad client frames are refused', () => {
@@ -55,6 +63,20 @@ describe('WAVE frames', () => {
     assert.equal(encodeServerFrame({ ...frame, endFs: 1e21 }), 'WAVE-READY 3 ghw 2420 complete 1000000000000000000000');
     assert.ok('message' in decodeServerFrame('WAVE-READY 3 ghw 2420 complete 3e14'));
     assert.ok('message' in decodeServerFrame('WAVE-READY 3 ghw 2420 complete -5'));
+  });
+
+  test("WAVE-READY's limit (protocol 11): a sixth field, the end time `-` when there is none", () => {
+    const frame: ServerFrame = { verb: 'WAVE-READY', run: 3, format: 'ghw', bytes: 2420, status: 'size-limit', limit: 16777216 };
+    assert.equal(encodeServerFrame(frame), 'WAVE-READY 3 ghw 2420 size-limit - 16777216');
+    assert.deepEqual(decodeServerFrame(encodeServerFrame(frame)), frame);
+    const withEnd: ServerFrame = { ...frame, endFs: 300e12 };
+    assert.equal(encodeServerFrame(withEnd), 'WAVE-READY 3 ghw 2420 size-limit 300000000000000 16777216');
+    assert.deepEqual(decodeServerFrame(encodeServerFrame(withEnd)), withEnd);
+    // 0 is a valid HDL_MAX_WAVE_BYTES, so a valid limit.
+    assert.deepEqual(decodeServerFrame('WAVE-READY 3 ghw 2420 size-limit - 0'), { ...frame, limit: 0 });
+    for (const bad of ['- 1.5', '- x', 'x 16', '- 16 7', '-', '- 99999999999999999']) {
+      assert.ok('message' in decodeServerFrame(`WAVE-READY 3 ghw 2420 complete ${bad}`), bad);
+    }
   });
 });
 
@@ -113,8 +135,20 @@ describe('console lines', () => {
     assert.equal(isOwnDumpNotice('VCD info: dumpfile mine.vcd opened for output.', 'wave-7.vcd'), false);
   });
 
-  test('the size-limit message explains how to end the testbench', () => {
-    assert.match(sizeLimitMessage(16 * 1024 * 1024), /too large \(16 MiB\).*std\.env\.stop/);
+  test('the size-limit message names the limit and explains how to end the testbench', () => {
+    assert.match(sizeLimitMessage(16 * 1024 * 1024), /passed the 16 MiB limit, so the simulation was stopped there\..*std\.env\.stop/);
+  });
+
+  test('the over-limit message says nothing about how the run ended', () => {
+    assert.equal(overLimitMessage(32 * 1024 * 1024), 'The waveform passed the 32 MiB limit and is marked as too large.');
+  });
+
+  test('a limit is whole MiB, or else exact bytes – never a rounded 0.0 MiB', () => {
+    assert.equal(limitText(16 * 1024 * 1024), '16 MiB');
+    assert.equal(limitText(128 * 1024 * 1024), '128 MiB');
+    assert.equal(limitText(1_000_000), '1,000,000 bytes');
+    assert.equal(limitText(1), '1 bytes');
+    assert.equal(limitText(0), '0 bytes');
   });
 });
 

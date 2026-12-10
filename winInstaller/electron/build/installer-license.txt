@@ -79,11 +79,11 @@ Icarus Verilog
   the GCC Runtime Library Exception). Their sources are in the same MSYS2
   source repository, and their license texts are installed in:
 
-      <installation directory>esources\iverilog\COPYING
-      <installation directory>esources\iverilog\licenses
+      <installation directory>\resources\iverilog\COPYING
+      <installation directory>\resources\iverilog\licenses
   The exact packages, with their SHA-256 checksums, are recorded in:
 
-      <installation directory>esources\iverilog\VERSION.txt
+      <installation directory>\resources\iverilog\VERSION.txt
 
 
 React and ws

@@ -112,6 +112,8 @@
   --wb-split-empty-bg: #121416;
   --wb-split-empty-btn-bg: #262a30;
   --wb-split-empty-btn-primary-fg: #ffffff;
+  --wb-split-empty-btn-tb-primary-bg: #c4a6ff; /* chosen: solid lavender, dark text: readable on low-contrast monitors */
+  --wb-split-empty-btn-tb-primary-fg: #181321;
   --wb-tbchip-open-bg: #262a30;
 
   /* --- FindBar.css --- */

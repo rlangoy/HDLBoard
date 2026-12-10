@@ -175,15 +175,21 @@ export function architectureBegin(lines: readonly string[], line: number): numbe
 const STATEMENT_OPENERS: ReadonlySet<string> = new Set(['process', 'function', 'procedure', 'architecture']);
 
 /**
- * The header line of the architecture `line` is directly in, when that
- * architecture has no `begin` above `line`: its statements were started without one.
+ * The header line of the architecture whose declarative part `line` is directly
+ * in: no process or subprogram body around it, and no `begin` of the architecture above it.
  */
-export function architectureMissingBegin(lines: readonly string[], line: number): number | undefined {
+export function architectureDeclarativePart(lines: readonly string[], line: number): number | undefined {
   const open = enclosingOpener(lines, line, STATEMENT_OPENERS);
   if (open === undefined || open.words[open.at].text !== 'architecture') return undefined;
   const hasBegin = firstBegin(open.words.slice(open.at + 1)) !== undefined;
   return hasBegin ? undefined : open.words[open.at].line;
 }
+
+/**
+ * For a statement GHDL rejected: the header line of the architecture it is directly
+ * in, when that architecture has no `begin` above it, so its statements were started without one.
+ */
+export const architectureMissingBegin = architectureDeclarativePart;
 
 /**
  * Where a declaration that GHDL found among sequential statements belongs: the

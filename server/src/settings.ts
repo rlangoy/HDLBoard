@@ -107,6 +107,16 @@ export function readIntSetting(setting: IntSetting, env: NodeJS.ProcessEnv = pro
  * pass: a NaN compares false with everything, and Infinity is never counted down, so either
  * would quietly mean "no limit".
  */
+/** The value the environment sets for `setting`; undefined when it sets none, or an invalid one (warned about). */
+export function readIntSettingIfSet(setting: IntSetting, env: NodeJS.ProcessEnv = process.env): number | undefined {
+  const raw = env[setting.name] ?? (setting.legacyName === undefined ? undefined : env[setting.legacyName]);
+  if (raw === undefined) return undefined;
+  const problem = problemWith(raw, setting.minimum ?? 0);
+  if (problem === undefined) return Number(raw);
+  console.warn(`hdl-board: ${setting.name}=${problem}; ignored.`);
+  return undefined;
+}
+
 /** `setting`, or `otherwise` when the environment does not name it at all. */
 export function readIntSettingOr(setting: IntSetting, otherwise: number, env: NodeJS.ProcessEnv = process.env): number {
   return env[setting.name] === undefined ? otherwise : readIntSetting(setting, env);
