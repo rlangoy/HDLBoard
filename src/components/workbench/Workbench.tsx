@@ -61,7 +61,8 @@ import { RemoveFilesDialog } from './RemoveFilesDialog';
 
 import { RefusedFilesDialog } from './RefusedFilesDialog';
 import { baseName, freeUntitledName, newFileContent, type NewFileLanguage } from './newFile';
-import { freeTestbenchFileName, suggestedTestbenchName, testbenchFor, testbenchLanguage } from './testbenchTemplate';
+import { requestSubtitle, requestedTestbenchName } from './testbenchCreation/unitChoice';
+import { useCreateTestbench } from './testbenchCreation/useCreateTestbench';
 import { ABOUT_EVENT } from './project';
 import { FileExplorer } from './FileExplorer';
 import { ExamplesPane } from './ExamplesPane';
@@ -454,8 +455,6 @@ export function Workbench() {
   const [runUnitName, setRunUnitName] = useState<string | null>(null);
   // …and its file's name as the Top line showed it at Start: a rename during the run must not rename what runs.
   const [runTopName, setRunTopName] = useState<string | null>(null);
-  // "Create testbench" for this design file: the New File dialog makes a testbench paired with it.
-  const [newTestbenchFor, setNewTestbenchFor] = useState<string | null>(null);
   // A design run the board cannot drive, with the testbench units that could run it instead (§ 4.10).
   const [runChoice, setRunChoice] = useState<RunChoice | null>(null);
   const [logLines, setLogLines] = useState<ConsoleLine[]>([]);
@@ -932,19 +931,25 @@ export function Workbench() {
 
   const handleCreateFile = (name: string, language: NewFileLanguage, board: string) => {
     setDialog(null);
-    const design = newTestbenchFor === null ? undefined : files.find((f) => f.id === newTestbenchFor);
-    setNewTestbenchFor(null);
+    if (testbenchCreation.naming) {
+      testbenchCreation.createNamed(name, language);
+      return;
+    }
     // folderForUpload keeps the upload rules: .v to verilog/, VHDL to vhdl/.
-    if (design) createTestbench(design, name, language);
-    else addFile(name, newDesignContent(name, language, findBoard(catalog, board).board), folderForUpload(name) ?? 'vhdl');
+    addFile(name, newDesignContent(name, language, findBoard(catalog, board).board), folderForUpload(name) ?? 'vhdl');
   };
 
-  /** A testbench wired to `design`, paired by override so it opens in the TB pane beside it (§ 4.6). */
-  const createTestbench = (design: VhdlFile, name: string, language: NewFileLanguage) => {
-    const content = testbenchFor(name, language, { fileName: design.name, analysis: tb.fileAnalysis(design.id) });
-    const id = addFile(name, content, folderForUpload(name) ?? 'vhdl');
-    tb.setPairOverride(design.id, id);
-  };
+  // "Create testbench" (§ 4.6): asks which design when the file declares several, makes
+  // <stem>_tb (<unit>_tb) at once, and lets New File name it only when that name is taken or not legal.
+  const testbenchCreation = useCreateTestbench({
+    files,
+    fileAnalysis: (fileId) => tb.fileAnalysis(fileId),
+    // Paired by override, so it opens in the TB pane beside its design.
+    addTestbench: (design, name, content) => tb.setPairOverride(design.id, addFile(name, content, folderForUpload(name) ?? 'vhdl')),
+    askForName: () => setDialog('newFile'),
+    reportError: (message) => appendLog(message, 'error'),
+  });
+  const testbenchNaming = testbenchCreation.naming;
 
   // Project files' Create new file: the new design joins the project, on the open board.
   const createProjectFile = (name: string, language: NewFileLanguage) => {
@@ -958,21 +963,6 @@ export function Workbench() {
     if (template.untranslated) appendLog(untranslatedLog(name, board, template.untranslated), 'error');
     return template.text;
   };
-
-  // "Create testbench" (§ 4.6): <stem>_tb in the design's language, made at once; New File
-  // asks for a name only when that one is taken or not legal.
-  const handleCreateTestbench = (designFileId: string) => {
-    const design = files.find((f) => f.id === designFileId);
-    if (design === undefined) return;
-    const name = freeTestbenchFileName(design, files.map((f) => f.name));
-    if (name !== undefined) {
-      createTestbench(design, name, testbenchLanguage(design));
-      return;
-    }
-    setNewTestbenchFor(designFileId);
-    setDialog('newFile');
-  };
-  const testbenchDesign = newTestbenchFor === null ? undefined : files.find((f) => f.id === newTestbenchFor);
 
   // The browser's file and folder windows can take seconds to hand over what was chosen: a notice shows meanwhile.
   const pickerWait = usePickerWait();
@@ -1909,7 +1899,7 @@ export function Workbench() {
     setActiveFileId,
     reveal,
     paneRun,
-    onCreateTestbench: handleCreateTestbench,
+    onCreateTestbench: testbenchCreation.request,
     // A testbench beside its design needs the room, and does not drive the board; a design on its own does.
     onViewChosen: (view) => {
       if (view === 'both') showPane('board', false);
@@ -2264,19 +2254,19 @@ export function Workbench() {
       )}
       {dialog === 'newFile' && (
         <NewFileDialog
-          suggestedName={testbenchDesign ? suggestedTestbenchName(testbenchDesign) : suggestedNewFileName}
-          initialLanguage={testbenchDesign ? testbenchLanguage(testbenchDesign) : 'vhdl'}
-          subtitle={testbenchDesign ? `A testbench for ${testbenchDesign.name}` : undefined}
-          kind={testbenchDesign ? 'testbench' : 'design'}
+          suggestedName={testbenchNaming ? requestedTestbenchName(testbenchNaming) : suggestedNewFileName}
+          initialLanguage={testbenchNaming ? testbenchNaming.language : 'vhdl'}
+          subtitle={testbenchNaming ? requestSubtitle(testbenchNaming) : undefined}
+          kind={testbenchNaming ? 'testbench' : 'design'}
           existingNames={files.map((f) => f.name)}
           onCreate={handleCreateFile}
-          onCreateProject={testbenchDesign ? undefined : (choice) => void handleCreateProject(choice)}
+          onCreateProject={testbenchNaming ? undefined : (choice) => void handleCreateProject(choice)}
           openProjectName={project.name}
-          boards={testbenchDesign ? undefined : catalog}
+          boards={testbenchNaming ? undefined : catalog}
           initialBoard={activeBoard.id}
           onClose={() => {
             setDialog(null);
-            setNewTestbenchFor(null);
+            testbenchCreation.cancelNaming();
           }}
         />
       )}
@@ -2336,6 +2326,7 @@ export function Workbench() {
         />
       )}
       {tb.roleConflictDialog}
+      {testbenchCreation.unitDialog}
       {unsavedQuestion.dialog}
       {topSuggestion.dialog}
       {runChoice && (

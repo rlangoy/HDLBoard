@@ -34,8 +34,8 @@ export interface TestbenchSplitOptions {
   reveal: RevealRequest | null;
   /** The run control a pane header shows, or null for none. */
   paneRun: (pane: PaneRole, target: PaneTarget) => PaneRun | null;
-  /** "Create testbench" in the TB pane's empty state, for this design file. */
-  onCreateTestbench: (designFileId: string) => void;
+  /** "Create testbench" for this design file; `shownUnitName` is the unit its pane shows. */
+  onCreateTestbench: (designFileId: string, shownUnitName: string | null) => void;
   /** The layout was decided: a file shown, or a view picked from a role badge. */
   onViewChosen?: (view: EditorView) => void;
 }

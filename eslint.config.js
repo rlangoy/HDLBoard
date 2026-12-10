@@ -166,6 +166,9 @@ const NEW_CODE = [
   'src/components/workbench/componentCompletion/**/*.tsx',
   'src/components/workbench/vhdlEntityInterface.ts',
   'src/components/workbench/vhdlEntityInterface.test.ts',
+  // Create testbench asks which design in a file of several (docs/impl_testbench_unit_choice.md).
+  'src/components/workbench/testbenchCreation/**/*.ts',
+  'src/components/workbench/testbenchCreation/**/*.tsx',
 ];
 
 const MAX_FUNCTION_LINES = 40;

@@ -6,8 +6,12 @@ import { analyzeProject, type SourceFile } from './analyzeProject';
 import { fixtureFile, sourceFile, TEST_BOARD_PORTS } from './fixtures.testSupport';
 import { contradictsCode, findPair } from './pairing';
 import { EMPTY_OVERRIDES, type TestbenchOverrides } from './types';
+import { INV_VHD } from '../testbenchCreation/fixtures.testSupport';
 
 /** docs/impl_split_screen.md § 7.1, pairing projects P-1 … P-9. */
+
+/** A testbench of inv.vhd's second entity (docs/impl_testbench_unit_choice.md). */
+const INVTERS_TB = 'library ieee;\nuse ieee.std_logic_1164.all;\nentity invters_tb is\nend entity;\narchitecture sim of invters_tb is\n  signal a1, a2, a3, f1, f2, f3 : std_logic;\nbegin\n  uut: entity work.invters port map (a1 => a1, a2 => a2, a3 => a3, f1 => f1, f2 => f2, f3 => f3);\n  process begin\n    wait for 10 ns;\n    std.env.finish;\n  end process;\nend architecture;\n';
 
 const ALU_V = 'module alu (input a, output y);\nassign y = a;\nendmodule\n';
 const aluTb = (name: string) => `module ${name};\nreg a; wire y;\nalu dut (.a(a), .y(y));\ninitial begin #1 $finish; end\nendmodule\n`;
@@ -74,6 +78,31 @@ describe('findPair', () => {
       tb: { fileId: 'vhdl/alu_with_tb.vhd', unitName: 'alu_tb', line: 28 },
       rtl: { fileId: 'vhdl/alu_with_tb.vhd', unitName: 'alu', line: 4 },
     });
+  });
+
+  test('a pair override shows the design unit the testbench tests, not the file\'s first', () => {
+    const files = [sourceFile('vhdl/inv.vhd', INV_VHD), sourceFile('vhdl/invters_tb.vhd', INVTERS_TB)];
+    const overrides = { roles: {}, pairs: { 'vhdl/inv.vhd': 'vhdl/invters_tb.vhd' } };
+    expect(pairOf(files, 'vhdl/inv.vhd', overrides).rtl?.unitName).toBe('invters');
+  });
+
+  test('a pair override shows the instance named like the testbench, wherever it stands', () => {
+    const both = INVTERS_TB.replace('  uut:', '  helper: entity work.inv port map (a => a1, f => f1);\n  uut:');
+    const files = [sourceFile('vhdl/inv.vhd', INV_VHD), sourceFile('vhdl/invters_tb.vhd', both)];
+    const overrides = { roles: {}, pairs: { 'vhdl/inv.vhd': 'vhdl/invters_tb.vhd' } };
+    expect(pairOf(files, 'vhdl/inv.vhd', overrides).rtl?.unitName).toBe('invters');
+  });
+
+  test('a pair override shows the first unit a testbench of another name instantiates', () => {
+    const check = INVTERS_TB.split('invters_tb').join('check').replace('  uut:', '  first: entity work.inv port map (a => a1, f => f1);\n  uut:');
+    const files = [sourceFile('vhdl/inv.vhd', INV_VHD), sourceFile('vhdl/check.vhd', check)];
+    const overrides = { roles: {}, pairs: { 'vhdl/inv.vhd': 'vhdl/check.vhd' } };
+    expect(pairOf(files, 'vhdl/inv.vhd', overrides).rtl?.unitName).toBe('inv');
+  });
+
+  test('a design paired by detection shows the unit its testbench tests', () => {
+    const files = [sourceFile('vhdl/inv.vhd', INV_VHD), sourceFile('vhdl/invters_tb.vhd', INVTERS_TB)];
+    expect(pairOf(files, 'vhdl/inv.vhd').rtl?.unitName).toBe('invters');
   });
 
   test('P-7: a pair override wins', () => {

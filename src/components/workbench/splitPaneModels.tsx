@@ -50,7 +50,7 @@ export interface ModelContext {
   /** Drops the shown pair's pin. */
   readonly onUseSetting: () => void;
   readonly onFocusPane: (pane: PaneRole) => void;
-  readonly onCreateTestbench: (designFileId: string) => void;
+  readonly onCreateTestbench: (designFileId: string, shownUnitName: string | null) => void;
   /** The project's files for the header's file menu. */
   readonly fileMenu: FileMenuProps;
   /** A design file's design check, for its badge (docs/impl_sim_only_warnings.md § 5.3). */
@@ -163,8 +163,14 @@ function roleHeader(ctx: ModelContext, d: EditorDisplay, { pane, target, file, e
       pairOptions={pairOptions(ctx.project, ctx.overrides, file.id, pane)}
       onPairWith={(other) => (pane === 'tb' ? ctx.onPair(other, file.id) : ctx.onPair(file.id, other))}
       designCheck={designCheckOf(ctx, pane, file.id)}
+      onCreateTestbench={pane === 'rtl' ? () => ctx.onCreateTestbench(file.id, target.unitName) : undefined}
     />
   );
+}
+
+/** The unit a pane shows, as the code reads now (withCurrentUnit). */
+function shownUnitName(ctx: ModelContext, target: PaneTarget | null): string | null {
+  return target && withCurrentUnit(target, effectiveFile(ctx.project, ctx.overrides, target.fileId), 'rtl').unitName;
 }
 
 /** The file's name as the button that opens the file menu; plain text if its row is missing. */
@@ -213,7 +219,7 @@ function emptyModel(ctx: ModelContext, d: EditorDisplay, pane: PaneRole): Extrac
   if (pane === 'tb') {
     return {
       message: noTestbenchFor(otherFile?.name ?? ''),
-      onCreate: otherFile ? () => ctx.onCreateTestbench(otherFile.id) : undefined,
+      onCreate: otherFile ? () => ctx.onCreateTestbench(otherFile.id, shownUnitName(ctx, other)) : undefined,
       pairOptions: options,
       onPairWith: (tbId) => otherFile && ctx.onPair(otherFile.id, tbId),
       onShowOther,

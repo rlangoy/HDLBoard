@@ -270,6 +270,11 @@ the same as *Show design only* / *Show testbench only* below.
   with `suggestedName` = `<stem>_tb` and the design's language, for the student
   to choose another. The file lands where `folderForUpload` puts it (`vhdl/` or
   `verilog/`), opens in the TB pane and is paired by override.
+  A file that declares more than one design (`inv` and `invters` in one `inv.vhd`) first
+  asks which one the testbench tests, preselecting the unit the design pane shows; the
+  testbench is then `<unit>_tb`, and the design pane of the pair shows that unit
+  (docs/impl_testbench_unit_choice.md). The design pane's RTL badge offers *Create
+  testbench…* too, for another testbench once this pane is filled.
   The file is wired to the design (`testbenchTemplate/`): a signal of the same
   name and type for each port (inputs start at zero), the generics or parameters
   as constants passed on, the design instantiated with every port mapped, and an

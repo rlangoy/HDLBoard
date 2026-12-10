@@ -60,7 +60,20 @@ function pairFromOverride(anchor: FileAnalysis, analysis: ProjectAnalysis, overr
   if (!tb || !design || contradictsCode(analysis, overrides, design.fileId, tb.fileId)) return undefined;
   // A role set since the pairing beats it (B6): no pane shows a file in the other role.
   if (tbUnits(tb).length === 0 || rtlUnits(design).length === 0) return undefined;
-  return { anchorId: anchor.fileId, tb: tbTarget(tb), rtl: rtlTarget(design), tbConfidence: 'high', missingDut: null };
+  return { anchorId: anchor.fileId, tb: tbTarget(tb), rtl: rtlTarget(design, testedUnit(design, tbUnits(tb)[0])), tbConfidence: 'high', missingDut: null };
+}
+
+/**
+ * The unit of the design file that testbench unit tests, so a file of several designs shows the
+ * one under test: as rule 4, the instance named like the testbench, else its first instance of a
+ * design unit, else of any unit of the file (Create testbench offers those too); else none.
+ */
+function testedUnit(design: FileAnalysis, unit: AnalyzedUnit | undefined): AnalyzedUnit | undefined {
+  if (unit === undefined) return undefined;
+  const key = (name: string) => unitKey(design.language, name);
+  const tested = unit.instances.map((i) => findUnit(design, i.name)).filter((u): u is AnalyzedUnit => u !== undefined);
+  const stem = key(testbenchStem(unit.name));
+  return tested.find((u) => key(u.name) === stem) ?? tested.find((u) => u.role === 'rtl') ?? tested[0];
 }
 
 /**
@@ -164,10 +177,11 @@ function pairForDesign(
   overrides: TestbenchOverrides,
   recentFileIds: readonly string[],
 ): EditorPair {
-  const rtl = rtlTarget(anchor);
   const best = testbenchCandidates(anchor, analysis, overrides, recentFileIds)[0]?.file;
-  if (!best) return { anchorId: anchor.fileId, tb: null, rtl, tbConfidence: 'low', missingDut: null };
+  if (!best) return { anchorId: anchor.fileId, tb: null, rtl: rtlTarget(anchor), tbConfidence: 'low', missingDut: null };
   const anchorUnits = new Set(anchor.units.map((u) => unitKey(anchor.language, u.name)));
   const driver = tbUnits(best).find((u) => u.instances.some((i) => anchorUnits.has(unitKey(anchor.language, i.name))));
+  // The design pane shows the unit the testbench tests, in a file of several designs too.
+  const rtl = rtlTarget(anchor, testedUnit(anchor, driver));
   return { anchorId: anchor.fileId, tb: tbTarget(best, driver), rtl, tbConfidence: tbConfidenceOf(best), missingDut: null };
 }
