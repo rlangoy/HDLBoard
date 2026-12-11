@@ -211,12 +211,15 @@
   background: transparent;
 }
 
-/* The active match keeps its own gold marking, which wins over the blue. */
+/* The active match keeps its own gold marking, which wins over the blue. Lines above
+   and below, no sides: a caret at either end of the match is drawn on its side edge,
+   and a 1 px edge there hid it (docs/impl_bracket_matching.md § 4.3). 2 px, so a
+   bracket's own 1 px lines inside a match on a `)` leave a gold line showing. */
 .wb-editor__find-match.wb-editor__find-current {
   background: var(--wb-find-current-bg);
-  box-shadow: none;
-  outline: 1px solid var(--wb-find-current-outline);
-  outline-offset: -1px;
+  box-shadow:
+    inset 0 2px 0 var(--wb-find-current-outline),
+    inset 0 -2px 0 var(--wb-find-current-outline);
   border-radius: 2px;
 }
 
@@ -226,19 +229,23 @@
 }
 
 /* ---- bracket matching (docs/impl_bracket_matching.md § 4.3) ------------
- * Background, inset box-shadow and outline only, never bold or a border: the
- * glyphs keep their exact advance, so the transparent textarea's caret stays
- * on the drawn text. A bracket piece is the innermost wrapper: its own box
+ * Background and inset box-shadow only, never bold or a border: the glyphs keep
+ * their exact advance, so the transparent textarea's caret stays on the drawn
+ * text. A bracket the caret can stand next to gets lines above and below it,
+ * never at its sides: the caret is drawn on that side, and a 1 px edge there
+ * hid it. A bracket piece is the innermost wrapper: its own box
  * shows inside a search match, and its region shading gives way to a search
  * match and to a symbol occurrence, which wrap it. */
 .wb-editor__bracket {
   border-radius: 2px;
 }
 
-/* The pair the caret is next to: boxed, tinted and in the bracket colour. */
+/* The pair the caret is next to: lined above and below, tinted and in the bracket colour. */
 .wb-editor__bracket.is-match {
   background: var(--wb-bracket-match-bg);
-  box-shadow: inset 0 0 0 1px var(--wb-bracket-outline);
+  box-shadow:
+    inset 0 1px 0 var(--wb-bracket-outline),
+    inset 0 -1px 0 var(--wb-bracket-outline);
 }
 
 .wb-editor__bracket.is-match,
@@ -246,16 +253,19 @@
   color: var(--wb-bracket-text);
 }
 
-/* The pair around the caret: a quiet box only. */
+/* The pair around the caret: a quiet box only. The caret is never next to it, so it
+   may have sides. */
 .wb-editor__bracket.is-enclosing {
   box-shadow: inset 0 0 0 1px var(--wb-bracket-enclosing-outline);
 }
 
-/* A bracket with no partner: red, in a dashed box, apart from a compile error's wavy underline. */
+/* A bracket with no partner: red, lined above and below, apart from a compile error's
+   wavy underline. */
 .wb-editor__bracket.is-unmatched {
   background: var(--wb-diag-error-bg);
-  outline: 1px dashed var(--wb-diag-error);
-  outline-offset: -1px;
+  box-shadow:
+    inset 0 1px 0 var(--wb-diag-error),
+    inset 0 -1px 0 var(--wb-diag-error);
 }
 
 .wb-editor__bracket.is-unmatched,
@@ -267,8 +277,9 @@
    red, because it is the normal state while the line is being typed. */
 .wb-editor__bracket.is-unclosed {
   background: var(--wb-bracket-unclosed-bg);
-  outline: 1px dashed var(--wb-bracket-unclosed);
-  outline-offset: -1px;
+  box-shadow:
+    inset 0 1px 0 var(--wb-bracket-unclosed),
+    inset 0 -1px 0 var(--wb-bracket-unclosed);
 }
 
 .wb-editor__bracket.is-unclosed,
