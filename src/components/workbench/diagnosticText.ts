@@ -53,6 +53,15 @@ export const adviceText = {
   /** Rule C. */
   undeclared: (word: string, suggestion: string): string =>
     `${code(word)} is not declared — did you mean ${code(suggestion)}?`,
+  /**
+   * A closing bracket doubled (`SW(1))`): most likely one too many, though a missing
+   * opener cannot be ruled out (docs/impl_bracket_matching.md § 4.5).
+   */
+  extraClosingBracket: (closer: string, opener: string): string =>
+    `Unexpected ${code(closer)}: no ${code(opener)} is open for it to close. Probably one ${code(closer)} too many — delete it.`,
+  /** A closing bracket with nothing to close, where an opener may as well be what is missing. */
+  unmatchedClosingBracket: (closer: string, opener: string): string =>
+    `Unexpected ${code(closer)}: no ${code(opener)} is open for it to close. Delete it, or add the missing ${code(opener)} before it.`,
   /** Rule D, when GHDL names what it expected. */
   missingAtEnd: (symbol: string, line: number): string => `Probably a missing ${code(symbol)} at the end of line ${line}.`,
   /** Rule D otherwise. */

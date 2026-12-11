@@ -26,6 +26,20 @@ describe('tokenizeVhdlLine', () => {
   });
 });
 
+describe('tokenizeVhdlLine: punctuation stops before a string or a comment', () => {
+  test('a string right after a bracket is a string: ("a(b")', () => {
+    expect(tokenizeVhdlLine('("a(b")').map((token) => token.text)).toEqual(['(', '"a(b"', ')']);
+  });
+
+  test('a comment right after punctuation is a comment: y;-- note', () => {
+    expect(tokenizeVhdlLine('y;-- note').map((token) => token.type)).toEqual(['identifier', 'punctuation', 'comment']);
+  });
+
+  test('a quote with no partner is punctuation on its own', () => {
+    expect(tokenizeVhdlLine('("abc').map((token) => token.text)).toEqual(['(', '"', 'abc']);
+  });
+});
+
 describe('markRanges', () => {
   test('marks exactly the characters of the range', () => {
     const marked = markRanges(tokenizeVhdlLine(LINE), [TYPO]).filter((piece) => piece.marked);

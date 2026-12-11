@@ -164,6 +164,10 @@ const NEW_CODE = [
   // Completing a component declaration from the project's entities (docs/impl_component_completion.md).
   'src/components/workbench/componentCompletion/**/*.ts',
   'src/components/workbench/componentCompletion/**/*.tsx',
+  // Bracket matching in the code editor (docs/impl_bracket_matching.md).
+  'src/components/workbench/brackets/**/*.ts',
+  'src/components/workbench/brackets/**/*.tsx',
+  'src/components/workbench/symbols/decorateLine.ts',
   'src/components/workbench/vhdlEntityInterface.ts',
   'src/components/workbench/vhdlEntityInterface.test.ts',
   // Create testbench asks which design in a file of several (docs/impl_testbench_unit_choice.md).

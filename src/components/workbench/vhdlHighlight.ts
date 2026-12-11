@@ -47,8 +47,10 @@ const TYPES = new Set([
 // character ('1'). A quote right after a name or `)` is a tick, not a literal:
 // the attribute in `clk'event` and the qualifier in `std_logic'('1')`. A quote is
 // punctuation on its own, so a run of punctuation never swallows a literal (`('(',`).
+// Nor does it swallow a string or a comment: it stops before `"` and `--` (`("a(b")`,
+// `y;-- note`), so each is read whole.
 const TOKEN_RE =
-  /(--[^\n]*)|("(?:[^"]|"")*"|(?<![A-Za-z0-9_)])'[^\n]')|(\d+(?:\.\d+)?(?:e[+-]?\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|(\s+)|([^\sA-Za-z0-9_']+|')/g;
+  /(--[^\n]*)|("(?:[^"]|"")*"|(?<![A-Za-z0-9_)])'[^\n]')|(\d+(?:\.\d+)?(?:e[+-]?\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|(\s+)|((?:(?!--)[^\sA-Za-z0-9_'"])+|'|")/g;
 
 export function tokenizeVhdlLine(line: string): Token[] {
   const tokens: Token[] = [];

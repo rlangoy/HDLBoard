@@ -15,6 +15,8 @@
  * rangeAdvice.ts, and type errors get typeAdvice.ts's.
  */
 
+import { bracketLanguageOf } from './brackets/bracketLanguage';
+import { openerOf, pairBrackets, type BracketMap } from './brackets/bracketPairs';
 import type { ValueConversion } from './conversionFix';
 import { declaredNames } from './declaredNames';
 import { firstRevealTarget, type LocatedDiagnostic, type RunSnapshot } from './diagnosticLocation';
@@ -708,6 +710,48 @@ function suggestedEntity(written: string, entities: readonly DeclaredEntity[]): 
   return entities.find((entity) => entity.name === name);
 }
 
+// ------------------------------------- an extra `)` (docs/impl_bracket_matching.md § 4.5)
+
+/** GHDL names the bracket it wanted itself (`')' is expected instead of ']'`): its words say it already. */
+const NAMES_A_BRACKET = /^'[()[\]{}]' is expected/;
+
+const VHDL_BRACKETS = bracketLanguageOf('vhdl');
+
+function bracketsOf(lines: readonly string[]): BracketMap {
+  return pairBrackets(lines.map(tokenizeVhdlLine), VHDL_BRACKETS);
+}
+
+/** A closing bracket, perhaps after spaces, at the end of the code before the extra one. */
+const ENDS_WITH_CLOSER = /[)\]}]\s*$/;
+
+/**
+ * A closer doubled (`SW(1))`): the brackets before it on its line all pair among
+ * themselves and the last of them closes just before it. Then it is one too many;
+ * after `a + b)` an opener may as well be missing (`(a + b)`).
+ */
+function isDoubledCloser(line: string, index: number): boolean {
+  const before = line.slice(0, index);
+  return ENDS_WITH_CLOSER.test(before) && bracketsOf([before]).unmatched.length === 0;
+}
+
+/**
+ * GHDL's caret on a closing bracket with nothing to close (`LEDR(0) <= SW(1));`):
+ * it says `missing ";"`, but the bracket is the mistake. "Delete it" only for a
+ * doubled closer; otherwise an opener may be what is missing.
+ */
+const unmatchedClosingBracket: Rule = ({ diagnostic, file, index }) => {
+  if (!isSyntaxError(diagnostic.message) || NAMES_A_BRACKET.test(diagnostic.message)) return undefined;
+  const line = file.lines[diagnostic.line - 1] ?? '';
+  const closer = line.charAt(index);
+  const opener = openerOf(closer);
+  const unexpected = opener !== undefined && bracketsOf(file.lines).unmatchedAt({ line: diagnostic.line - 1, offset: index });
+  if (opener === undefined || !unexpected) return undefined;
+  const headline = isDoubledCloser(line, index)
+    ? adviceText.extraClosingBracket(closer, opener)
+    : adviceText.unmatchedClosingBracket(closer, opener);
+  return { headline, span: { start: index, end: index + 1 } };
+};
+
 const NO_DESIGN_UNIT = 'missing entity, architecture, package or configuration';
 
 interface ExtraEnd {
@@ -906,6 +950,7 @@ const RULES: readonly Rule[] = [
   declarationInArchitectureBody,
   declarationInStatements,
   missingArchitectureBegin,
+  unmatchedClosingBracket,
   joinedKeyword,
   misspelledKeyword,
   missingPackage,

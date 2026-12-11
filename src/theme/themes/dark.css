@@ -564,6 +564,15 @@
   /* Search matches (docs/impl_search.md § 5.4). */
   --wb-find-current-bg: #594820;
   --wb-find-current-outline: #ffd27a;
+  /* Bracket matching (docs/impl_bracket_matching.md § 4.3). */
+  --wb-bracket-match-bg: #22c55e33;
+  --wb-bracket-outline: #4ade80;
+  --wb-bracket-text: #86efac;
+  --wb-bracket-region-bg: #22c55e17;
+  --wb-bracket-enclosing-outline: #7c8a9e;
+  --wb-bracket-strip-bg: #13261b;
+  --wb-bracket-unclosed: #fbbf24;
+  --wb-bracket-unclosed-bg: #f59e0b29;
 }
 
 :root[data-theme='dark'] .hdl-close-button {
