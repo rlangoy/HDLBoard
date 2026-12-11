@@ -113,16 +113,20 @@ From a collapsed caret (none while text is selected):
 
 ### 4.3 What the student sees
 
-- **Matched pair** (caret next to a bracket): both brackets boxed (inset 1 px outline), tinted
-  and in the accent colour. The code between them gets a faint shading (DrRacket), across
+- **Matched pair** (caret next to a bracket): both brackets tinted, lined above and below
+  (inset 1 px), and in the accent colour. The code between them gets a faint shading (DrRacket), across
   lines when the pair spans lines (characters only: a blank line stays blank). No bold: a bold
   glyph can be wider and push the drawn text away from the textarea's caret (Codex).
 - **Enclosing pair** (caret inside, not next to a bracket): both brackets boxed, nothing else.
-- **Unexpected closer** (a `)` with nothing to close): red with a dashed red box, always, not
+- **No side edges where the caret can be.** The caret next to a bracket is drawn on the
+  bracket's edge; a 1 px box edge there hid it (Rune, 2026-12-11). Every mark the caret can
+  stand next to has lines above and below only; the enclosing box keeps its sides, as the
+  caret is never next to it.
+- **Unexpected closer** (a `)` with nothing to close): red, lined above and below, always, not
   only at the caret, so the extra `)` of the bug report shows before the student compiles.
   Typing never leaves one behind for a moment, and VS Code marks these red by default too.
-- **Unclosed opener**: only while the caret is next to it (JetBrains), and in amber with a
-  dashed box, not red: an open `(` is the normal state while a line is being typed, and red
+- **Unclosed opener**: only while the caret is next to it (JetBrains), and in amber, lined
+  above and below, not red: an open `(` is the normal state while a line is being typed, and red
   there read as "you did something wrong" in the Chrome test (2026-12-11). The compiler
   reports one left open (Codex).
 - **Partner off screen**: when the matched pair's other bracket is above or below the visible
@@ -130,7 +134,7 @@ From a collapsed caret (none while text is selected):
   A click on it puts the caret at that bracket. Ctrl+Shift+\ does the same from the keyboard
   (VS Code's Go to Bracket), whether or not the strip shows.
 - Search matches and symbol occurrences paint over the shading (CSS); the diagnostic wavy
-  underline, the current search match's outline and the bracket box can all show at once.
+  underline, the current search match's gold lines and the bracket's lines can all show at once.
 - Light and dark themes get their own values (`--wb-bracket-*` in `src/theme/themes/*.css`).
 
 ### 4.4 Rendering
@@ -249,3 +253,14 @@ quote, so the tokenizer leaves its `"` alone and the `)` in it paired with `repo
 partner, so the rest of its line is string. The tokenizer and its other users are unchanged.
 
 **Code, Codex round 9.** NO FURTHER CHANGES NEEDED.
+
+**Caret fix, 2026-12-11.** Rune: the caret vanished next to a bracket. It was drawn on the
+bracket box's 1 px side edge. The match, unmatched and unclosed marks now have lines above
+and below only (inset box-shadow), no sides; the dashed outlines went with them.
+Codex, caret round 1: the current search match's gold outline had the same side edges
+(search for `)`, caret beside it); it is lined above and below now too.
+Codex, caret round 2: the doc's "search match's outline" wording updated. Rejected: bold
+keywords and italic comments could shift the caret in a font whose bold face is wider; that
+predates this change, and the editor's monospace font measured 0 px drift (Chrome test).
+Codex, caret round 3: a current search match on a single `)` lost its gold lines under the
+bracket's own. The gold lines are 2 px now, so 1 px of gold stays inside the bracket's 1 px.
