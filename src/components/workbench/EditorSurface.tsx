@@ -35,6 +35,10 @@ import { useHoveredSymbol } from './symbols/useHoveredSymbol';
 import { StoppedValueTip } from './stoppedValues/StoppedValueTip';
 import { usePinnedSymbol } from './symbols/usePinnedSymbol';
 import { ComponentCompletionList, optionId } from './componentCompletion/ComponentCompletionList';
+import { BracketPartnerStrip } from './brackets/BracketPartnerStrip';
+import type { BracketMarkKind, BracketRange } from './brackets/bracketMarks';
+import type { Bracket } from './brackets/bracketPairs';
+import { moveCaretTo, useBracketMatch } from './brackets/useBracketMatch';
 import { useComponentCompletion } from './componentCompletion/useComponentCompletion';
 
 /** The file a surface edits. */
@@ -54,6 +58,11 @@ function isProblemCardKey(e: { key: string; altKey: boolean; ctrlKey: boolean; m
   return e.key === 'Enter' && e.altKey && !e.ctrlKey && !e.metaKey;
 }
 
+/** Ctrl+Shift+\ (Cmd+Shift+\ on a Mac) moves the caret to the matching bracket, as in VS Code. */
+function isGoToBracketKey(e: { code: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): boolean {
+  return e.code === 'Backslash' && e.shiftKey && (e.ctrlKey || e.metaKey);
+}
+
 /** The 1-based line of the textarea's caret. */
 const caretLine = (textarea: HTMLTextAreaElement): number => textarea.value.slice(0, textarea.selectionStart).split('\n').length;
 
@@ -64,6 +73,15 @@ const NO_RANGES: readonly CharRange[] = [];
 const NO_OCCURRENCES: readonly Occurrence[] = [];
 const NO_EXTRA_ROWS: readonly ExtraRow[] = [];
 const NO_FILES: readonly VhdlFile[] = [];
+const NO_BRACKETS: readonly BracketRange[] = [];
+
+const BRACKET_CLASS: Record<BracketMarkKind, string> = {
+  match: 'wb-editor__bracket is-match',
+  enclosing: 'wb-editor__bracket is-enclosing',
+  unmatched: 'wb-editor__bracket is-unmatched',
+  unclosed: 'wb-editor__bracket is-unclosed',
+  region: 'wb-editor__bracket-region',
+};
 
 const OCCURRENCE_CLASS: Record<OccurrenceKind, string> = {
   declaration: 'wb-editor__occ-decl',
@@ -100,7 +118,9 @@ function markerClasses(diagnostic: LineDiagnostic | undefined, hintFrom: LineDia
  */
 function TokenPiece({ piece }: { piece: DecoratedPiece }) {
   const className = TOKEN_CLASS[piece.type];
-  const text = className ? <span className={className}>{piece.text}</span> : piece.text;
+  const coloured = className ? <span className={className}>{piece.text}</span> : piece.text;
+  // Innermost: the occurrence and search backgrounds paint over a bracket region's shading.
+  const text = piece.bracket ? <span className={BRACKET_CLASS[piece.bracket]}>{coloured}</span> : coloured;
   const underlined = piece.marked ? <span className="wb-editor__diag-span">{text}</span> : text;
   const occurrence = piece.occurrence ? <span className={OCCURRENCE_CLASS[piece.occurrence]}>{underlined}</span> : underlined;
   // A search match wraps everything else, so its background wins (docs/impl_search.md D16).
@@ -117,6 +137,7 @@ const HighlightedLine = memo(function HighlightedLine({
   occurrences,
   findRanges,
   currentFind,
+  brackets,
   messageBelow,
 }: {
   line: string;
@@ -132,10 +153,13 @@ const HighlightedLine = memo(function HighlightedLine({
   /** Search matches on this line (docs/impl_search.md § 5.4), and the current one if it is here. */
   findRanges: readonly CharRange[];
   currentFind?: CharRange;
+  /** The bracket marks on this line (docs/impl_bracket_matching.md § 4.3). */
+  brackets: readonly BracketRange[];
   /** The message is drawn on rows of its own below the line (extraRows.ts), not after the code. */
   messageBelow: boolean;
 }) {
-  const pieces = decorateLine(tokens, diagnostic ? visibleSpans(diagnostic) : NO_RANGES, occurrences, findRanges, currentFind);
+  const diagnostics = diagnostic ? visibleSpans(diagnostic) : NO_RANGES;
+  const pieces = decorateLine(tokens, { diagnostics, occurrences, find: findRanges, currentFind, brackets });
   const inline = diagnostic && !messageBelow ? inlineText(diagnostic) : '';
   return (
     <div className={cx('wb-editor__line', markerClasses(diagnostic, hintFrom))}>
@@ -346,6 +370,9 @@ export function EditorSurface({
   // Typing `component` in an architecture's declarations offers the project's entities (docs/impl_component_completion.md).
   const completion = useComponentCompletion(textareaRef, { file, projectFiles, extraRowsAbove: (line) => extraRowsAbove(line, extraRows) });
   const completionListId = useId();
+  // The brackets at the caret, as the symbol highlight only in the focused pane (docs/impl_bracket_matching.md).
+  const bracketMatch = useBracketMatch(textareaRef, { fileId: file.id, text: file.content, lines, brackets: symbols.brackets });
+  const bracketView = highlightsCursor ? bracketMatch.withCaret : bracketMatch.withoutCaret;
   useLayoutEffect(() => {
     findAttach?.(textareaRef.current);
     return () => findAttach?.(null);
@@ -382,6 +409,13 @@ export function EditorSurface({
     }
     card.close();
     if (diagnostics.length > 0) onDismissDiagnostics?.(file.id);
+  };
+
+  // The caret moves to the matching bracket. Below extra rows the drawn text is not where the
+  // textarea's caret is, so they go first, as for a key that moves the caret.
+  const goToBracket = (bracket: Bracket) => {
+    if (extraRowCount > 0) onDismissDiagnostics?.(file.id);
+    if (textareaRef.current) moveCaretTo(textareaRef.current, bracket);
   };
 
   const handleScroll = (e: UIEvent<HTMLTextAreaElement>) => {
@@ -429,6 +463,7 @@ export function EditorSurface({
                   occurrences={occurrences.get(i) ?? NO_OCCURRENCES}
                   findRanges={findDecor?.byLine.get(i) ?? NO_RANGES}
                   currentFind={findDecor?.currentLine === i ? findDecor.current : undefined}
+                  brackets={bracketView.marks.get(i) ?? NO_BRACKETS}
                   messageBelow={hasMessageRows(below)}
                 />
                 {below.map((row, r) => (
@@ -452,6 +487,7 @@ export function EditorSurface({
           {...hovered.handlers}
           onSelect={(e) => {
             atCaret.onSelect(e);
+            bracketMatch.onSelect(e);
             completion.refresh();
           }}
           onPointerDown={(e) => {
@@ -480,6 +516,11 @@ export function EditorSurface({
             // A key that may move the caret clears the extra rows first: below them the
             // drawn text is not where the textarea's caret is.
             if (extraRowCount > 0 && !MODIFIER_KEYS.includes(e.key)) onDismissDiagnostics?.(file.id);
+            if (isGoToBracketKey(e) && bracketView.partner) {
+              e.preventDefault();
+              goToBracket(bracketView.partner);
+              return;
+            }
             if (e.key === 'Tab' && handleTab(e.currentTarget, e.shiftKey, e.ctrlKey || e.altKey || e.metaKey)) {
               e.preventDefault();
               return;
@@ -495,6 +536,14 @@ export function EditorSurface({
           aria-autocomplete="list"
           aria-controls={completion.open ? completionListId : undefined}
           aria-activedescendant={completion.open ? optionId(completionListId, completion.open.active) : undefined}
+        />
+        <BracketPartnerStrip
+          textareaRef={textareaRef}
+          pair={bracketView}
+          lines={lines}
+          view={scroll.y}
+          extraRowsAbove={(line) => extraRowsAbove(line, extraRows)}
+          onJump={goToBracket}
         />
         <OverlayScrollbar targetRef={textareaRef} axis="y" metrics={scroll.y} endInset={cornerInset} />
         <OverlayScrollbar targetRef={textareaRef} axis="x" metrics={scroll.x} endInset={cornerInset} />
