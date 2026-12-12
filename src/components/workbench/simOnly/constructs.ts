@@ -10,11 +10,11 @@
 
 import { ruleById, type UnitText } from '../tbDetect/rules';
 import type { RuleId } from '../tbDetect/types';
-import type { RegisterProblem, SimOnlyConstructId, Tier } from './types';
+import type { RegisterProblem, SensitivityProblem, SimOnlyConstructId, Tier } from './types';
 
 /** A line, or a line with the names its message gives. */
 /** A line where a construct is found; a register problem may set its own tier (one that builds is `quiet`). */
-export type Found = number | { readonly line: number; readonly register: RegisterProblem; readonly tier?: Tier };
+export type Found = number | { readonly line: number; readonly register: RegisterProblem; readonly tier?: Tier } | { readonly line: number; readonly sensitivity: SensitivityProblem };
 
 export interface SimOnlyConstruct {
   readonly id: SimOnlyConstructId;

@@ -23,26 +23,33 @@ export type SimOnlyConstructId =
   | 'vhdl-end-sim' | 'vhdl-now' | 'vhdl-access' | 'vhdl-protected' | 'vhdl-random' | 'vhdl-real-signal'
   | 'vhdl-edge-template' | 'vhdl-after' | 'vhdl-report'
   | 'vlog-delay' | 'vlog-event-wait' | 'vlog-clock-gen' | 'vlog-file-io' | 'vlog-end-sim' | 'vlog-time'
-  | 'vlog-random' | 'vlog-verification' | 'vlog-real' | 'vlog-edge-template' | 'vlog-level-storage' | 'vlog-assign-delay' | 'vlog-display' | 'vlog-clocked-delay'
+  | 'vlog-random' | 'vlog-verification' | 'vlog-real' | 'vlog-edge-template' | 'vlog-level-storage' | 'vlog-sensitivity-list' | 'vlog-assign-delay' | 'vlog-display' | 'vlog-clocked-delay'
   | 'sim-clock' | 'synth-check';
 
 /**
  * Why no register can be built (§ 3.4): two clocks, both edges of one, a branch outside
- * the edge, two edges in one condition, a Verilog `if` that tests no edge, or a value
- * kept without an edge (a latch).
+ * the edge, two edges in one condition, a Verilog `if` that tests no edge, a value
+ * kept without an edge (a latch), or a Verilog clock listed without its `posedge`.
  */
-export type RegisterProblemKind = 'two-clocks' | 'both-edges' | 'outside-edge' | 'combined-edges' | 'no-reset-tested' | 'reset-polarity' | 'set-and-reset' | 'async-load' | 'latch' | 'feedback';
+export type RegisterProblemKind = 'two-clocks' | 'both-edges' | 'outside-edge' | 'combined-edges' | 'no-reset-tested' | 'reset-polarity' | 'set-and-reset' | 'async-load' | 'latch' | 'feedback' | 'missing-edge';
 
 export interface RegisterProblem {
   readonly kind: RegisterProblemKind;
   /** What the code assigns, as written. */
   readonly registers: readonly string[];
-  /** The clocks involved, as written: `KEY_N(1)`. */
+  /** The clocks involved, as written: `KEY_N(1)`. For `missing-edge`: the clock, then the rest of the list. */
   readonly clocks: readonly string[];
   /** The language of the code: the tooltip shows the template in it. */
   readonly language: Language;
   /** `reset-polarity`: the edge of the reset in `@( … )` (`negedge rst_n` is falling), which its level test should match. */
   readonly resetEdge?: 'rising' | 'falling';
+}
+
+/** An `always @( … )` whose list lacks signals the block uses (§ 3.4). */
+export interface SensitivityProblem {
+  readonly missing: readonly string[];
+  /** What the block assigns: what keeps its old value in the simulator. */
+  readonly assigned: readonly string[];
 }
 
 /** The board's simulator-only clock (§ 3.5), and the real clock to use instead. */
@@ -59,6 +66,8 @@ export interface ConstructMatch {
   readonly line: number;
   /** For the register checks: the names the message gives. */
   readonly register?: RegisterProblem;
+  /** For `vlog-sensitivity-list`: the names the message gives. */
+  readonly sensitivity?: SensitivityProblem;
   /** For `sim-clock`: the clock the line reads, and the board's own. */
   readonly simulatorClock?: SimulatorClock;
 }

@@ -8,7 +8,7 @@
  * translation needs. Pure.
  */
 
-import type { RegisterProblem, RegisterProblemKind, SimOnlyConstructId, SimulatorClock } from './types';
+import type { RegisterProblem, RegisterProblemKind, SensitivityProblem, SimOnlyConstructId, SimulatorClock } from './types';
 
 /** The rate of HDLBoard's slow clock (docs/ghdl_implementation_plan.md § 3.2). */
 const SIMULATOR_CLOCK_HZ = 500;
@@ -48,6 +48,8 @@ const VERILOG_ALLOWED = [
 ].join('\n');
 const LATCH_FIX = 'A latch holds the previous value. If the output should depend only on the current inputs, assign it on every path. Add an `else` branch or set a default value before the `if` or `case`. For a clocked register, use `always @(posedge clk)`.';
 
+const USE_STAR = '`always @(*)` lists every signal the block uses, so none can be forgotten. If the block should store a value on a clock, write `always @(posedge clk)` instead.';
+
 export const CONSTRUCT_TEXT: Readonly<Record<SimOnlyConstructId, ConstructText>> = {
   'vhdl-wait-for': { headline: '`wait for` only works in simulation.', explanation: `The FPGA has no timer that \`wait for\` could use, so synthesis rejects this process. ${COUNT_CYCLES}` },
   'vhdl-wait-forever': { headline: '`wait;` only works in simulation.', explanation: 'A bare `wait;` stops the process for good. Hardware never stops: write a clocked process that holds its value instead.' },
@@ -74,6 +76,7 @@ export const CONSTRUCT_TEXT: Readonly<Record<SimOnlyConstructId, ConstructText>>
   'vlog-real': { headline: 'A `real` variable only works in simulation.', explanation: 'The FPGA has no floating point wires. Use a vector of a fixed width instead. A `real` parameter is fine.' },
   'vlog-edge-template': { headline: `The \`if\` tests none of the edges of the \`always\`: ${RULE}.`, explanation: [ALLOWED, VERILOG_ALLOWED, `${SIM_RUNS} ${SAMPLE_IT}`].join('\n') },
   'vlog-level-storage': { headline: 'This `always` block can store a value in a latch.', explanation: LATCH_FIX },
+  'vlog-sensitivity-list': { headline: 'A signal is missing in `@( … )`: write `always @(*)`.', explanation: USE_STAR },
   'vlog-assign-delay': { headline: 'The `#` delay is ignored on the hardware.', explanation: 'Synthesis drops the delay, so on the board the wire changes at once. Only the simulation shows the delay.' },
   'vlog-display': { headline: '`$display` only prints in simulation.', explanation: 'Synthesis ignores it. It is harmless; the board just never prints it.' },
   'vlog-clocked-delay': { headline: 'The `#` delay only shows in simulation.', explanation: 'Synthesis ignores a delay in `q <= #1 d;`. On the board the register still changes at the clock edge, as in the simulation, so it is harmless. Some designs write it to make waveforms easier to read.' },
@@ -121,7 +124,27 @@ function listed(names: readonly string[]): string {
   return quoted.length <= 1 ? (quoted[0] ?? '') : `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`;
 }
 
-type ClockProblem = Exclude<RegisterProblemKind, 'latch' | 'feedback'>;
+/** More names than this are counted, so the message stays one line. */
+const MAX_NAMES = 3;
+
+const listedShort = (names: readonly string[]): string =>
+  names.length <= MAX_NAMES ? listed(names) : `${names.slice(0, MAX_NAMES).map(code).join(', ')} and ${names.length - MAX_NAMES} more`;
+
+/** `always @(a)` with a block that also uses `b`: what the simulator does now, and the list that is always right. */
+export function sensitivityText({ missing, assigned }: SensitivityProblem): ConstructText {
+  const [it, changes, follows] = missing.length === 1 ? ['it is', 'it changes', 'it'] : ['they are', 'one of them changes', 'them'];
+  const [names, outputs] = [listedShort(missing), listedShort(assigned)];
+  return {
+    headline: `${names} ${missing.length === 1 ? 'is' : 'are'} used here but missing in \`@( … )\`: write \`always @(*)\`.`,
+    explanation: [
+      `The simulator runs this block only when a signal in \`@( … )\` changes. The block uses ${names}, but ${it} not in the list, so when ${changes}, ${outputs} ${assigned.length === 1 ? 'keeps its old value' : 'keep their old values'}.`,
+      `The FPGA builds logic that always follows ${follows}, so the board and the simulator can behave differently.`,
+      USE_STAR,
+    ].join('\n'),
+  };
+}
+
+type ClockProblem = Exclude<RegisterProblemKind, 'latch' | 'feedback' | 'missing-edge'>;
 
 const REGISTER_FIX: Readonly<Record<ClockProblem, string>> = {
   'two-clocks': `Choose one of them as the clock, and test the other as a level (a reset or set), as in the template. ${SAMPLE_IT}`,
@@ -167,6 +190,7 @@ const REGISTER_HEADLINE: Readonly<Record<RegisterProblemKind, (w: Words) => stri
   'async-load': (w) => `${changes(w)} to a value that is not fixed when ${listed(w.clocks)} is active: ${RULE}, which loads a fixed value.`,
   'reset-polarity': (w) => `${code(resetEdge(w))} starts the reset when ${code(w.clocks[0] ?? '')} goes ${levelOf(w)}, but the \`if\` tests it ${otherLevel(w)}: ${RULE}, tested at the level its edge goes to.`,
   latch: (w) => `${w.registers} ${w.many ? 'keep their' : 'keeps its'} previous value without a clock edge. This can create a latch.`,
+  'missing-edge': (w) => `${code(w.clocks[0] ?? '')} needs \`posedge\`: without it, this block runs at both edges of the clock.`,
   feedback: (w) => `${w.registers} ${w.many ? 'feed back into themselves' : 'feeds back into itself'} without a clock edge.`,
 };
 
@@ -182,6 +206,22 @@ const REGISTER_HERE: Readonly<Record<ClockProblem, (w: Words) => string>> = {
   'reset-polarity': (w) => `Here: ${code(resetEdge(w))} needs ${code(resetTest(w))} → error.`,
 };
 
+/** A clock without `posedge`: what to write, what the simulator does now, and why the board does something else. */
+function missingEdgeText(words: Words): ConstructText {
+  const [clock, ...others] = words.clocks;
+  const lines = [
+    `Write \`always @(posedge ${clock})\`: the block then runs once per clock cycle, when the clock goes from 0 to 1.`,
+    `\`always @(${clock})\` means every change of the clock, up and down, so in the simulator the block runs twice per cycle. The FPGA builds no flip-flop from it, so ${words.registers} can behave differently on the board.`,
+  ];
+  if (others.length > 0) {
+    lines.push(`Take ${listed(others)} out of the list too. Only an asynchronous reset stays, with an edge of its own: \`always @(posedge clk or negedge rst_n)\`.`);
+  }
+  return { headline: REGISTER_HEADLINE['missing-edge'](words), explanation: lines.join('\n') };
+}
+
+const wordsOf = ({ registers, clocks, resetEdge: edge }: RegisterProblem): Words =>
+  ({ registers: registers.length === 0 ? 'This register' : listed(registers), many: registers.length > 1, clocks, resetEdge: edge });
+
 /**
  * Why no register can be built (§ 3.4), for a beginner: what is wrong and the rule in
  * one line, then in the tooltip the allowed shape, and the student's own clocks marked
@@ -191,9 +231,10 @@ const REGISTER_HERE: Readonly<Record<ClockProblem, (w: Words) => string>> = {
  * process"), and names no tool: the board may be Intel or AMD.
  */
 export function registerText(problem: RegisterProblem): ConstructText {
-  const { kind, registers, clocks } = problem;
-  const words: Words = { registers: registers.length === 0 ? 'This register' : listed(registers), many: registers.length > 1, clocks, resetEdge: problem.resetEdge };
+  const { kind } = problem;
+  const words = wordsOf(problem);
   if (kind === 'latch') return { headline: REGISTER_HEADLINE.latch(words), explanation: LATCH_FIX };
+  if (kind === 'missing-edge') return missingEdgeText(words);
   if (kind === 'feedback') {
     const explanation = `The board may update repeatedly while the simulator updates only once. For a counter, use \`always @(posedge clk)\`. ${SAMPLE_IT}`;
     return { headline: REGISTER_HEADLINE.feedback(words), explanation };
@@ -241,6 +282,7 @@ export const CONSTRUCT_TITLE: Readonly<Record<SimOnlyConstructId, string>> = {
   'vlog-real': 'real variable',
   'vlog-edge-template': 'flip-flop template',
   'vlog-level-storage': 'feedback without a clock',
+  'vlog-sensitivity-list': 'incomplete @( … ) list',
   'vlog-assign-delay': 'assign #',
   'vlog-display': '$display',
   'vlog-clocked-delay': '<= # delay',
