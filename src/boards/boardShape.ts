@@ -112,6 +112,8 @@ export function encodeStim(ports: BoardPorts, inputs: BoardInputs): string {
 /** What the design drives, as pin levels, LSB first; a display word has bit 7 for the point when there is one. */
 export interface BoardOutputs {
   readonly leds: BitVector;
+  /** Pin indices that stay dark but have no known logic level. */
+  readonly unknownLeds?: ReadonlySet<number>;
   readonly displays: readonly BitVector[];
 }
 
@@ -129,20 +131,31 @@ function fieldBits(text: string, off: Bit): BitVector {
   return [...text].reverse().map((char) => (char === '1' ? 1 : char === '0' ? 0 : off));
 }
 
+function unknownPins(text: string): Set<number> {
+  const unknown = new Set<number>();
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '0' && text[i] !== '1') unknown.add(text.length - 1 - i);
+  }
+  return unknown;
+}
+
 /** The `STATE` payload, or undefined when its length is not this board's. */
 export function decodeState(ports: BoardPorts, bits: string): BoardOutputs | undefined {
   if (bits.length !== stateLength(ports)) return undefined;
   const segmentOff = restLevel(ports.sevenSegment.activeLow);
   const displays: BitVector[] = [];
   let leds: BitVector = [];
+  let unknownLeds: Set<number> | undefined;
   let at = 0;
   for (const field of stateFields(ports)) {
     const text = bits.slice(at, at + field.width);
     at += field.width;
-    if (field.role === 'leds') leds = fieldBits(text, 0);
-    else displays.push(fieldBits(text, segmentOff));
+    if (field.role === 'leds') {
+      leds = fieldBits(text, 0);
+      unknownLeds = unknownPins(text);
+    } else displays.push(fieldBits(text, segmentOff));
   }
-  return { leds, displays };
+  return { leds, displays, ...(unknownLeds?.size && { unknownLeds }) };
 }
 
 // --- Names -------------------------------------------------------------------------

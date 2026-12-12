@@ -48,6 +48,8 @@ export interface CheckedFile {
 /** One failed check: GHDL's message and its 1-based line, in the file. */
 interface FailedCheck extends CheckedFile {
   readonly message: string;
+  /** Zero-based source offset for a compile error. Runtime checks only supply a line. */
+  readonly caret?: number;
   readonly line: number;
   /** The text of `line`. */
   readonly text: string;
@@ -85,10 +87,20 @@ function sameRange(a: DeclaredRange | undefined, b: DeclaredRange): boolean {
   return a !== undefined && a.left === b.left && a.right === b.right && a.direction === b.direction;
 }
 
-/** `bits(index_value)` on the line whose array has exactly GHDL's range. */
-function indexedPart(check: FailedCheck, range: DeclaredRange): NamedPart | undefined {
+/** Both sides can have the same range. Runtime checks lack a column, so avoid guessing between them. */
+function indexedPart(check: FailedCheck, range: DeclaredRange, value: number): NamedPart | undefined {
   const indexes = namedParts(check.text).filter((part) => !isRangeText(part.inside.text));
-  return indexes.find((part) => sameRange(vectorRange(check, part.name.text), range));
+  const matches = (part: NamedPart) => sameRange(vectorRange(check, part.name.text), range);
+  const { caret } = check;
+  if (caret !== undefined) {
+    const pointed = indexes.filter(({ whole }) => whole.start <= caret && caret < whole.end);
+    if (pointed.length === 1) return matches(pointed[0]) ? pointed[0] : undefined;
+  }
+  const candidates = indexes.filter(matches);
+  const literals = candidates.filter(({ inside }) => inside.text === String(value));
+  if (literals.length === 1) return literals[0];
+  const possible = candidates.filter(({ inside }) => !/^-?\d+$/.test(inside.text));
+  return literals.length === 0 && possible.length === 1 ? possible[0] : undefined;
 }
 
 const TO_INTEGER_OF_NAME = /^to_integer\s*\(\s*(?<vector>\w+)\s*\)$/i;
@@ -115,7 +127,7 @@ const indexOutOfBounds: CheckRule = (check) => {
   const index = Number(found.index);
   const direction = found.direction as Direction;
   const range: DeclaredRange = { text: `${found.left} ${direction} ${found.right}`, direction, left: Number(found.left), right: Number(found.right) };
-  const part = indexedPart(check, range);
+  const part = indexedPart(check, range, index);
   if (part === undefined) return { headline: rangeText.indexOutsideUnknownArray(index, range.text) };
   const array = part.name.text;
   const loop = loopVariable(part.inside.text, check);
@@ -456,10 +468,10 @@ export function isRangeCheck(message: string): boolean {
 }
 
 /** Advice for a failed range check on 1-based `line` of `file`; undefined for any other message. */
-export function adviseRangeCheck(message: string, line: number, file: CheckedFile): Advice | undefined {
+export function adviseRangeCheck(message: string, line: number, file: CheckedFile, caret?: number): Advice | undefined {
   const text = file.lines[line - 1];
   if (text === undefined) return undefined;
-  const check: FailedCheck = { ...file, message, line, text };
+  const check: FailedCheck = { ...file, message, line, text, caret };
   for (const rule of rulesFor(message) ?? []) {
     const advice = rule(check);
     if (advice !== undefined) return advice;

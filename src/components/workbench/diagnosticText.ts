@@ -38,6 +38,11 @@ const BEGIN = code('begin');
  * infers a cause, and none of the compiler's vocabulary.
  */
 export const adviceText = {
+  missingIeee: () => `Add ${code('library ieee;')} before this ${code('use')} clause so VHDL can find the IEEE packages.`,
+  squareIndex: (name: string, index: string) =>
+    `Use parentheses for each bit selection on this line. For example, change ${code(name + '[' + index + ']')} to ${code(name + '(' + index + ')')}.`,
+  sequentialIf: () =>
+    `Put this ${code('if ... then')} inside a process. For combinational logic, wrap the whole block in ${code('process(all) begin')} and ${code('end process;')}`,
   /** Rule B. */
   keywordTypo: (word: string, keyword: string, language = DEFAULT_LANGUAGE): string =>
     `${code(word)} is not a ${language} keyword — did you mean ${code(keyword)}?`,
@@ -82,7 +87,7 @@ export const adviceText = {
     `${code(name)} is a ${code('reg')}: drive it inside an ${code('always')} block, or declare it as ${code('wire')}.`,
   /** Rule H (Icarus): a `wire` assigned inside an `always` block. */
   wireAssignedInAlways: (name: string): string =>
-    `${code(name)} is a ${code('wire')}: procedural assignments (${code('always')} or ${code('initial')}) need a variable, such as ${code('reg')}.`,
+    `${code(name)} is a ${code('wire')}, so it cannot be set in an ${code('always')} or ${code('initial')} block. Declare it with ${code('reg')} (a port with ${code('output reg')}).`,
   /**
    * A declaration written after `begin`: it belongs between `opener` (`is`,
    * `process`) and `begin`, and above the `begin` on `beginLine` when known.
@@ -145,6 +150,14 @@ export const adviceText = {
 
 /** Icarus-specific wording uses the same inline and tooltip presentation as VHDL. */
 export const verilogAdviceText = {
+  portComma: (line: number, name: string): string =>
+    `Separate the ports with a comma. Add ${code(',')} after ${code(name)} on line ${line}.`,
+  assignOperator: (operator: string, corrected: string): string =>
+    `${code(operator)} is not the assignment operator here. Use a single ${code('=')} in ${code(corrected)}.`,
+  missingAssign: (corrected: string): string =>
+    `To drive this wire outside an ${code('always')} block, write ${code(corrected)}.`,
+  portIndex: (corrected: string): string =>
+    `Use square brackets to select a bit, as in ${code(corrected)}. Parentheses call a function.`,
   /** An input port assigned in `always` (verilogPortAdvice.ts), the two sides the wrong way round. */
   inputAssignedSwapped: (name: string, swapped: string): string =>
     `${code(name)} is an input from the board, so the module can only read it — swap the two sides: ${code(swapped)}.`,
@@ -154,7 +167,7 @@ export const verilogAdviceText = {
     ? `${code(name)} is not a known system task or function — did you mean ${code(suggestion)}?`
     : `${code(name)} is not defined — check its spelling and any required simulator extension.`,
   portWidth: (port: string, module: string, expected: string, actual: string): string =>
-    `Port ${code(port)} of ${code(module)} expects ${expected} bits; the connection has ${actual} — check both widths.`,
+    `Port ${code(port)} of ${code(module)} expects ${bitCount(Number(expected))}; the connection has ${actual} — check both widths.`,
   /** Appended to `portWidth`, hence the leading space. */
   highBitsDiscarded: (bits: string, target: string): string => ` Icarus discards ${bits} high bits of the ${target}.`,
   highBitsAdded: (bits: string, target: string): string => ` Icarus adds ${bits} high bits to the ${target}.`,
@@ -178,7 +191,8 @@ export const verilogAdviceText = {
     `${code(name)} is already declared in this scope — remove or rename one declaration.`,
   truncatedLiteral: (bits: string): string =>
     `This number does not fit its written width of ${bits} bits — high bits are discarded; increase the width or use a smaller value.`,
-  invalidOperator: (): string => `${code('=<')} is not a Verilog operator — check whether you meant ${code('<=')}.`,
+  reversedAssignment: (): string => `${code('=<')} is written the wrong way round. Write ${code('<=')} to assign a value in a clocked ${code('always')} block.`,
+  reversedComparison: (): string => `${code('=<')} is written the wrong way round. Write ${code('<=')} for "less than or equal".`,
   comparison: (): string => `This ${code('if')} condition uses ${code('=')} — did you mean ${code('==')} to compare values?`,
   invalidDigit: (literal: string, base: string, digits: string): string =>
     `${code(literal)} contains an invalid base-${base} digit — use ${digits}, ${code('x')} or ${code('z')} (${code('?')} also means ${code('z')}).`,
@@ -537,6 +551,8 @@ export const projectCheckText = {
 /** The Quick Fix button: what it will add. */
 export function quickFixTitle(fix: QuickFix): string {
   switch (fix.kind) {
+    case 'addIeeeLibrary':
+      return `Add ${code('library ieee;')}`;
     case 'addUseClause':
       return `Add ${code(useClauseText(fix.pkg))}`;
     case 'insertBegin':

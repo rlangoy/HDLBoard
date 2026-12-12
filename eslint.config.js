@@ -14,6 +14,8 @@
 import tseslint from 'typescript-eslint';
 
 const NEW_CODE = [
+  // Advice on beginners' mistakes in Verilog (docs/impl_verilog_beginner_mistakes.md).
+  'src/components/workbench/verilogMistakes/**/*.ts',
   // The values at a runtime error, in a tooltip (docs/impl_values_at_error.md § 5).
   'src/components/workbench/stoppedValues/**/*.ts',
   'src/components/workbench/stoppedValues/**/*.tsx',

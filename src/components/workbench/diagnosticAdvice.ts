@@ -41,7 +41,7 @@ import { adviseLengthCheck } from './operandLengthAdvice';
 import { adviseRangeCheck, isRangeCheck, type CheckedFile } from './rangeAdvice';
 import { adviseTypeError, type PortLookup } from './typeAdvice';
 import { splitLines } from './textLines';
-import { addUseClause, clashingPackageInUse } from './useClauseFix';
+import { addUseClause, clashingPackageInUse, failedImportLine, ieeeLibraryLine } from './useClauseFix';
 import { GenericsSetByInstances, lengthOf, VhdlDeclarations } from './vhdlDeclarations';
 import { tokenizeVhdlLine, type Token } from './vhdlHighlight';
 import { packageDeclaring, type VhdlPackage } from './vhdlPackages';
@@ -68,6 +68,7 @@ export interface Span {
  * operator, to the type it needs.
  */
 export type QuickFix =
+  | { readonly kind: 'addIeeeLibrary' }
   | { readonly kind: 'addUseClause'; readonly pkg: VhdlPackage }
   | { readonly kind: 'insertBegin' }
   | { readonly kind: 'replaceWithBegin' }
@@ -81,6 +82,8 @@ export interface Advice {
   readonly headline?: string;
   /** The word to underline on this line. */
   readonly span?: Span;
+  /** Where to type a missing token, on relatedLine when supplied. */
+  readonly insertionIndex?: number;
   /** Another line the advice is about (Rule D: the previous code line; Rule E: the `endif`). */
   readonly relatedLine?: number;
   /** Set on muted follow-on errors (Rule F): the line of the first error. */
@@ -267,6 +270,8 @@ interface PositionedToken {
 }
 
 interface SourceFile {
+  /** Lines where GHDL could not resolve the library name in a use clause. */
+  readonly failedIeeeUses: ReadonlySet<number>;
   /** The file as GHDL saw it, one entry per line, without a trailing `\r`. */
   readonly lines: readonly string[];
   /** Names declared in this file, as written (Rule C's suggestions). */
@@ -320,6 +325,7 @@ function projectOf(
     const lines = splitLines(file.content);
     files.set(file.id, {
       lines,
+      failedIeeeUses: failedIeeeUses(lines, errorLines),
       declarations: new VhdlDeclarations(lines, genericsSet),
       declared: declaredNames(file.content),
       errorLines: new Set(errorLines.map((d) => d.line)),
@@ -445,6 +451,29 @@ const misspelledKeyword: Rule = (place, project) => {
 };
 
 const NO_DECLARATION = /^no declaration for "(?<name>.+)"$/;
+
+function failedIeeeUses(lines: readonly string[], errors: readonly LocatedDiagnostic[]): ReadonlySet<number> {
+  const failed = errors.filter(({ message, line }) =>
+    NO_DECLARATION.exec(message)?.groups?.name.toLowerCase() === 'ieee' && ieeeLibraryLine(lines, line) !== undefined,
+  );
+  return new Set(failed.map(({ line }) => line));
+}
+
+const missingLibrary: Rule = ({ file, diagnostic }) => {
+  const failed = file.failedIeeeUses;
+  if (failed.size === 0) return undefined;
+  const name = NO_DECLARATION.exec(diagnostic.message)?.groups?.name;
+  if (!name) return undefined;
+  const isLibrary = name.toLowerCase() === 'ieee';
+  const use = isLibrary ? diagnostic.line : failedImportLine(file, diagnostic.line, name);
+  if (use === undefined || !failed.has(use)) return undefined;
+  const first = ieeeLibraryLine(file.lines, use);
+  const cause = first !== undefined && failed.has(first) ? first : use;
+  if (isLibrary && cause === diagnostic.line) {
+    return { headline: adviceText.missingIeee(), fix: { kind: 'addIeeeLibrary' } };
+  }
+  return { headline: adviceText.followOn(cause), followOnOf: cause };
+};
 
 /** The name GHDL could not find, as the student wrote it, and where (when it is near GHDL's caret). */
 function undeclaredWord(place: Place): { readonly word: string; readonly span?: Span } | undefined {
@@ -710,6 +739,31 @@ function suggestedEntity(written: string, entities: readonly DeclaredEntity[]): 
   return entities.find((entity) => entity.name === name);
 }
 
+/** An integer inside square brackets cannot be a VHDL subprogram signature. */
+const squareIndex: Rule = ({ diagnostic, file, index }) => {
+  if (!diagnostic.message.startsWith("']' is expected")) return undefined;
+  const line = file.lines[diagnostic.line - 1] ?? '';
+  const name = /\b([a-z]\w*)\s*\[\s*$/i.exec(line.slice(0, index));
+  const subscript = /^(\d+)\s*\]/.exec(line.slice(index));
+  if (!name || !subscript) return undefined;
+  const span = { start: name.index, end: index + subscript[0].length };
+  return { headline: adviceText.squareIndex(name[1], subscript[1]), span };
+};
+
+/** A real conditional generate needs a label. Only "then" tells us the student meant a sequential if. */
+const sequentialIf: Rule = ({ diagnostic, tokens, anchor, file }) => {
+  if (diagnostic.message !== 'a generate statement must have a label') return undefined;
+  if (tokens[anchor]?.text.toLowerCase() !== 'if') return undefined;
+  for (let line = diagnostic.line; line <= file.lines.length; line++) {
+    const condition = line === diagnostic.line ? tokens.slice(anchor + 1) : positionedTokens(file.lines[line - 1]);
+    for (const token of condition) {
+      if (token.text.toLowerCase() === 'then') return { headline: adviceText.sequentialIf() };
+      if (/^(generate|end|if)$/i.test(token.text) || (token.type === 'punctuation' && token.text.includes(';'))) return undefined;
+    }
+  }
+  return undefined;
+};
+
 // ------------------------------------- an extra `)` (docs/impl_bracket_matching.md § 4.5)
 
 /** GHDL names the bracket it wanted itself (`')' is expected instead of ']'`): its words say it already. */
@@ -921,7 +975,7 @@ const illegalName: Rule = ({ diagnostic }, project) => {
 };
 
 /** An index, initial value or string length outside its declared range, found by analysis. */
-const rangeError: Rule = ({ diagnostic, file }) => adviseRangeCheck(diagnostic.message, diagnostic.line, file);
+const rangeError: Rule = ({ diagnostic, file, index }) => adviseRangeCheck(diagnostic.message, diagnostic.line, file, index);
 
 /** A value of one type where another is needed. */
 const typeError: Rule = ({ diagnostic, file, index }, project) => {
@@ -941,6 +995,9 @@ const inputAssigned: Rule = ({ diagnostic, file }, project) =>
  */
 const RULES: readonly Rule[] = [
   illegalName,
+  missingLibrary,
+  squareIndex,
+  sequentialIf,
   rangeError,
   typeError,
   inputAssigned,
@@ -965,6 +1022,10 @@ function adviceFor(place: Place, project: Project): Advice | undefined {
   for (const rule of RULES) {
     const advice = rule(place, project);
     if (advice) return { ...advice, span: advice.span ?? underline };
+  }
+  if (/^(';' expected|missing ";") at end of /.test(place.diagnostic.message)) {
+    const previous = place.tokens.find((token) => token.end === place.index);
+    if (previous) return { span: spanOf(previous), insertionIndex: place.index };
   }
   return underline && { span: underline };
 }
@@ -1126,9 +1187,15 @@ export function revealTarget(advised: readonly AdvisedDiagnostic[]): RevealTarge
   if (target === undefined) return undefined;
   const related = target.advice?.relatedLine;
   const bothInView = related !== undefined && Math.abs(target.line - related) <= REVEAL_RELATED_WITHIN_LINES;
-  if (bothInView) return { fileId: target.fileId, line: related };
-  const index = target.advice?.span?.start;
-  return { fileId: target.fileId, line: target.line, ...(index !== undefined && { index }) };
+  if (bothInView && target.advice?.insertionIndex === undefined) return { fileId: target.fileId, line: related };
+  return diagnosticTarget(target);
+}
+
+/** A console link and automatic navigation use the same caret on the diagnostic line. */
+export function diagnosticTarget(target: AdvisedDiagnostic): RevealTarget {
+  const index = target.advice?.insertionIndex ?? target.advice?.span?.start;
+  const line = target.advice?.insertionIndex !== undefined ? target.advice.relatedLine ?? target.line : target.line;
+  return { fileId: target.fileId, line, ...(index !== undefined && { index }) };
 }
 
 /** A line to show, and on it the underlined word (0-based), which may be past the right edge of the editor. */

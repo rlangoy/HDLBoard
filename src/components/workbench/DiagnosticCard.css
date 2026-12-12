@@ -94,8 +94,8 @@
   border: 1px solid var(--wb-border);
   font-family: var(--wb-code-font);
   font-size: 12px;
-  white-space: pre;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .wb-diagcard__source {

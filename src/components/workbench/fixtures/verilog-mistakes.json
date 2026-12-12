@@ -1,0 +1,2003 @@
+[
+  {
+    "name": "a_semi_last",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = SW\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\nI give up.",
+    "expected": [
+      "8: Probably a missing `;` at the end of line 7."
+    ],
+    "caret": "7:16"
+  },
+  {
+    "name": "a_semi_mid",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = SW[0]\nassign LEDR[1] = SW[1];\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:7: error: Syntax error in left side of continuous assignment.",
+    "expected": [
+      "7: Probably a missing `;` at the end of line 7."
+    ],
+    "caret": "7:22"
+  },
+  {
+    "name": "a_semi_always",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    LEDR[0] = SW[0]\n    LEDR[1] = SW[1];\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\ndemo.v:9: Syntax in assignment statement l-value.",
+    "expected": [
+      "9: Probably a missing `;` at the end of line 8."
+    ],
+    "caret": "8:19"
+  },
+  {
+    "name": "a_semi_always_last",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    LEDR = SW\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\nI give up.",
+    "expected": [
+      "9: Probably a missing `;` at the end of line 8."
+    ],
+    "caret": "8:13"
+  },
+  {
+    "name": "a_semi_wire",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire [9:0] a\nassign LEDR = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Invalid module item.",
+    "expected": [
+      "8: Probably a missing `;` at the end of line 7."
+    ],
+    "caret": "7:12"
+  },
+  {
+    "name": "a_noassign",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nLEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "7: To drive this wire outside an `always` block, write `assign LEDR = SW;`."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "a_noassign_bit",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nLEDR[0] = SW[0];\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "7: To drive this wire outside an `always` block, write `assign LEDR[0] = SW[0];`."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "a_noassign_wire",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire a;\na = SW[0];\nassign LEDR[0] = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Invalid module instantiation",
+    "expected": [
+      "8: To drive this wire outside an `always` block, write `assign a = SW[0];`."
+    ],
+    "caret": "8:0"
+  },
+  {
+    "name": "a_noassign_nonblocking",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nLEDR <= SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "7: To drive this wire outside an `always` block, write `assign LEDR = SW;`."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "a_revop_assign",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR =< SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `=<` is not the assignment operator here. Use a single `=` in `assign LEDR = SW;`."
+    ],
+    "caret": "7:12"
+  },
+  {
+    "name": "a_revop_always",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posedge CLOCK_50)\n    LEDR =< SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Malformed statement",
+    "expected": [
+      "8: `=<` is written the wrong way round. Write `<=` to assign a value in a clocked `always` block."
+    ],
+    "caret": "8:9"
+  },
+  {
+    "name": "a_revop_cmp",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = SW =< 4;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `=<` is written the wrong way round. Write `<=` for \"less than or equal\"."
+    ],
+    "caret": "7:20"
+  },
+  {
+    "name": "a_ge_rev",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = SW => 4;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: Write `>=` for \"greater than or equal\". `=>` is not a comparison in Verilog."
+    ],
+    "caret": "7:17"
+  },
+  {
+    "name": "a_assign_le",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR <= SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `<=` is not the assignment operator here. Use a single `=` in `assign LEDR = SW;`."
+    ],
+    "caret": "7:12"
+  },
+  {
+    "name": "a_colon_eq",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR := SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in left side of continuous assignment.",
+    "expected": [
+      "7: Verilog has no `:=`. Use `=`, or `<=` in a clocked `always` block."
+    ],
+    "caret": "7:12"
+  },
+  {
+    "name": "a_colon_eq_always",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) LEDR := SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: Syntax in assignment statement l-value.",
+    "expected": [
+      "7: Verilog has no `:=`. Use `=`, or `<=` in a clocked `always` block."
+    ],
+    "caret": "7:17"
+  },
+  {
+    "name": "a_assgin",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassgin LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "7: `assgin` is not a Verilog keyword — did you mean `assign`?"
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "a_assign_caps",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nAssign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "7: `Assign` is not a Verilog keyword — did you mean `assign`?"
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "a_case",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign ledr = sw;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Unable to bind wire/reg/memory `sw' in `demo'\ndemo.v:7: error: Unable to elaborate r-value: sw\n2 error(s) during elaboration.",
+    "expected": [
+      "7: `sw` is not declared — did you mean `SW`?"
+    ],
+    "caret": "7:14"
+  },
+  {
+    "name": "o_and",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = SW[0] and SW[1];\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `and` is not an operator in Verilog. Write `&` instead."
+    ],
+    "caret": "7:23"
+  },
+  {
+    "name": "o_not",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = not SW[0];\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `not` is not an operator in Verilog. Write `~` instead."
+    ],
+    "caret": "7:17"
+  },
+  {
+    "name": "o_or",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = SW[0] or SW[1];\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `or` is not an operator in Verilog. Write `|` instead."
+    ],
+    "caret": "7:23"
+  },
+  {
+    "name": "o_xor",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = SW[0] xor SW[1];\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `xor` is not an operator in Verilog. Write `^` instead."
+    ],
+    "caret": "7:23"
+  },
+  {
+    "name": "o_neq",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = SW /= 3;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: Verilog writes \"not equal\" as `!=`, not `/=`."
+    ],
+    "caret": "7:20"
+  },
+  {
+    "name": "o_ne2",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = SW <> 3;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: Verilog writes \"not equal\" as `!=`, not `<>`."
+    ],
+    "caret": "7:20"
+  },
+  {
+    "name": "o_if_and",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0] and SW[1]) LEDR = 1;\n    else LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Malformed conditional expression.",
+    "expected": [
+      "8: `and` is not an operator in Verilog. Write `&&` instead."
+    ],
+    "caret": "8:14"
+  },
+  {
+    "name": "o_quote",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = '1';\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: warning: Using SystemVerilog 'N bit vector. Use at least -g2005-sv to remove this warning.\ndemo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: Verilog writes a single bit as `1'b1`, not `'1'`."
+    ],
+    "caret": "7:17"
+  },
+  {
+    "name": "o_others",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = (others => '0');\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: warning: Using SystemVerilog 'N bit vector. Use at least -g2005-sv to remove this warning.\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `(others => '0')` is VHDL. In Verilog, `0` clears every bit of a vector and `~0` sets every bit."
+    ],
+    "caret": "7:14"
+  },
+  {
+    "name": "o_when",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = SW[0] when SW[1] else 0;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `when ... else` is VHDL. Verilog writes `condition ? value1 : value2`."
+    ],
+    "caret": "7:23"
+  },
+  {
+    "name": "p_wire",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nalways @(*) LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: 'LEDR' is not a valid l-value for a procedural assignment.\ndemo.v:5:      : 'LEDR' is declared here as a wire.\nElaboration failed",
+    "expected": [
+      "7: `LEDR` is a `wire`, so it cannot be set in an `always` or `initial` block. Declare it with `reg` (a port with `output reg`)."
+    ],
+    "caret": "7:12"
+  },
+  {
+    "name": "p_wire_bit",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nalways @(*) begin\n    LEDR[0] = SW[0];\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: 'LEDR['sd0]' is not a valid l-value for a procedural assignment.\ndemo.v:5:      : 'LEDR['sd0]' is declared here as a wire.\nElaboration failed",
+    "expected": [
+      "8: `LEDR` is a `wire`, so it cannot be set in an `always` or `initial` block. Declare it with `reg` (a port with `output reg`)."
+    ],
+    "caret": "8:4"
+  },
+  {
+    "name": "p_reg_assign",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Variable 'LEDR' cannot be driven by a continuous assignment/module.\ndemo.v:7:      : This is allowed when SystemVerilog is enabled.\n1 error(s) during elaboration.",
+    "expected": [
+      "7: `LEDR` is a `reg`: drive it inside an `always` block, or declare it as `wire`."
+    ],
+    "caret": "7:7"
+  },
+  {
+    "name": "p_noat",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways (posedge CLOCK_50) begin\n    LEDR <= SW;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:8: Syntax in assignment statement l-value.\ndemo.v:9: syntax error\nI give up.",
+    "expected": [
+      "7: An `always` block needs `@` before its parentheses, as in `always @(posedge clk)`."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "p_noat_star",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways begin\n    LEDR = SW;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: always process does not have any delay.\ndemo.v:7:      : A runtime infinite loop will occur.\nElaboration failed",
+    "expected": [
+      "7: This `always` block never waits. Write `always @(*)` for logic, or `always @(posedge clk)` for registers."
+    ],
+    "caret": "7"
+  },
+  {
+    "name": "p_rising",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(rising_edge(CLOCK_50)) begin\n    LEDR <= SW;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: No function named `rising_edge' found in this context (demo).\ndemo.v:7: error: Failed to evaluate event expression 'rising_edge(CLOCK_50)'.\n2 error(s) during elaboration.",
+    "expected": [
+      "7: Verilog has no `rising_edge(...)`. Write the clock edge in the header: `always @(posedge clk)`."
+    ],
+    "caret": "7:9"
+  },
+  {
+    "name": "p_posegde",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posegde CLOCK_50) begin\n    LEDR <= SW;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Malformed event control expression.\ndemo.v:7: error: Invalid event control.",
+    "expected": [
+      "7: `posegde` is not a Verilog keyword — did you mean `posedge`?"
+    ],
+    "caret": "7:9"
+  },
+  {
+    "name": "p_semi_after",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posedge CLOCK_50);\nbegin\n    LEDR <= SW;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:9: error: Invalid module item.\ndemo.v:10: syntax error\nI give up.",
+    "expected": [
+      "8: The `;` at the end of line 7 ends the `always` there, so nothing after it belongs to it. Delete that `;`."
+    ],
+    "caret": "7:27"
+  },
+  {
+    "name": "p_semi_after2",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posedge CLOCK_50); begin\n    LEDR <= SW;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:8: error: Invalid module item.\ndemo.v:9: syntax error\nI give up.",
+    "expected": [
+      "7: This `;` ends the `always`, so the block after it does not belong to it. Delete the `;`."
+    ],
+    "caret": "7:26"
+  },
+  {
+    "name": "p_nobegin",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posedge CLOCK_50)\n    LEDR[0] <= SW[0];\n    LEDR[1] <= SW[1];\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\ndemo.v:9: error: Invalid module instantiation",
+    "expected": [
+      "9: Only the first statement belongs to the `always` on line 7. Put `begin` and `end` around all its statements."
+    ],
+    "caret": "7:26"
+  },
+  {
+    "name": "p_noend",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posedge CLOCK_50) begin\n    LEDR <= SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\nI give up.",
+    "expected": [
+      "9: Probably a missing `end` for `begin` on line 7."
+    ],
+    "caret": "7"
+  },
+  {
+    "name": "p_extraend",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posedge CLOCK_50)\n    LEDR <= SW;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\nI give up.",
+    "expected": [
+      "9: This `end` has no `begin`. Add the missing `begin`, or delete this `end`."
+    ],
+    "caret": "9:0"
+  },
+  {
+    "name": "p_braces",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posedge CLOCK_50) {\n    LEDR <= SW;\n}\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Malformed statement\ndemo.v:9: syntax error\nI give up.",
+    "expected": [
+      "8: Line 7: Verilog starts and ends a block with `begin` and `end`. Write `begin` instead of `{`."
+    ],
+    "caret": "7:27"
+  },
+  {
+    "name": "p_if_noparen",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if SW[0]\n        LEDR = 1;\n    else\n        LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:9: Syntax in assignment statement l-value.\ndemo.v:10: syntax error\ndemo.v:11: Syntax in assignment statement l-value.",
+    "expected": [
+      "8: The condition needs parentheses: write `if (condition)`."
+    ],
+    "caret": "8:4"
+  },
+  {
+    "name": "p_if_then",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0]) then\n        LEDR = 1;\n    else\n        LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\ndemo.v:9: Syntax in assignment statement l-value.",
+    "expected": [
+      "9: Line 8: Verilog has no `then`. Delete it. Put `begin` and `end` around the statements if there are several."
+    ],
+    "caret": "8:15"
+  },
+  {
+    "name": "p_endif",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0])\n        LEDR = 1;\n    end if;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:10: syntax error\ndemo.v:10: error: Invalid module item.\ndemo.v:11: syntax error\nI give up.",
+    "expected": [
+      "10: Verilog writes `end if` as `end`."
+    ],
+    "caret": "10:4"
+  },
+  {
+    "name": "p_elsif",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0]) LEDR = 1;\n    elsif (SW[1]) LEDR = 2;\n    else LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\ndemo.v:9: Syntax in assignment statement l-value.\ndemo.v:10: syntax error\ndemo.v:10: Syntax in assignment statement l-value.",
+    "expected": [
+      "9: `elsif` (line 9) must be two words in Verilog: `else if`."
+    ],
+    "caret": "9:4"
+  },
+  {
+    "name": "p_elseif",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0]) LEDR = 1;\n    elseif (SW[1]) LEDR = 2;\n    else LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\ndemo.v:9: Syntax in assignment statement l-value.\ndemo.v:10: syntax error\ndemo.v:10: Syntax in assignment statement l-value.",
+    "expected": [
+      "9: `elseif` (line 9) must be two words in Verilog: `else if`."
+    ],
+    "caret": "9:4"
+  },
+  {
+    "name": "p_if_eq",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0] = 1) LEDR = 1;\n    else LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Malformed conditional expression.",
+    "expected": [
+      "8: This `if` condition uses `=` — did you mean `==` to compare values?"
+    ],
+    "caret": "8:14"
+  },
+  {
+    "name": "p_if_semi",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0]);\n        LEDR = 1;\n    else\n        LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:10: syntax error\ndemo.v:11: Syntax in assignment statement l-value.",
+    "expected": [
+      "10: The `;` at the end of line 8 ends the `if` there, so nothing after it belongs to it. Delete that `;`."
+    ],
+    "caret": "8:15"
+  },
+  {
+    "name": "p_if_outside",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nif (SW[0])\n    assign LEDR = 1;\nelse\n    assign LEDR = 0;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: A reference to a net or variable (`SW['sd0]') is not allowed in a constant expression.\ndemo.v:7: error: Cannot evaluate genvar conditional expression: SW['sd0]\ndemo.v:7: error: A reference to a net or variable (`SW['sd0]') is not allowed in a constant expression.\ndemo.v:7: error: Cannot evaluate genvar conditional expression: SW['sd0]\n4 error(s) during elaboration.",
+    "expected": [
+      "7: `if` must be inside an `always` block. Put `always @(*) begin` before it and `end` after it."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "p_if_outside2",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nif (SW[0])\n    LEDR = 1;\nelse\n    LEDR = 0;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Invalid module instantiation\ndemo.v:10: syntax error\ndemo.v:10: error: Invalid module instantiation",
+    "expected": [
+      "8: Line 7: `if` must be inside an `always` block. Put `always @(*) begin` before it and `end` after it."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "p_two_stm_else",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0])\n        LEDR[0] = 1;\n        LEDR[1] = 1;\n    else\n        LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:11: syntax error\ndemo.v:12: Syntax in assignment statement l-value.",
+    "expected": [
+      "11: Only one statement can stand between `if` and `else`. Put `begin` and `end` around the statements after line 8."
+    ],
+    "caret": "8:14"
+  },
+  {
+    "name": "p_case_nocolon",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    case (SW[1:0])\n        2'b00 LEDR = 1;\n        default: LEDR = 0;\n    endcase\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\ndemo.v:10: error: Incomprehensible case expression.",
+    "expected": [
+      "9: Probably a missing `:` between this case value and its statement."
+    ],
+    "caret": "9:8"
+  },
+  {
+    "name": "p_case_noendcase",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    case (SW[1:0])\n        2'b00: LEDR = 1;\n        default: LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:11: syntax error\nI give up.",
+    "expected": [
+      "11: Probably a missing `endcase` for `case` on line 8."
+    ],
+    "caret": "8"
+  },
+  {
+    "name": "p_case_is",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    case (SW[1:0]) is\n        2'b00: LEDR = 1;\n        default: LEDR = 0;\n    endcase\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\ndemo.v:9: error: Incomprehensible case expression.",
+    "expected": [
+      "9: Line 8: Verilog has no `is` after `case (...)`. Delete it."
+    ],
+    "caret": "8:19"
+  },
+  {
+    "name": "p_case_when",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    case (SW[1:0])\n        when 2'b00: LEDR = 1;\n        default: LEDR = 0;\n    endcase\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\ndemo.v:9: error: Incomprehensible case expression.",
+    "expected": [
+      "9: A Verilog case value has no `when`. Write the value and a colon, as in `2'b00: LEDR = 1;`"
+    ],
+    "caret": "9:8"
+  },
+  {
+    "name": "p_case_multi",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    case (SW[1:0])\n        2'b00: LEDR[0] = 1;\n               LEDR[1] = 0;\n        default: LEDR = 0;\n    endcase\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:10: syntax error\ndemo.v:11: error: Incomprehensible case expression.",
+    "expected": [
+      "10: Only one statement can follow the case value on line 9. Put `begin` and `end` around its statements."
+    ],
+    "caret": "9:14"
+  },
+  {
+    "name": "p_switch",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    switch (SW[1:0])\n        0: LEDR = 1;\n    endswitch\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\ndemo.v:9: Syntax in assignment statement l-value.\ndemo.v:11: syntax error\nI give up.",
+    "expected": [
+      "9: Line 8: Verilog uses `case (...)` and `endcase` instead of `switch`.",
+      "11: `endswitch` (line 10) is written `endcase` in Verilog."
+    ],
+    "caret": "8:4"
+  },
+  {
+    "name": "p_for_int",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    for (int i = 0; i < 10; i++)\n        LEDR[i] = SW[9-i];\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Incomprehensible for loop.",
+    "expected": [
+      "8: Verilog cannot declare the loop variable inside `for`. Write `integer i;` above the `always` block, then `for (i = 0; ...)`."
+    ],
+    "caret": "8:9"
+  },
+  {
+    "name": "p_for_undecl",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    for (i = 0; i < 10; i = i + 1)\n        LEDR[i] = SW[9-i];\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: register ``i'' unknown in demo.\nElaboration failed",
+    "expected": [
+      "8: `i` is not declared. If it is a loop variable, write `integer i;` above the `always` block."
+    ],
+    "caret": "8:9"
+  },
+  {
+    "name": "p_decl_in",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    reg t;\n    t = SW[0];\n    LEDR = t;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: Variable declaration in unnamed block requires SystemVerilog.",
+    "expected": [
+      "8: Verilog does not allow a declaration after `begin`. Move it above the `always` or `initial` block."
+    ],
+    "caret": "8"
+  },
+  {
+    "name": "p_wire_in",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    wire t;\n    LEDR = SW;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Malformed statement",
+    "expected": [
+      "8: Verilog does not allow a declaration after `begin`. Move it above the `always` or `initial` block."
+    ],
+    "caret": "8"
+  },
+  {
+    "name": "p_process",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nprocess (CLOCK_50)\nbegin\n    LEDR <= SW;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:7: error: Invalid module instantiation\nI give up.",
+    "expected": [
+      "7: `process` is VHDL. Verilog uses `always @(posedge clk)` for registers, and `always @(*)` for logic without a clock."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "p_always_comb_module",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    half h(SW[0]);\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Malformed statement",
+    "expected": [
+      "8: An instance of `half` cannot be inside an `always` or `initial` block. Move it out of the block."
+    ],
+    "caret": "8:4"
+  },
+  {
+    "name": "n_paren_rhs",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = SW(0);\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Object SW in demo is not a function.\ndemo.v:7: error: Unable to elaborate r-value: SW('sd0)\n2 error(s) during elaboration.",
+    "expected": [
+      "7: Use square brackets to select a bit, as in `SW[0]`. Parentheses call a function."
+    ],
+    "caret": "7:17"
+  },
+  {
+    "name": "n_paren_lhs",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR(0) = SW(0);\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in left side of continuous assignment.",
+    "expected": [
+      "7: Use square brackets to select a bit, as in `LEDR[0]`. Parentheses call a function."
+    ],
+    "caret": "7:7"
+  },
+  {
+    "name": "n_paren_lhs_always",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    LEDR(0) = SW[0];\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: Syntax in assignment statement l-value.",
+    "expected": [
+      "8: Use square brackets to select a bit, as in `LEDR[0]`. Parentheses call a function."
+    ],
+    "caret": "8:4"
+  },
+  {
+    "name": "n_paren_rhs_always",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    LEDR[0] = SW(0);\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: Object SW in demo is not a function.\nElaboration failed",
+    "expected": [
+      "8: Use square brackets to select a bit, as in `SW[0]`. Parentheses call a function."
+    ],
+    "caret": "8:14"
+  },
+  {
+    "name": "n_paren_slice",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[3:0] = SW(3:0);\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: Use square brackets to select bits, as in `SW[3:0]`. Parentheses call a function."
+    ],
+    "caret": "7:19"
+  },
+  {
+    "name": "n_downto",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[3:0] = SW[3 downto 0];\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: Verilog writes a range with a colon, as in `[3:0]`, not with `downto`."
+    ],
+    "caret": "7:24"
+  },
+  {
+    "name": "n_rev_slice",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[3:0] = SW[0:3];\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: part select SW[0:3] is out of order.\n1 error(s) during elaboration.",
+    "expected": [
+      "7: `SW[0:3]` selects bits in the opposite direction to the declaration — check the order of its bounds."
+    ],
+    "caret": "7:19"
+  },
+  {
+    "name": "n_oob_r",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = SW[10];\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:7: warning: Constant bit select [10] is after vector SW[9:0].\ndemo.v:7:        : Replacing select with a constant 1'bx.",
+    "expected": [
+      "7: `SW` has range `[9:0]`; index `10` is outside it, so this select produces `x`."
+    ]
+  },
+  {
+    "name": "n_oob_w",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[10] = SW[0];\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Index LEDR[10] is out of range.\n1 error(s) during elaboration.",
+    "expected": [
+      "7: `LEDR[10]` does not exist, because `LEDR` is declared `[9:0]`."
+    ],
+    "caret": "7:7"
+  },
+  {
+    "name": "n_oob_w_always",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    LEDR = 0;\n    LEDR[10] = SW[0];\nend\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:9: warning: bit select LEDR[10] is out of range.",
+    "expected": [
+      "9: `LEDR[10]` does not exist, because `LEDR` is declared `[9:0]`."
+    ]
+  },
+  {
+    "name": "n_trunc",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = 4'd20;\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:7: warning: Numeric constant truncated to 4 bits.",
+    "expected": [
+      "7: This number does not fit its written width of 4 bits — high bits are discarded; increase the width or use a smaller value."
+    ]
+  },
+  {
+    "name": "n_noquote",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = 10b0000000001;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `10b0000000001` is missing the `'` after the width. Write `10'b0000000001`."
+    ],
+    "caret": "7:14"
+  },
+  {
+    "name": "n_backtick",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = 10`b0000000001;\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:7: warning: macro b0000000001 undefined (and assumed null) at this point.",
+    "expected": [
+      "7: A number has a straight quote `'` after its width, as in `8'b00000001`, not a backtick."
+    ]
+  },
+  {
+    "name": "n_bad_digit",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = 4'b0120;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `4'b0120` contains an invalid base-2 digit — use 0 or 1, `x` or `z` (`?` also means `z`)."
+    ],
+    "caret": "7:14"
+  },
+  {
+    "name": "n_0x",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = 0xFF;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: Verilog writes `0xFF` as `8'hFF`: the width in bits, `'`, the base and the digits."
+    ],
+    "caret": "7:14"
+  },
+  {
+    "name": "n_curly_quote",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = 10’b0000000001;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\nI give up.",
+    "expected": [
+      "7: This is a typographic quote, often copied from a web page or a document. Type a straight `'` instead."
+    ],
+    "caret": "7:16"
+  },
+  {
+    "name": "n_underscored",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = 10'b_01;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: A number must have a digit right after its base, as in `8'b0000_0001`."
+    ],
+    "caret": "7:16"
+  },
+  {
+    "name": "n_dyn_slice",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = SW[KEY_N:0];\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: A reference to a net or variable (`KEY_N') is not allowed in a constant expression.\ndemo.v:7: error: Part select expressions must be constant integral values.\ndemo.v:7:      : The msb expression violates that rule: KEY_N\ndemo.v:7: error: A reference to a net or variable (`KEY_N') is not allowed in a constant expression.\ndemo.v:7: error: Part select expressions must be constant integral values.\ndemo.v:7:      : The msb expression violates that rule: KEY_N\n4 error(s) during elaboration.",
+    "expected": [
+      "7: The limits of a range must be constant numbers. To select one bit with a signal, write `SW[index]`."
+    ],
+    "caret": "7:17"
+  },
+  {
+    "name": "d_undecl_rhs",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = count;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Unable to bind wire/reg/memory `count' in `demo'\ndemo.v:7: error: Unable to elaborate r-value: count\n2 error(s) during elaboration.",
+    "expected": [
+      "7: `count` is not declared in this module. Check the spelling, or declare it with `wire` or `reg` above this line."
+    ],
+    "caret": "7:14"
+  },
+  {
+    "name": "d_typo",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire [9:0] count;\nassign LEDR = cuont;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: Unable to bind wire/reg/memory `cuont' in `demo'\ndemo.v:8: error: Unable to elaborate r-value: cuont\n2 error(s) during elaboration.",
+    "expected": [
+      "8: `cuont` is not declared — did you mean `count`?"
+    ],
+    "caret": "8:14"
+  },
+  {
+    "name": "d_range_after",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire a[9:0];\nassign a = SW;\nassign LEDR = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: Array a needs 1 indices, but got only 0. (net)\ndemo.v:8:      : Assignment to a whole array requires SystemVerilog.\ndemo.v:9: error: Array a needs an array index here.\ndemo.v:9: error: Unable to elaborate r-value: a\n3 error(s) during elaboration.",
+    "expected": [
+      "8: The range after `a` makes it a list of separate bits. For a vector, put the range before the name, as in `[9:0] a`.",
+      "9: The range after `a` makes it a list of separate bits. For a vector, put the range before the name, as in `[9:0] a`."
+    ],
+    "caret": "8:7"
+  },
+  {
+    "name": "d_dup",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire a;\nwire a;\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: 'a' has already been declared in this scope.\ndemo.v:7:      : It was declared here as a net.",
+    "expected": [
+      "8: `a` is already declared in this scope — remove or rename one declaration."
+    ],
+    "caret": "8:5"
+  },
+  {
+    "name": "d_dup_port",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nreg [9:0] LEDR;\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: 'LEDR' has already been declared in this scope.\ndemo.v:5:      : It was declared here as a net.",
+    "expected": [
+      "7: `LEDR` is already declared in this scope — remove or rename one declaration."
+    ],
+    "caret": "7:10"
+  },
+  {
+    "name": "d_keyword",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign reg = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in left side of continuous assignment.",
+    "expected": [
+      "7: `reg` is a word Verilog uses itself, so it cannot be a name here. Choose another name."
+    ],
+    "caret": "7:7"
+  },
+  {
+    "name": "d_keyword_name",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire output;\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module item.",
+    "expected": [
+      "7: `output` is a word Verilog uses itself, so it cannot be a name here. Choose another name."
+    ],
+    "caret": "7:5"
+  },
+  {
+    "name": "d_digit",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire 2a;\nassign LEDR[0] = 2a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module item.\ndemo.v:8: syntax error\ndemo.v:8: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `2a` is not a valid name. A Verilog name starts with a letter or `_`.",
+      "8: `2a` is not a valid name. A Verilog name starts with a letter or `_`."
+    ],
+    "caret": "7:5"
+  },
+  {
+    "name": "d_hyphen",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire my-signal;\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module item.",
+    "expected": [
+      "7: `my-signal` is not a valid name, because `-` means minus. Write `my_signal`."
+    ],
+    "caret": "7:5"
+  },
+  {
+    "name": "d_signal",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nsignal a : std_logic;\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "7: `signal` is VHDL. Verilog has `wire` (driven by `assign`) and `reg` (set in `always`), as in `wire [9:0] count;`"
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "d_int",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nint x;\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "7: `int` is SystemVerilog. In Verilog, write `integer`."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "d_implicit_1bit",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign a = SW;\nassign LEDR = a;\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:7: warning: implicit definition of wire 'a'.",
+    "expected": [
+      "7: Verilog created a wire for `a` automatically — check its spelling or declare it explicitly."
+    ]
+  },
+  {
+    "name": "d_after_use",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = a;\nwire [9:0] a;\nassign a = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Unable to bind wire/reg/memory `a' in `demo'\ndemo.v:8:      : A symbol with that name was declared here. Check for declaration after use.\ndemo.v:7: error: Unable to elaborate r-value: a\n2 error(s) during elaboration.",
+    "expected": [
+      "7: `a` is declared on line 8, after it is used here. Move the declaration above this line."
+    ],
+    "caret": "7:14"
+  },
+  {
+    "name": "d_comment",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\n-- connect leds\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:8: error: Invalid module item.",
+    "expected": [
+      "7: `--` does not start a comment in Verilog. Use `//`."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "d_hash_comment",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\n# connect leds\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:8: error: Invalid module item.",
+    "expected": [
+      "7: `#` does not start a comment in Verilog. Use `//`."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "d_unclosed_comment",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\n/* connect leds\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:10: syntax error\nI give up.",
+    "expected": [
+      "10: The comment that starts with `/*` on line 7 never ends. Add `*/` where it should stop."
+    ],
+    "caret": "7"
+  },
+  {
+    "name": "m_nosemi",
+    "source": "module demo (input [9:0] SW, output [9:0] LEDR)\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:2: syntax error\nI give up.",
+    "expected": [
+      "2: Probably a missing `;` at the end of line 1."
+    ],
+    "caret": "1:47"
+  },
+  {
+    "name": "m_nocomma",
+    "source": "module demo (\n    input [9:0] SW\n    output [9:0] LEDR\n);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:3: syntax error\ndemo.v:1: Errors in port declarations.",
+    "expected": [
+      "3: Separate the ports with a comma. Add `,` after `SW` on line 2."
+    ],
+    "caret": "2:18"
+  },
+  {
+    "name": "m_nocomma_same",
+    "source": "module demo (input [9:0] SW output [9:0] LEDR);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:1: syntax error\ndemo.v:1: Errors in port declarations.",
+    "expected": [
+      "1: Separate the ports with a comma. Add `,` after `SW`."
+    ],
+    "caret": "1:27"
+  },
+  {
+    "name": "m_trail_comma",
+    "source": "module demo (\n    input [9:0] SW,\n    output [9:0] LEDR,\n);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:3: error: Superfluous comma in port declaration list.",
+    "expected": [
+      "3: No port follows this comma. Delete the last `,` in the port list."
+    ],
+    "caret": "3:21"
+  },
+  {
+    "name": "m_semi_ports",
+    "source": "module demo (\n    input [9:0] SW;\n    output [9:0] LEDR\n);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:2: error: ';' is an invalid port declaration separator.\ndemo.v:3: syntax error\ndemo.v:1: Errors in port declarations.",
+    "expected": [
+      "2: Separate ports with a comma. Replace `;` with `,` here."
+    ],
+    "caret": "2:18"
+  },
+  {
+    "name": "m_semi_ports2",
+    "source": "module demo (\n    input [9:0] SW;\n    output [9:0] LEDR;\n);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:2: error: ';' is an invalid port declaration separator.\ndemo.v:3: syntax error\ndemo.v:1: Errors in port declarations.",
+    "expected": [
+      "2: Separate ports with a comma. Replace `;` with `,` here."
+    ],
+    "caret": "2:18"
+  },
+  {
+    "name": "m_noclose",
+    "source": "module demo (\n    input [9:0] SW,\n    output [9:0] LEDR\n;\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:4: error: ';' is an invalid port declaration separator.\ndemo.v:5: syntax error\nI give up.",
+    "expected": [
+      "4: The port list is not closed. Write `);` here instead of `;`."
+    ],
+    "caret": "4:0"
+  },
+  {
+    "name": "m_noclose2",
+    "source": "module demo (\n    input [9:0] SW,\n    output [9:0] LEDR\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:4: syntax error\nI give up.",
+    "expected": [
+      "4: The port list is not closed. Add `);` after line 3."
+    ],
+    "caret": "3:21"
+  },
+  {
+    "name": "m_noend",
+    "source": "module demo (input [9:0] SW, output [9:0] LEDR);\nassign LEDR = SW;\n",
+    "runs": false,
+    "output": "demo.v:3: syntax error\nI give up.",
+    "expected": [
+      "3: Probably a missing `endmodule` for `module` on line 1."
+    ],
+    "caret": "1"
+  },
+  {
+    "name": "m_end",
+    "source": "module demo (input [9:0] SW, output [9:0] LEDR);\nassign LEDR = SW;\nend\n",
+    "runs": false,
+    "output": "demo.v:3: syntax error\nI give up.",
+    "expected": [
+      "3: A module ends with `endmodule`. `end` only closes a `begin`."
+    ],
+    "caret": "3:0"
+  },
+  {
+    "name": "m_endmodule_space",
+    "source": "module demo (input [9:0] SW, output [9:0] LEDR);\nassign LEDR = SW;\nend module\n",
+    "runs": false,
+    "output": "demo.v:3: syntax error\nI give up.",
+    "expected": [
+      "3: Verilog writes `end module` as `endmodule`."
+    ],
+    "caret": "3:0"
+  },
+  {
+    "name": "m_out",
+    "source": "module demo (input [9:0] SW, out [9:0] LEDR);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:1: syntax error\ndemo.v:1: Errors in port declarations.",
+    "expected": [
+      "1: Verilog has no port direction `out`. Write `output`."
+    ],
+    "caret": "1:29"
+  },
+  {
+    "name": "m_ouput",
+    "source": "module demo (input [9:0] SW, ouput [9:0] LEDR);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:1: syntax error\ndemo.v:1: Errors in port declarations.",
+    "expected": [
+      "1: `ouput` is not a Verilog keyword — did you mean `output`?"
+    ],
+    "caret": "1:29"
+  },
+  {
+    "name": "m_vhdl",
+    "source": "module demo (\n    SW : in std_logic_vector(9 downto 0);\n    LEDR : out std_logic_vector(9 downto 0)\n);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:2: syntax error\ndemo.v:2: Errors in port declarations.\ndemo.v:3: syntax error\ndemo.v:4: error: Invalid module item.",
+    "expected": [
+      "2: This port is written as in VHDL. Verilog writes `input [9:0] SW`.",
+      "3: This port is written as in VHDL. Verilog writes `output [9:0] LEDR`."
+    ],
+    "caret": "2:4"
+  },
+  {
+    "name": "m_range_after",
+    "source": "module demo (input SW[9:0], output LEDR[9:0]);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:1: error: Ports cannot be unpacked arrays. Try enabling SystemVerilog support.\ndemo.v:1: error: Ports cannot be unpacked arrays. Try enabling SystemVerilog support.\ndemo.v:2: error: Array LEDR needs 1 indices, but got only 0. (net)\ndemo.v:2:      : Assignment to a whole array requires SystemVerilog.\n3 error(s) during elaboration.",
+    "expected": [
+      "1: Put the range before the port name, as in `input [9:0] SW`.",
+      "2: The range after `LEDR` makes it a list of separate bits. For a vector, put the range before the name, as in `[9:0] LEDR`."
+    ],
+    "caret": "1"
+  },
+  {
+    "name": "m_key",
+    "source": "module demo (input [3:0] KEY, output [9:0] LEDR);\nassign LEDR = KEY;\nendmodule\n",
+    "runs": true,
+    "output": "Warning: `KEY` (demo.v, line 1) is not a board input — did you mean `KEY_N`? The board does not drive this input, so its value is unknown.\nhdl_board_tb.v:19: warning: Instantiating module demo with dangling input port 1 (KEY) floating.",
+    "expected": [
+      "1: `KEY` (demo.v, line 1) is not a board input — did you mean `KEY_N`? The board does not drive this input, so its value is unknown."
+    ]
+  },
+  {
+    "name": "m_clk",
+    "source": "module demo (input clk, output reg [9:0] LEDR);\nalways @(posedge clk) LEDR <= LEDR + 1;\nendmodule\n",
+    "runs": true,
+    "output": "Warning: `clk` (demo.v, line 1) is not a board input. The board does not drive this input, so its value is unknown. The board's clock is named `CLOCK_50`.\nhdl_board_tb.v:19: warning: Instantiating module demo with dangling input port 1 (clk) floating.",
+    "expected": [
+      "1: `clk` (demo.v, line 1) is not a board input. The board does not drive this input, so its value is unknown. The board's clock is named `CLOCK_50`."
+    ]
+  },
+  {
+    "name": "m_oldstyle",
+    "source": "module demo (SW, LEDR);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:1: error: Port SW (1) of module demo is not declared within module.\ndemo.v:1: error: Port LEDR (2) of module demo has no direction declaration.\ndemo.v:1: error: no wire/reg SW in module demo.\ndemo.v:1: error: signal LEDR in module demo is not a port.\ndemo.v:1:      : Are you missing an input/output/inout declaration?\ndemo.v:2: error: Unable to bind wire/reg/memory `SW' in `demo'\ndemo.v:2: error: Unable to elaborate r-value: SW\n6 error(s) during elaboration.",
+    "expected": [
+      "1: `SW` has no direction. Write `input` or `output` before it in the port list.",
+      "1: `LEDR` has no direction. Write `input` or `output` before it in the port list.",
+      "2: `SW` has no direction. Write `input` or `output` before it in the port list."
+    ],
+    "caret": "1:13"
+  },
+  {
+    "name": "m_nested",
+    "source": "module demo (input [9:0] SW, output [9:0] LEDR);\nassign LEDR = SW;\nmodule inner(input a);\nendmodule\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:3: error: Module definition inner cannot nest into module demo.",
+    "expected": [
+      "3: A module cannot be inside another module. Add `endmodule` before line 3 to close the first one."
+    ],
+    "caret": "3"
+  },
+  {
+    "name": "m_notname",
+    "source": "module 4bit (input [9:0] SW, output [9:0] LEDR);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:1: error: `4bit` is not a valid module name. A Verilog name starts with a letter or `_`.",
+    "expected": [
+      "1: `4bit` is not a valid module name. A Verilog name starts with a letter or `_`."
+    ],
+    "caret": "1"
+  },
+  {
+    "name": "m_dash",
+    "source": "module my-top (input [9:0] SW, output [9:0] LEDR);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:1: syntax error\nI give up.",
+    "expected": [
+      "1: `my-top` is not a valid name, because `-` means minus. Write `my_top`."
+    ],
+    "caret": "1:7"
+  },
+  {
+    "name": "i_noname",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf (SW[0], LEDR[0]);\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Instantiation of module half requires an instance name.\n2 error(s) during elaboration.",
+    "expected": [
+      "7: Give this instance of `half` a name of its own, as in `half u1 (...);`"
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "i_nosemi",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf h(SW[0], LEDR[0])\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "7: Probably a missing `;` after the module instance, at the end of line 7."
+    ],
+    "caret": "7:22"
+  },
+  {
+    "name": "i_dot",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf h(a(SW[0]), b(LEDR[0]));\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: No function named `a' found in this context (demo).\ndemo.v:7: error: Failed to elaborate input port 'a' expression (a(SW['sd0])) in instance demo.h of module: half.\ndemo.v:7: error: expression not valid in assign l-value: b(LEDR['sd0])\ndemo.v:7: error: Output port expression must support a continuous assignment.\ndemo.v:7:      : Port 2 (b) of half is connected to demo.b(LEDR['sd0])\n3 error(s) during elaboration.",
+    "expected": [
+      "7: A port connection starts with a dot. Write `.a(...)`."
+    ],
+    "caret": "7:7"
+  },
+  {
+    "name": "i_arrow",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf h(a => SW[0], b => LEDR[0]);\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in instance port expression(s).",
+    "expected": [
+      "7: `=>` connects a port in VHDL. Verilog writes `.a(SW[0])`."
+    ],
+    "caret": "7:7"
+  },
+  {
+    "name": "i_nocomma",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf h(\n    .a(SW[0])\n    .b(LEDR[0])\n);\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\ndemo.v:7: error: Syntax error in instance port expression(s).\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "9: Separate the connections with a comma. Add `,` after `.a(...)` on line 8."
+    ],
+    "caret": "8:13"
+  },
+  {
+    "name": "i_trailcomma",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf h(\n    .a(SW[0]),\n    .b(LEDR[0]),\n);\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:10: syntax error\ndemo.v:7: error: Syntax error in instance port expression(s).",
+    "expected": [
+      "10: No connection follows the last comma, on line 9. Delete that `,`."
+    ],
+    "caret": "9:16"
+  },
+  {
+    "name": "i_unknown",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalv h(SW[0], LEDR[0]);\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Unknown module type: halv\n2 error(s) during elaboration.\n*** These modules were missing:\n        halv referenced 1 times.\n***",
+    "expected": [
+      "7: Module `halv` was not found — did you mean `half`?"
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "i_port",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf h(.A(SW[0]), .b(LEDR[0]));\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: port ``A'' is not a port of h.\n1 error(s) during elaboration.",
+    "expected": [
+      "7: `h` has no port `A` — did you mean `a`?"
+    ],
+    "caret": "7:8"
+  },
+  {
+    "name": "i_outreg",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nhalf h(.a(SW[0]), .b(LEDR[0]));\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Variable 'LEDR' cannot be driven by a continuous assignment/module.\ndemo.v:7:      : This is allowed when SystemVerilog is enabled.\ndemo.v:7: error: Output port expression must support a continuous assignment.\ndemo.v:7:      : Port 2 (b) of half is connected to demo.LEDR['sd0]\n2 error(s) during elaboration.",
+    "expected": [
+      "7: `LEDR` is a `reg`: drive it inside an `always` block, or declare it as `wire`."
+    ],
+    "caret": "7:21"
+  },
+  {
+    "name": "i_width",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf h(.a(SW), .b(LEDR[0]));\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:7: warning: Port 1 (a) of module half expects 1 bit(s), given 10.\ndemo.v:7:        : Pruning 9 high bits of the expression.",
+    "expected": [
+      "7: Port `a` of `half` expects 1 bit; the connection has 10 — check both widths. Icarus discards 9 high bits of the expression."
+    ]
+  },
+  {
+    "name": "i_count",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf h(SW[0], SW[1], LEDR[0]);\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Wrong number of ports. Expecting at most 2, got 3.\n1 error(s) during elaboration.",
+    "expected": [
+      "7: This instance has 3 connections, but its module accepts at most 2 — check their order or use named ports."
+    ],
+    "caret": "7"
+  },
+  {
+    "name": "i_missing",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf h(.b(LEDR[0]));\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:7: warning: Instantiating module half with dangling input port 1 (a) floating.",
+    "expected": [
+      "7: Input `a` of `half` is not connected, so its value is unknown. Add `.a(...)` to the instance."
+    ]
+  },
+  {
+    "name": "i_mixed",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf h(SW[0], .b(LEDR[0]));\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in instance port expression(s).\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "7: Connect every port by name, as in `.a(x)`, or every port by position. One instance cannot do both."
+    ],
+    "caret": "7"
+  },
+  {
+    "name": "i_paramdot",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf #(W=2) h(SW[0], LEDR[0]);\nendmodule\nmodule half #(parameter W=1)(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in parameter value assignment list.\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "7: A parameter is set with a dot and parentheses. Write `#(.W(2))`."
+    ],
+    "caret": "7:7"
+  },
+  {
+    "name": "s_display",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\ninitial display(\"hi\");\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Enable of unknown task ``display''.\nElaboration failed",
+    "expected": [
+      "7: Write `$display`. Verilog's built-in tasks start with `$`."
+    ],
+    "caret": "7:8"
+  },
+  {
+    "name": "s_display2",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\n$display(\"hi\");\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Elaboration task '$display' requires SystemVerilog.\nElaboration failed",
+    "expected": [
+      "7: `$display` must be inside an `initial` or `always` block."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "s_define",
+    "source": "`define W 10\nmodule demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = W;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: Unable to bind wire/reg/memory `W' in `demo'\ndemo.v:8: error: Unable to elaborate r-value: W\n2 error(s) during elaboration.",
+    "expected": [
+      "8: `W` was made with `define`. Put a backtick character directly in front of it to use its value."
+    ],
+    "caret": "8:14"
+  },
+  {
+    "name": "s_include",
+    "source": "include \"x.vh\"\nmodule demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:1: syntax error\nI give up.",
+    "expected": [
+      "1: `include` needs a backtick character directly in front of it, with no space."
+    ],
+    "caret": "1:0"
+  },
+  {
+    "name": "x_later_long",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = counter;\nwire [9:0] counter;\nassign counter = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Unable to bind wire/reg/memory `counter' in `demo'\ndemo.v:8:      : A symbol with that name was declared here. Check for declaration after use.\ndemo.v:7: error: Unable to elaborate r-value: counter\n2 error(s) during elaboration.",
+    "expected": [
+      "7: `counter` is declared on line 8, after it is used here. Move the declaration above this line."
+    ],
+    "caret": "7:14"
+  },
+  {
+    "name": "x_case_outside",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\ncase (SW[1:0])\n    0: LEDR = 1;\n    default: LEDR = 0;\nendcase\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Invalid module instantiation\ndemo.v:9: syntax error\ndemo.v:9: error: Invalid module instantiation",
+    "expected": [
+      "8: Line 7: `case` must be inside an `always` block. Put `always @(*) begin` before it and `end` after it."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "x_for_outside",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\ninteger i;\nfor (i = 0; i < 10; i = i + 1)\n    LEDR[i] = SW[i];\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\ndemo.v:9: error: Invalid module instantiation",
+    "expected": [
+      "9: Line 8: `for` must be inside an `always` block. Put `always @(*) begin` before it and `end` after it."
+    ],
+    "caret": "8:0"
+  },
+  {
+    "name": "x_for_outside_begin",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\ninteger i;\nfor (i = 0; i < 10; i = i + 1) begin\n    LEDR[i] = SW[i];\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\ndemo.v:9: error: Invalid module instantiation",
+    "expected": [
+      "9: Line 8: `for` must be inside an `always` block. Put `always @(*) begin` before it and `end` after it."
+    ],
+    "caret": "8:0"
+  },
+  {
+    "name": "x_if_outside_begin",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nif (SW[0]) begin\n    LEDR = 1;\nend else begin\n    LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Invalid module instantiation\ndemo.v:10: syntax error\ndemo.v:10: error: Invalid module instantiation",
+    "expected": [
+      "8: Line 7: `if` must be inside an `always` block. Put `always @(*) begin` before it and `end` after it."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "x_vhdl_file",
+    "source": "library ieee;\nuse ieee.std_logic_1164.all;\nentity demo is\n  port (SW : in std_logic);\nend demo;\n",
+    "runs": false,
+    "output": "demo.v:3: error: This is VHDL code in a Verilog file. Rename demo.v so that its name ends in .vhdl.",
+    "expected": [
+      "3: This is VHDL code in a Verilog file. Rename demo.v so that its name ends in .vhdl."
+    ],
+    "caret": "3"
+  },
+  {
+    "name": "x_vhdl_assign",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nLEDR <= SW when KEY_N(0) = '1' else (others => '0');\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: warning: Using SystemVerilog 'N bit vector. Use at least -g2005-sv to remove this warning.\ndemo.v:7: warning: Using SystemVerilog 'N bit vector. Use at least -g2005-sv to remove this warning.\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "7: `when ... else` is VHDL. Verilog writes `condition ? value1 : value2`."
+    ],
+    "caret": "7:11"
+  },
+  {
+    "name": "x_vhdl_if",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posedge CLOCK_50) begin\n    if KEY_N(0) = '0' then\n        LEDR <= SW;\n    end if;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: warning: Using SystemVerilog 'N bit vector. Use at least -g2005-sv to remove this warning.\ndemo.v:8: syntax error\ndemo.v:9: Syntax in assignment statement l-value.\ndemo.v:10: syntax error\ndemo.v:10: error: Invalid module item.\ndemo.v:11: syntax error\nI give up.",
+    "expected": [
+      "8: Verilog has no `then`. Delete it. Put `begin` and `end` around the statements if there are several."
+    ],
+    "caret": "8:22"
+  },
+  {
+    "name": "x_vhdl_arch",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\narchitecture rtl of demo is\nbegin\nassign LEDR = SW;\nend rtl;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module instantiation\ndemo.v:10: error: Invalid module item.",
+    "expected": [
+      "7: `architecture` is VHDL. A Verilog design is written between `module` and `endmodule`."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "x_c_if",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) {\n    if (SW[0]) {\n        LEDR = 1;\n    } else {\n        LEDR = 0;\n    }\n}\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:9: Syntax in assignment statement l-value.\ndemo.v:10: syntax error\ndemo.v:11: error: Invalid module item.\ndemo.v:12: syntax error\nI give up.",
+    "expected": [
+      "8: Verilog starts and ends a block with `begin` and `end`. Write `begin` instead of `{`."
+    ],
+    "caret": "8:15"
+  },
+  {
+    "name": "x_elif",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0]) LEDR = 1;\n    elif (SW[1]) LEDR = 2;\n    else LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: syntax error\ndemo.v:9: Syntax in assignment statement l-value.\ndemo.v:10: syntax error\ndemo.v:10: Syntax in assignment statement l-value.",
+    "expected": [
+      "9: `elif` (line 9) must be two words in Verilog: `else if`."
+    ],
+    "caret": "9:4"
+  },
+  {
+    "name": "x_noeq",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: Write `=` between `LEDR` and its value."
+    ],
+    "caret": "7:11"
+  },
+  {
+    "name": "x_unbal",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = (SW & 3;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: This line has more `(` than `)`. Add the missing `)`."
+    ],
+    "caret": "7:21"
+  },
+  {
+    "name": "x_unbal2",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0 = SW[0];\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in left side of continuous assignment.",
+    "expected": [
+      "7: This line has more `[` than `]`. Add the missing `]`."
+    ],
+    "caret": "7:21"
+  },
+  {
+    "name": "x_concat",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = {SW[4:0] SW[9:5]};\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: Something is missing between `SW[4:0]` and `SW[9:5]`, such as an operator or a comma."
+    ],
+    "caret": "7:22"
+  },
+  {
+    "name": "x_rep",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = {10{1'b1};\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\nI give up.",
+    "expected": [
+      "7: This line has more `{` than `}`. Add the missing `}`."
+    ],
+    "caret": "7:23"
+  },
+  {
+    "name": "x_ternary",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = SW[0] ? 1;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `?` needs two values with a colon between them, as in `condition ? 1 : 0`."
+    ],
+    "caret": "7:23"
+  },
+  {
+    "name": "x_begin_typo",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begn\n    LEDR = SW;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: Syntax in assignment statement l-value.\ndemo.v:9: syntax error\nI give up.",
+    "expected": [
+      "8: `begn` (line 7) is not a Verilog keyword — did you mean `begin`?"
+    ],
+    "caret": "7"
+  },
+  {
+    "name": "x_alwasy",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalwasy @(*) begin\n    LEDR = SW;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module instantiation\nI give up.",
+    "expected": [
+      "7: `alwasy` is not a Verilog keyword — did you mean `always`?"
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "x_and_gate_noname",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nand(LEDR[0], SW[0] SW[1]);\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module item.",
+    "expected": [
+      "7: Something is missing between `SW[0]` and `SW[1]`, such as an operator or a comma."
+    ],
+    "caret": "7:18"
+  },
+  {
+    "name": "x_string_single",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\ninitial $display('hello');\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Malformed statement",
+    "expected": [
+      "7: Verilog writes text in double quotes. Write `\"hello\"`."
+    ],
+    "caret": "7:17"
+  },
+  {
+    "name": "x_print",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\ninitial printf(\"x\");\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Enable of unknown task ``printf''.\nElaboration failed",
+    "expected": [
+      "7: Write `$display`. Verilog's built-in tasks start with `$`."
+    ],
+    "caret": "7:8"
+  },
+  {
+    "name": "x_hex_digits",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = 8'bFF;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `8'bFF` contains an invalid base-2 digit — use 0 or 1, `x` or `z` (`?` also means `z`)."
+    ],
+    "caret": "7:14"
+  },
+  {
+    "name": "x_fn_missing",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = max(SW, 3);\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: No function named `max' found in this context (demo).\ndemo.v:7: error: Unable to elaborate r-value: max(SW, 'sd3)\n2 error(s) during elaboration.",
+    "expected": [
+      "7: `max(...)` calls a function, but no function is named `max`. To select a bit, use square brackets."
+    ],
+    "caret": "7:14"
+  },
+  {
+    "name": "x_case_semi",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    case (SW[1:0]);\n        2'b00: LEDR = 1;\n        default: LEDR = 0;\n    endcase\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:9: error: Incomprehensible case expression.",
+    "expected": [
+      "8: Nothing goes after `case (...)` on its line. Delete this `;`. `endcase` ends the list."
+    ],
+    "caret": "8:18"
+  },
+  {
+    "name": "x_case_begin",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    case (SW[1:0]) begin\n        2'b00: LEDR = 1;\n        default: LEDR = 0;\n    endcase\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:9: error: Incomprehensible case expression.",
+    "expected": [
+      "8: Nothing goes after `case (...)` on its line. Delete this `begin`. `endcase` ends the list."
+    ],
+    "caret": "8:19"
+  },
+  {
+    "name": "x_assign_in_reg_wire",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire [9:0] t;\nalways @(*) t = SW;\nassign LEDR = t;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: 't' is not a valid l-value for a procedural assignment.\ndemo.v:7:      : 't' is declared here as a wire.\nElaboration failed",
+    "expected": [
+      "8: `t` is a `wire`, so it cannot be set in an `always` or `initial` block. Declare it with `reg` (a port with `output reg`)."
+    ],
+    "caret": "8:12"
+  },
+  {
+    "name": "x_if_assign",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0]) assign LEDR = SW;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: 'LEDR' is not a valid l-value for a procedural assignment.\ndemo.v:5:      : 'LEDR' is declared here as a wire.\n1 error(s) during elaboration.",
+    "expected": [
+      "8: `LEDR` is a `wire`, so it cannot be set in an `always` or `initial` block. Declare it with `reg` (a port with `output reg`)."
+    ],
+    "caret": "8:22"
+  },
+  {
+    "name": "x_two_after_if",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posedge CLOCK_50)\n    if (SW[0])\n        LEDR[0] <= 1;\n        LEDR[1] <= 1;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:10: syntax error\ndemo.v:10: error: Invalid module instantiation",
+    "expected": [
+      "10: Only the first statement belongs to the `if` on line 8. Put `begin` and `end` around all its statements."
+    ],
+    "caret": "8:14"
+  },
+  {
+    "name": "x_keyword_port",
+    "source": "module demo (input [9:0] SW, output [9:0] LEDR, input wait);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:1: syntax error\ndemo.v:1: Errors in port declarations.",
+    "expected": [
+      "1: `wait` is a word Verilog uses itself, so it cannot be a name here. Choose another name."
+    ],
+    "caret": "1:54"
+  },
+  {
+    "name": "x_body_semi",
+    "source": "module demo (input [9:0] SW, output [9:0] LEDR) {\nassign LEDR = SW;\n}\n",
+    "runs": false,
+    "output": "demo.v:1: syntax error\nI give up.",
+    "expected": [
+      "1: A Verilog module has no braces. End the port list with `);` and the module with `endmodule`."
+    ],
+    "caret": "1:48"
+  },
+  {
+    "name": "x_no_ports",
+    "source": "module demo;\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:2: error: Unable to bind wire/reg/memory `SW' in `demo'\ndemo.v:2: error: Unable to elaborate r-value: SW\n2 error(s) during elaboration.",
+    "expected": [
+      "2: `SW` is not declared in this module. Check the spelling, or declare it with `wire` or `reg` above this line."
+    ],
+    "caret": "2:14"
+  },
+  {
+    "name": "x_ports_body",
+    "source": "module demo (SW, LEDR)\ninput [9:0] SW;\noutput [9:0] LEDR;\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:2: syntax error\nI give up.",
+    "expected": [
+      "2: Probably a missing `;` at the end of line 1."
+    ],
+    "caret": "1:22"
+  },
+  {
+    "name": "s_str",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\ninitial $display(\"hi);\nassign LEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Missing closing quote for string.\ndemo.v:8: syntax error\ndemo.v:8: Syntax in assignment statement l-value.",
+    "expected": [
+      "7: This text has no closing `\"`. Add it before the end of the line."
+    ],
+    "caret": "7"
+  },
+  {
+    "name": "x_declare_assign",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire [9:0] a = SW\nassign LEDR = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Invalid module item.",
+    "expected": [
+      "8: Probably a missing `;` at the end of line 7."
+    ],
+    "caret": "7:17"
+  },
+  {
+    "name": "x_wire_assign_kw",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire [9:0] a;\na <= SW;\nassign LEDR = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Invalid module instantiation",
+    "expected": [
+      "8: To drive this wire outside an `always` block, write `assign a = SW;`."
+    ],
+    "caret": "8:0"
+  },
+  {
+    "name": "x_reg_bare",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nLEDR = SW;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "7: `LEDR` is a `reg`: drive it inside an `always` block, or declare it as `wire`."
+    ],
+    "caret": "7:0"
+  },
+  {
+    "name": "x_two_errors",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR[0] = SW[0] and SW[1];\nassign LEDR[1] = not SW[1];\nassign LEDR[2] = SW(2);\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment\ndemo.v:8: syntax error\ndemo.v:8: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: `and` is not an operator in Verilog. Write `&` instead.",
+      "8: `not` is not an operator in Verilog. Write `~` instead."
+    ],
+    "caret": "7:23"
+  },
+  {
+    "name": "v_names",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nwire then_ok, switch_a, int_val, signal;\nwire when0;\nassign signal = SW[0];\nassign then_ok = signal;\nalways @(posedge CLOCK_50 or negedge KEY_N[0])\n    if (!KEY_N[0]) LEDR <= 0;\n    else LEDR <= SW;\nendmodule\n",
+    "runs": true,
+    "output": "",
+    "expected": []
+  },
+  {
+    "name": "v_gen",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\ngenvar i;\ngenerate\n  for (i = 0; i < 10; i = i + 1) begin : g\n    inv u (.a(SW[i]), .y(LEDR[i]));\n  end\nendgenerate\nendmodule\nmodule inv(input a, output y);\nassign y = ~a;\nendmodule\n",
+    "runs": true,
+    "output": "",
+    "expected": []
+  },
+  {
+    "name": "v_fsm",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nlocalparam A = 2'd0, B = 2'd1;\nreg [1:0] s;\nalways @(posedge CLOCK_50)\n    case (s)\n        A: begin s <= B; LEDR <= 10'h3FF; end\n        B: s <= A;\n        default: s <= A;\n    endcase\nendmodule\n",
+    "runs": true,
+    "output": "",
+    "expected": []
+  },
+  {
+    "name": "v_err_gen",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\ngenvar i;\ngenerate\n  for (i = 0; i < 10; i = i + 1) begin : g\n    inv u (.a(SW[i]), .y(LEDR[i]));\n  end\nendgenerate\nassign LEDR = SW\nendmodule\nmodule inv(input a, output y);\nassign y = ~a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:14: syntax error\ndemo.v:13: error: Syntax error in continuous assignment",
+    "expected": [
+      "13: Probably a missing `;` at the end of line 13."
+    ],
+    "caret": "13:16"
+  },
+  {
+    "name": "v_err_names",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire signal, in, out;\nassign in = SW[0];\nassign out = in & SW[1]\nassign signal = out;\nassign LEDR[0] = signal;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:10: syntax error\ndemo.v:9: error: Syntax error in left side of continuous assignment.",
+    "expected": [
+      "9: Probably a missing `;` at the end of line 9."
+    ],
+    "caret": "9:23"
+  },
+  {
+    "name": "v_err_fsm",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nlocalparam A = 2'd0, B = 2'd1;\nreg [1:0] s;\nalways @(posedge CLOCK_50)\n    case (s)\n        A: begin s <= B; LEDR <= 10'h3FF end\n        B: s <= A;\n        default: s <= A;\n    endcase\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:11: syntax error\ndemo.v:12: Syntax in assignment statement l-value.\ndemo.v:13: syntax error\ndemo.v:13: Syntax in assignment statement l-value.\ndemo.v:14: syntax error\nI give up.",
+    "expected": [
+      "11: Every statement ends with `;`. Add one before `end`."
+    ],
+    "caret": "11:40"
+  },
+  {
+    "name": "y_paren_hdr",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posedge CLOCK_50 begin\n    LEDR <= SW;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\nI give up.",
+    "expected": [
+      "7: This line has more `(` than `)`. Add the missing `)`."
+    ],
+    "caret": "7:25"
+  },
+  {
+    "name": "y_paren_if",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0] == 1 LEDR = 1;\n    else LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\nI give up.",
+    "expected": [
+      "8: This line has more `(` than `)`. Add the missing `)`."
+    ],
+    "caret": "8:27"
+  },
+  {
+    "name": "y_paren_if2",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if ((SW[0] == 1) && SW[1])) LEDR = 1;\n    else LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: Syntax in assignment statement l-value.",
+    "expected": [
+      "8: This line has more `)` than `(`. Delete the extra `)`, or add the missing `(`."
+    ],
+    "caret": "8:30"
+  },
+  {
+    "name": "y_inline_else",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*)\n    if (SW[0]) LEDR = 1 else LEDR = 0;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: Syntax in assignment statement l-value.",
+    "expected": [
+      "8: Every statement ends with `;`. Add one before `else`."
+    ],
+    "caret": "8:23"
+  },
+  {
+    "name": "y_multiline_if",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0] &&\n        SW[1])\n        LEDR = 1\n    else LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:11: syntax error\ndemo.v:11: Syntax in assignment statement l-value.",
+    "expected": [
+      "11: Probably a missing `;` at the end of line 10."
+    ],
+    "caret": "10:16"
+  },
+  {
+    "name": "y_fn",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nfunction [3:0] f;\n  input [3:0] a;\n  begin\n    f = a + 1\n  end\nendfunction\nassign LEDR = f(SW[3:0]);\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:11: syntax error\ndemo.v:13: Syntax in assignment statement l-value.\ndemo.v:14: syntax error\nI give up.",
+    "expected": [
+      "11: Probably a missing `;` at the end of line 10."
+    ],
+    "caret": "10:13"
+  },
+  {
+    "name": "y_two_mod",
+    "source": "module a(input x, output y);\nassign y = x;\nendmodule\nmodule demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posedge CLOCK_50) begin\n    LEDR <= SW;\nendmodule\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:12: syntax error\nI give up.",
+    "expected": [
+      "12: Probably a missing `end` for `begin` on line 10."
+    ],
+    "caret": "10"
+  },
+  {
+    "name": "y_hex",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nreg [6:0] seg;\nalways @(*) begin\n    case (SW[3:0])\n        4'h0: seg = 7'b1000000;\n        4'h1: seg = 7'b111;\n        4'h2: seg = 7b0100100;\n        default: seg = 7'h7F;\n    endcase\nend\nassign LEDR = seg;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:12: syntax error\ndemo.v:12: error: Malformed statement",
+    "expected": [
+      "12: `7b0100100` is missing the `'` after the width. Write `7'b0100100`."
+    ],
+    "caret": "12:20"
+  },
+  {
+    "name": "y_cnt",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nreg [24:0] cnt;\nalways @(posedge CLOCK_50) begin\n    cnt <= cnt + 1\n    if (cnt = 25000000) begin\n        LEDR <= LEDR + 1;\n        cnt <= 0;\n    end\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:10: syntax error\ndemo.v:11: Syntax in assignment statement l-value.\ndemo.v:14: syntax error\nI give up.",
+    "expected": [
+      "10: This `if` condition uses `=` — did you mean `==` to compare values?"
+    ],
+    "caret": "10:12"
+  },
+  {
+    "name": "y_cnt2",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posedge CLOCK_50) begin\n    cnt <= cnt + 1;\n    if (cnt == 25000000) LEDR <= LEDR + 1;\nend\nreg [24:0] cnt;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: Could not find variable ``cnt'' in ``demo''\ndemo.v:11:      : A symbol with that name was declared here. Check for declaration after use.\ndemo.v:9: error: Unable to bind wire/reg/memory `cnt' in `demo'\ndemo.v:11:      : A symbol with that name was declared here. Check for declaration after use.\ndemo.v:9: error: Unable to elaborate condition expression.\n3 error(s) during elaboration.",
+    "expected": [
+      "8: `cnt` is declared on line 11, after it is used here. Move the declaration above this line.",
+      "9: `cnt` is declared on line 11, after it is used here. Move the declaration above this line."
+    ],
+    "caret": "8:4"
+  },
+  {
+    "name": "y_inst_before",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nadd a1(.a(SW[4:0]), .b(SW[9:5]), .s(LEDR[5:0])\nassign LEDR[9:6] = 0;\nendmodule\nmodule add(input [4:0] a, b, output [5:0] s);\nassign s = a + b;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:7: error: Syntax error in instance port expression(s).",
+    "expected": [
+      "7: The instance of `add` on line 7 is not closed. Add `);` after its last connection."
+    ],
+    "caret": "7:46"
+  },
+  {
+    "name": "y_inst_extra",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nadd a1(.a(SW[4:0]), .b(SW[9:5]), .s(LEDR[5:0])));\nassign LEDR[9:6] = 0;\nendmodule\nmodule add(input [4:0] a, b, output [5:0] s);\nassign s = a + b;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Invalid module instantiation",
+    "expected": [
+      "7: This `)` has no `(`. Delete it."
+    ],
+    "caret": "7:47"
+  },
+  {
+    "name": "y_task_like",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(posedge CLOCK_50) begin\n    LEDR <= SW;\n    reset;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:9: error: Enable of unknown task ``reset''.\n1 error(s) during elaboration.",
+    "expected": [
+      "9: There is no task named `reset`. Check the spelling."
+    ],
+    "caret": "9:4"
+  },
+  {
+    "name": "y_wire_init_in",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire [9:0] a = SW & 10'h3F0;\nassign LEDR = a |;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: syntax error\ndemo.v:8: error: Syntax error in continuous assignment",
+    "expected": [
+      "8: A value is missing after `|`."
+    ],
+    "caret": "8:17"
+  },
+  {
+    "name": "y_dup_assign",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = SW + ;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: syntax error\ndemo.v:7: error: Syntax error in continuous assignment",
+    "expected": [
+      "7: A value is missing after `+`."
+    ],
+    "caret": "7:18"
+  },
+  {
+    "name": "y_dot_out",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nassign LEDR = KEY;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:7: error: Unable to bind wire/reg/memory `KEY' in `demo'\ndemo.v:7: error: Unable to elaborate r-value: KEY\n2 error(s) during elaboration.",
+    "expected": [
+      "7: `KEY` is not declared in this module. Check the spelling, or declare it with `wire` or `reg` above this line."
+    ],
+    "caret": "7:14"
+  },
+  {
+    "name": "y_int_decl",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    integer i;\n    for (i = 0; i < 10; i = i + 1) LEDR[i] = SW[i];\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: Variable declaration in unnamed block requires SystemVerilog.",
+    "expected": [
+      "8: Verilog does not allow a declaration after `begin`. Move it above the `always` or `initial` block."
+    ],
+    "caret": "8"
+  },
+  {
+    "name": "y_elseifs",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0]) begin\n        LEDR = 1;\n    else begin\n        LEDR = 0;\n    end\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:10: syntax error\ndemo.v:11: Syntax in assignment statement l-value.",
+    "expected": [
+      "10: The `begin` on line 8 is still open here. Add `end` before this `else`."
+    ],
+    "caret": "10:4"
+  },
+  {
+    "name": "y_end_semicolon_else",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output reg  [9:0] LEDR\n);\nalways @(*) begin\n    if (SW[0]) begin\n        LEDR = 1;\n    end;\n    else LEDR = 0;\nend\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:11: syntax error\ndemo.v:11: Syntax in assignment statement l-value.",
+    "expected": [
+      "11: The `;` after `end` on line 10 ends the `if`, so `else` has nothing to belong to. Delete that `;`."
+    ],
+    "caret": "10:8"
+  },
+  {
+    "name": "y_generate_if",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nparameter W = 1;\nif (W) assign LEDR = SW;\nelse assign LEDR = ~SW\n\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:11: syntax error\nI give up.",
+    "expected": [
+      "11: Probably a missing `;` at the end of line 9."
+    ],
+    "caret": "9:22"
+  }
+]

@@ -89,7 +89,7 @@ const INCLUDE_LINE_OFFSET = -1;
  * "Syntax error in left side of continuous assignment."
  */
 export const ICARUS_SYNTAX_HINT =
-  "Icarus reports the line where it noticed the problem. If this line looks right, check the end of the previous line of code (a missing ';' is the usual cause).";
+  'Icarus noticed a problem here. If this line looks right, check how the previous line ends.';
 
 const GHDL_LEVEL: Readonly<Record<string, DiagnosticSeverity | undefined>> = {
   error: 'error',
@@ -233,6 +233,12 @@ const RECOGNIZERS: readonly Recognizer[] = [
     // Icarus bare syntax error, no "error:" word: "syntax.v:6: syntax error"
     pattern: /^(?<file>.+?):(?<line>\d+): (?<message>syntax error)$/,
     interpret: (groups) => diagnosticOrNone(build(groups, 'error', { details: [ICARUS_SYNTAX_HINT] })),
+  },
+  {
+    // Icarus, an undeclared name assigned in `always`, the one error it prints without "error:" —
+    // "loop.v:8: register ``i'' unknown in demo."
+    pattern: /^(?<file>.+?):(?<line>\d+): (?<message>register ``[^']+'' unknown in \S+)$/,
+    interpret: (groups) => diagnosticOrNone(build(groups, 'error')),
   },
   {
     // Icarus missing include: "miss.v:2: Include file nope.vh not found"

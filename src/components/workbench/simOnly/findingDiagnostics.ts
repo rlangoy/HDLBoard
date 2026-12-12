@@ -22,6 +22,7 @@ import type { DesignCheck, SimOnlyFinding, Tier } from './types';
 const TIER_LOOK: Readonly<Record<Tier, { readonly quiet: boolean }>> = {
   never: { quiet: false },
   ignored: { quiet: false },
+  warning: { quiet: false },
   quiet: { quiet: true },
 };
 

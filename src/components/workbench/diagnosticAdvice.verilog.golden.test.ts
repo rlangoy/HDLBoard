@@ -115,31 +115,31 @@ const EXPECTED: Readonly<Record<string, Outcome>> = {
   'wire-typo': row(8, 'wrie', keyword('wrie', 'wire'), undefined, 0, 1),
   'reg-typo': row(29, 'rge', keyword('rge', 'reg'), undefined, 1, 1),
   'localparam-typo': row(22, 'localparm', keyword('localparm', 'localparam'), undefined, 1, 1),
-  'always-typo': row(31, 'alwyas', keyword('alwyas', 'always'), undefined, 4, 2),
+  'always-typo': row(31, 'alwyas', keyword('alwyas', 'always'), undefined, 5, 1),
   'assign-typo': row(41, 'assgin', keyword('assgin', 'assign'), undefined, 1, 1),
   'posedge-typo': row(31, 'posedeg', keyword('posedeg', 'posedge'), undefined, 2, 1),
-  'else-typo': row(35, 'esle', keyword('esle', 'else'), undefined, 1, 2),
+  'else-typo': row(35, 'esle', keyword('esle', 'else'), undefined, 2, 1),
   // Rule B on the previous code line: reported one code line late (F3)
-  'begin-typo': row(32, undefined, keywordOnLine('begn', 31, 'begin'), 31, 3, 3),
-  'end-typo': row(38, undefined, keywordOnLine('edn', 37, 'end'), 37, 0, 2),
+  'begin-typo': row(32, undefined, keywordOnLine('begn', 31, 'begin'), 31, 4, 2),
+  'end-typo': row(38, undefined, keywordOnLine('edn', 37, 'end'), 37, 1, 1),
   'endmodule-typo': row(52, undefined, keywordOnLine('endmodul', 51, 'endmodule'), 51, 0, 1),
   // Rule D: a missing `;`, reported at the next statement
   'semicolon-nonblocking': row(34, undefined, missingSemicolon(33), 33, 0, 1),
-  'semicolon-decl': row(31, undefined, missingSemicolon(29), 29, 4, 3),
+  'semicolon-decl': row(31, undefined, missingSemicolon(29), 29, 5, 2),
   'semicolon-localparam': row(26, undefined, missingSemicolon(22), 22, 1, 1),
   // Rule D on the reported line: Icarus blames the assignment's "left side"; line 45 is the follow-on
   'semicolon-assign': row(41, undefined, missingSemicolon(41), undefined, 1, 1),
   // Construct and operator advice added after the novice diagnostics research.
   'endmodule-missing': row(52, undefined, 'Probably a missing `endmodule` for `module` on line 6.', 6, 0, 1),
   'end-missing': row(51, undefined, 'Probably a missing `end` for `begin` on line 31.', 31, 0, 1),
-  'begin-missing': row(38, undefined, undefined, undefined, 1, 1),
-  'paren-missing': row(31, undefined, undefined, undefined, 5, 2),
-  'assign-reversed': row(33, '=<', '`=<` is not a Verilog operator — check whether you meant `<=`.', undefined, 1, 1),
+  'begin-missing': row(38, 'end', 'This `end` has no `begin`. Add the missing `begin`, or delete this `end`.', undefined, 1, 1),
+  'paren-missing': row(31, undefined, 'This line has more `(` than `)`. Add the missing `)`.', undefined, 5, 2),
+  'assign-reversed': row(33, '=<', '`=<` is written the wrong way round. Write `<=` to assign a value in a clocked `always` block.', undefined, 1, 1),
   'compare-assign': row(32, '=', 'This `if` condition uses `=` — did you mean `==` to compare values?', undefined, 1, 1),
   // Rule C: undeclared names (F5)
   'undeclared-counter': row(36, 'conter', undeclared('conter', 'counter'), undefined, 0, 1),
   'undeclared-led': row(34, 'led_stat', undeclared('led_stat', 'led_state'), undefined, 0, 1),
-  'undeclared-clock': row(31, 'CLOCK_50Hz', undeclared('CLOCK_50Hz', 'CLOCK_500Hz'), undefined, 0, 2),
+  'undeclared-clock': row(31, 'CLOCK_50Hz', undeclared('CLOCK_50Hz', 'CLOCK_500Hz'), undefined, 1, 1),
   // Rule G: the silent bug — a warning on a successful compile (F4)
   'undeclared-port': row(
     41,
@@ -161,20 +161,20 @@ const EXPECTED: Readonly<Record<string, Outcome>> = {
   'wire-in-always': row(
     34,
     'led_state',
-    '`led_state` is a `wire`: procedural assignments (`always` or `initial`) need a variable, such as `reg`.',
+    '`led_state` is a `wire`, so it cannot be set in an `always` or `initial` block. Declare it with `reg` (a port with `output reg`).',
     undefined,
     0,
     1,
   ),
   // Rule E: joined keywords
-  elseif: row(35, 'elseif', '`elseif` (line 35) must be two words in Verilog: `else if`.', undefined, 1, 2),
-  endif: row(38, undefined, '`endif` (line 37) is written `end` in Verilog.', 37, 0, 2),
+  elseif: row(35, 'elseif', '`elseif` (line 35) must be two words in Verilog: `else if`.', undefined, 2, 1),
+  endif: row(38, undefined, '`endif` (line 37) is written `end` in Verilog.', 37, 1, 1),
 };
 
 /** Every message left visible: the two-mistake files, and the markers plan's own case. */
 const EXPECTED_VISIBLE: Readonly<Record<string, readonly string[]>> = {
   // The second, independent mistake stays visible, and Rule D names it: Icarus says `45: Invalid module item.`
-  'two-mistakes': [`31 [alwyas] ${keyword('alwyas', 'always')}`, '37 [] Icarus: syntax error', `45 [] ${missingSemicolon(41)}`],
+  'two-mistakes': [`31 [alwyas] ${keyword('alwyas', 'always')}`, `45 [] ${missingSemicolon(41)}`],
   // The port dump stops at the first elaboration error: LEDRR is never reported (§ 2.1)
   'two-semantic': [`36 [conter] ${undeclared('conter', 'counter')}`],
   // docs/editor_diagnostics_implementation_plan.md A.7: the first lab's `assign LEDR = SW` without its `;` (issue #40)
@@ -201,16 +201,16 @@ describe('§ 4: one mistake', () => {
     expect(outcome(caseById(id))).toEqual(expected);
   });
 
-  test('29 of the 31 name the real mistake; 2 stay vague', () => {
+  test('all 31 name the real mistake', () => {
     const headlines = Object.keys(EXPECTED).filter((id) => outcome(caseById(id)).headline !== undefined);
-    expect([headlines.length, Object.keys(EXPECTED).length]).toEqual([29, 31]);
+    expect([headlines.length, Object.keys(EXPECTED).length]).toEqual([31, 31]);
   });
 
-  test('28 of 70 messages are muted', () => {
+  test('36 of 70 messages are muted', () => {
     const totals = Object.keys(EXPECTED).map((id) => outcome(caseById(id)));
     const muted = totals.reduce((sum, o) => sum + o.muted, 0);
     const all = totals.reduce((sum, o) => sum + o.muted + o.visible, 0);
-    expect([muted, all]).toEqual([28, 70]);
+    expect([muted, all]).toEqual([36, 70]);
   });
 });
 
@@ -257,7 +257,6 @@ describe('the store and the wording, end to end', () => {
     const lines = addToFiles(NO_DIAGNOSTICS, advise(caseById('always-typo')))[FILE_ID];
     expect(lines.map(inlineText).filter((text) => text !== '')).toEqual([
       keyword('alwyas', 'always'),
-      'syntax error',
     ]);
   });
 });

@@ -52,6 +52,25 @@ describe('VerilogEngine.prepare', { skip: icarus.skip }, () => {
     assert.equal(selectEngine('DE1_SoC.v'), verilogEngine);
   });
 
+  test('suggests a board output for a near miss that would leave all LEDs dark', async (t) => {
+    const content = 'module demo(input [9:0] SW, output [9:0] LED); assign LED = SW; endmodule';
+    const result = await prepare(t, [{ name: 'demo.v', content }]);
+    assert.match(result.ok ? result.plan.messages.join('\n') : '', /LED.*did you mean .LEDR./i);
+  });
+
+  test('also hints when neither pin matched and the run is standalone', async (t) => {
+    const content = 'module demo(input [9:0] SWW, output [9:0] LED); assign LED = SWW; endmodule';
+    const result = await prepare(t, [{ name: 'demo.v', content }]);
+    const warnings = result.ok ? result.plan.messages.filter((line) => line.startsWith('Warning:')).sort() : [];
+    assert.match(warnings.join(' '), /`LED`.*`LEDR`.*`SWW`.*`SW`/);
+  });
+
+  test('locates a misspelled module keyword after a comment', async (t) => {
+    const content = '// module fake\nmodul demo(input SW); endmodule';
+    const result = await prepare(t, [{ name: 'demo.v', content }]);
+    assert.match(result.ok ? '' : result.text, /^demo.v:2: error: .*modul.*module/);
+  });
+
   test('plans a board run for a design with board ports, behind a version banner', async (t) => {
     const result = await prepare(t, [fixtureFile('DE1_SoC.v')]);
     assert.ok(result.ok, result.ok ? '' : result.text);

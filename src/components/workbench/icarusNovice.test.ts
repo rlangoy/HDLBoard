@@ -27,7 +27,7 @@ function replay(name: string): readonly LineDiagnostic[] {
 
 const EXPLAINED: readonly [string, number, string][] = [
   ['missing_semicolon', 3, 'missing `;`'],
-  ['wrong_assign_operator', 3, '`=<` is not'],
+  ['wrong_assign_operator', 3, 'Write `<=` to assign'],
   ['comparison_equals', 3, 'did you mean `==`'],
   ['keyword_always', 3, 'did you mean `always`'],
   ['missing_endmodule', 4, 'missing `endmodule`'],

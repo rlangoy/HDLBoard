@@ -83,10 +83,8 @@ describe('Rule B false-positive guards (research § 3, point 1)', () => {
     expect(headlineFor(snapshotOf('    iff (x) q <= 1;'), errorOn(1))).toBeUndefined(); // `if` is 2 letters
   });
 
-  test('SystemVerilog words are left alone: the student did not misspell them', () => {
-    for (const word of ['logic', 'always_ff', 'always_comb', 'bit', 'int']) {
-      expect(headlineFor(snapshotOf(`    ${word} q;`), errorOn(1))).toBeUndefined();
-    }
+  test.each(['logic', 'always_ff', 'always_comb', 'bit', 'int'])('`%s` is named as SystemVerilog, not as a misspelling', (word) => {
+    expect(headlineFor(snapshotOf(`    ${word} q;`), errorOn(1))).toContain(`\`${word}\` is SystemVerilog.`);
   });
 
   test('Verilog is case-sensitive: `Always` is a name to Icarus, and means `always`', () => {
@@ -218,13 +216,13 @@ describe('Rule C: undeclared names', () => {
     );
   });
 
-  test('nothing near: no advice, Icarus’s text stays', () => {
-    expect(headlineFor(snapshotOf('    q <= zzyzx;'), errorOn(1, "Unable to bind wire/reg/memory `zzyzx' in `m'"))).toBeUndefined();
+  test('nothing near: says that the name is not declared, without a guess', () => {
+    expect(headlineFor(snapshotOf('    q <= zzyzx;'), errorOn(1, "Unable to bind wire/reg/memory `zzyzx' in `m'"))).toMatch(/^`zzyzx` is not declared in this module\. Check/);
   });
 
   test('a name declared only in another file is not suggested', () => {
     const snapshot = snapshotOf('    q <= countr;', 'module o; reg counter; endmodule');
-    expect(headlineFor(snapshot, errorOn(1, "Unable to bind wire/reg/memory `countr' in `m'"))).toBeUndefined();
+    expect(headlineFor(snapshot, errorOn(1, "Unable to bind wire/reg/memory `countr' in `m'"))).not.toContain('counter');
   });
 });
 
@@ -267,7 +265,7 @@ describe('Rule H: Icarus 12.0 words it differently (research § 2.3, A.3)', () =
     const snapshot = snapshotOf('wire led_state;\n    led_state <= 1;');
     const error = errorOn(2, 'led_state is not a valid l-value in blinkTest.', ['led_state is declared here as wire.']);
     expect(headlineFor(snapshot, error)).toBe(
-      '`led_state` is a `wire`: procedural assignments (`always` or `initial`) need a variable, such as `reg`.',
+      '`led_state` is a `wire`, so it cannot be set in an `always` or `initial` block. Declare it with `reg` (a port with `output reg`).',
     );
   });
 
@@ -291,7 +289,7 @@ describe('Rule H: Icarus 12.0 words it differently (research § 2.3, A.3)', () =
       'blinkTest.v:41: error: Invalid module item.',
     ].join('\n');
     const visible = adviseText(snapshot, icarus12).filter((d) => !isFollowOn(d));
-    expect(visible.map((d) => d.line)).toEqual([31, 35, 37]);
+    expect(visible.map((d) => d.line)).toEqual([31]);
   });
 });
 

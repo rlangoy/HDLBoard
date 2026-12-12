@@ -60,7 +60,11 @@ export function BoardIoPanel(props: BoardIoPanelProps) {
 function boardParts({ board, outputs, inputs, onInputsChange, displaySettings, onDisplaySettingsChange, onDisplayVisibilityChange, buttonBounce, onButtonBounceChange, uart }: BoardIoPanelProps): Record<BoardPanel, ReactNode> {
   const { ports, labels } = board;
   return {
-    leds: <GroupedIoPanel key={`leds-${ports.leds.count}`} kind="leds" bits={outputs.leds} count={ports.leds.count} name={labels.leds} title={ledsTitle(ports.leds)} settings={displaySettings?.leds} onSettingsChange={settingsHandler('leds', onDisplaySettingsChange)} />,
+    leds: <GroupedIoPanel
+      key={`leds-${ports.leds.count}`} kind="leds" bits={outputs.leds} unknown={outputs.unknownLeds}
+      count={ports.leds.count} name={labels.leds} title={ledsTitle(ports.leds)}
+      settings={displaySettings?.leds} onSettingsChange={settingsHandler('leds', onDisplaySettingsChange)}
+    />,
     sevenSegment: <DisplaysPart board={board} outputs={outputs} settings={displaySettings?.sevenSegment} onChange={onDisplayVisibilityChange} />,
     switches: ports.switches.count > 0 && <GroupedIoPanel
       key={`switches-${ports.switches.count}`}

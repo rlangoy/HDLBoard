@@ -184,9 +184,29 @@ describe('the message names the register and its clocks, as synthesis tools do',
 
   test.each([
     ['no reset tested', 'always @(posedge a or posedge b) if (c) x <= 0; else x <= d;', 'The `if` tests none of the edges `a` and `b`: a register allows one clock edge, plus an optional asynchronous reset or set, which the `if` tests first.'],
-    ['a latch', 'always @(a or b) if (a && !b) x <= ~x;', '`x` keeps its value without a clock edge: the FPGA makes a latch, not a register.'],
+    ['a latch', 'always @(*) if (a) x = b;', '`x` keeps its previous value without a clock edge. This can create a latch.'],
+    ['feedback', 'always @(a or b) if (a && !b) x <= ~x;', '`x` feeds back into itself without a clock edge.'],
   ])('Verilog: %s', (_label, body, headline) => {
     expect(headlinesIn('t.v', vlog(body))).toEqual([headline]);
+  });
+
+  test.each(['=', '<='])('a level-sensitive counter with %s needs a clock', (operator) => {
+    const file = source('t.v', vlog(`always @(a) if (a) x ${operator} x + 1;`));
+    expect(checkOf([file]).groups.byFile.get(file.id)).toBe('sim-only');
+  });
+
+  test('a blocking temporary may use its freshly assigned value', () => {
+    expect(headlinesIn('t.v', vlog('always @* begin x = a; x = ~x; end'))).toEqual([]);
+  });
+
+  test('a latch alone does not mark the design as simulation-only', () => {
+    const file = source('t.v', vlog('always @(*) if (a) x = b;'));
+    expect(checkOf([file]).groups.byFile.get(file.id)).toBe('rtl');
+  });
+
+  test('latch help explains how to cover the missing path', () => {
+    const [warning] = warningsIn('t.v', vlog('always @(*) if (a) x = b;'));
+    expect(warning.message).toContain('Add an `else`');
   });
 
   test('the tooltip shows what is allowed, then marks the second clock as the error', () => {

@@ -4,6 +4,21 @@ import { describe, expect, it } from 'vitest';
 import { bitGroups, formatIoValue, groupHex, GroupedIoPanel } from './GroupedIoPanel';
 
 describe('grouped board I/O', () => {
+  const unknown = new Set([0]);
+  const bitsWithUnknown = [0, 1, 1, 0, 1, 1, 1, 1] as const;
+
+  it('preserves known hexadecimal digits', () => {
+    expect(formatIoValue([...bitsWithUnknown], 'hex', unknown)).toBe('FX');
+  });
+
+  it('marks an unknown decimal value', () => {
+    expect(formatIoValue([...bitsWithUnknown], 'decimal', unknown)).toBe('X');
+  });
+
+  it('uses the same unknown digits for byte groups', () => {
+    expect(groupHex([...bitsWithUnknown], bitGroups(8, 8)[0], unknown)).toBe('0xFX');
+  });
+
   it('keeps groups aligned to original bit positions for different board widths', () => {
     expect(bitGroups(10, 4)).toEqual([[9, 8], [7, 6, 5, 4], [3, 2, 1, 0]]);
     expect(bitGroups(10, 8)).toEqual([[9, 8], [7, 6, 5, 4, 3, 2, 1, 0]]);

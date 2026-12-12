@@ -14,6 +14,8 @@ import {
   isSamePackage,
   libraryClauseText,
   needsLibraryClause,
+  packageDeclaring,
+  packagePath,
   packagesClashingWith,
   useClauseText,
   type VhdlPackage,
@@ -134,6 +136,46 @@ export function lacksUseClause(lines: readonly string[], line: number, pkg: Vhdl
 function declaresLibrary(clauses: readonly ContextClause[], library: string): boolean {
   const wanted = library.toLowerCase();
   return clauses.some((clause) => clause.keyword === 'library' && clause.names.includes(wanted));
+}
+
+/** A failed use clause explains missing names only within its own design unit. */
+export function failedImportLine(
+  source: { readonly lines: readonly string[]; readonly failedIeeeUses: ReadonlySet<number> },
+  line: number,
+  name: string,
+): number | undefined {
+  const pkg = packageDeclaring(name);
+  if (pkg?.library !== 'ieee') return undefined;
+  const prefix = packagePath(pkg) + '.';
+  return contextOf(source.lines, line).clauses.find((clause) =>
+    source.failedIeeeUses.has(clause.line) && clause.keyword === 'use' &&
+    clause.names.some((used) => used === prefix + 'all' || used === prefix + name.toLowerCase()),
+  )?.line;
+}
+
+/** One library clause covers all consecutive IEEE imports before the same unit. */
+export function ieeeLibraryLine(lines: readonly string[], line: number): number | undefined {
+  const use = lines[line - 1];
+  if (!use) return undefined;
+  const current = clausesOnLine(use, line);
+  if (!current.some(usesIeee) || declaresLibrary(current, 'ieee')) return undefined;
+  const preceding = clausesAbove(lines, line);
+  if (declaresLibrary(preceding, 'ieee')) return undefined;
+  return preceding.find(usesIeee)?.line ?? line;
+}
+
+function usesIeee(clause: ContextClause): boolean {
+  return clause.keyword === 'use' && clause.names.some((name) => name.startsWith('ieee.'));
+}
+
+/** Recheck the current source so a Quick Fix left open during editing cannot add the library twice. */
+export function addIeeeLibrary(content: string, line: number): TextEdit | undefined {
+  const lines = splitLines(content);
+  const anchor = ieeeLibraryLine(lines, line);
+  if (anchor === undefined) return undefined;
+  const offset = offsetOfLine(content, anchor);
+  const clause = `${indentOf(lines[anchor - 1])}library ieee;`;
+  return { offset, removed: 0, text: clause + lineEnding(content), caret: offset + clause.length };
 }
 
 /** The package already used above `line` that cannot be used together with `pkg` (`std_logic_arith` for `numeric_std`). */
