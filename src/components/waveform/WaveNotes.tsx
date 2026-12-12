@@ -7,6 +7,7 @@
  */
 
 import type { RunWaveStatus, WaveformData, WaveSource } from './model';
+import { NO_CHANGE_NOTE, nothingChanged } from './quietRun';
 import { limitText, MIB, WAVE_LIMIT_MAX_MIB } from './waveLimit';
 import type { WaveState } from './waveState';
 
@@ -46,12 +47,15 @@ function statusNote(source: WaveSource, advice: LimitAdvice | undefined): string
 const STALE_NOTE = 'From the previous run – the new run’s waveform appears when it is ready.';
 const TRUNCATED_NOTE = 'The waveform file ended early: it is shown up to there.';
 
+const flatNote = (data: WaveformData | null): string | undefined => (data !== null && nothingChanged(data) ? NO_CHANGE_NOTE : undefined);
+
 export function notesFor(state: WaveState, data: WaveformData | null, advice?: LimitAdvice): string[] {
   const source = data?.source;
   const notes: Array<string | null | undefined> = [
     state.stale ? STALE_NOTE : undefined,
     state.noWaveNote,
     source === undefined ? undefined : statusNote(source, advice),
+    flatNote(data),
     source?.truncated && source.status === 'complete' ? TRUNCATED_NOTE : undefined,
   ];
   return notes.filter((note): note is string => typeof note === 'string');

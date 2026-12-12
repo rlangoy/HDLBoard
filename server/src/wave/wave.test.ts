@@ -97,9 +97,9 @@ describe('the Verilog helper module', () => {
     assert.equal(wavePlusarg('wave-3.vcd'), '+hdlboard_wave=wave-3.vcd');
   });
 
-  test('compiled as a second root, its file name reserved', () => {
+  test('compiled as a root before the testbench, its file name reserved', () => {
     const args = compileArguments(SYSTEM_INSTALL, { dir: '.', target: 'tb', files: ['hdlboard_wave.v', 'tb.v'], extraRoots: [WAVE_MODULE_NAME] });
-    assert.deepEqual(args.slice(args.indexOf('-s'), args.indexOf('-o')), ['-s', 'tb', '-s', 'hdlboard_wave']);
+    assert.deepEqual(args.slice(args.indexOf('-s'), args.indexOf('-o')), ['-s', 'hdlboard_wave', '-s', 'tb']);
     assert.equal(validateSourceName('hdlboard_wave.v').ok, false);
     assert.deepEqual(batchRunArguments(SYSTEM_INSTALL, ['+hdlboard_wave=wave-1.vcd']), ['-n', '-i', 'sim.vvp', '+hdlboard_wave=wave-1.vcd']);
   });

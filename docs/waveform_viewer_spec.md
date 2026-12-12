@@ -95,7 +95,7 @@ Measured 2026-10-17 with GHDL 4.1.0 (mcode) and Icarus Verilog 12.0 on Linux; GH
 | A free-running 10 ns clock plus a 4-bit counter: 14 MB of VCD after 2 s real time (4.36 ms simulated) – about 3.3 MB per simulated millisecond. | Size guard required (W6). |
 | GHDL stopped with SIGTERM or SIGKILL: the VCD is cut off mid-record. | The VCD parser drops an incomplete last line and time step (8.3). |
 | GHDL with `--fst=` stopped after 2 s: a 330-byte file with no usable data. | FST is unsuitable when runs can be stopped (6.2). |
-| Icarus: a separate module with `$dumpfile`/`$dumpvars(0, <top>)`, compiled as a second root (`-s <top> -s hdlboard_wave`), dumps the whole design without touching the student's files. | This is how the Verilog engine requests a dump (7.3). |
+| Icarus: a separate module with `$dumpfile`/`$dumpvars(0, <top>)`, compiled as a root before it (`-s hdlboard_wave -s <top>`), dumps the whole design without touching the student's files. | This is how the Verilog engine requests a dump (7.3). |
 | HDLBoard compiles Verilog without `-g2012`, so SystemVerilog time literals such as `#2ms` are not valid. | Delays in generated Verilog are plain numbers in the shared timescale's unit, `1ns` (7.3). |
 
 ---
@@ -227,7 +227,7 @@ const waveArguments = (wave: RunPlan['wave'], stopTime?: string): string[] => [
 
 `spawn` with an argument array as everywhere else; the stop time is validated against the grammar in 7.1 before it reaches a command line.
 
-**Icarus (`verilogEngine.ts`, new `verilog/waveModule.ts`).** A generated helper module, compiled as an extra root with `-s <top> -s hdlboard_wave`:
+**Icarus (`verilogEngine.ts`, new `verilog/waveModule.ts`).** A generated helper module, compiled as an extra root with `-s hdlboard_wave -s <top>` – first, because Icarus starts the roots' `initial` blocks in that order, and a testbench that only says `initial $finish;` would otherwise end before the recording starts:
 
 ```verilog
 module hdlboard_wave;
@@ -496,6 +496,8 @@ Colours are tokens in `Waveform.css` (`--wv-trace-high`, `--wv-trace-undefined`,
 | Parse done | New data shown. Shown signals, "Show as" and zoom are kept for every signal whose hierarchical name still exists (FR-17); on the first waveform of a project the first view of 8.6 applies. |
 | Board run starts | The view closes and the split view returns; the button is disabled with its tooltip (W1). |
 | `DONE` without `WAVE-READY` | The stale waveform stays dimmed with a note why there is no new one. |
+| The run ended at 0 ns (`quietRun.ts`) | In place of the waveform: "Nothing happened in this simulation", why there is nothing to draw, and a first test to copy in the testbench's language. Not after a failed check at 0 ns or a run that was stopped: those are drawn. |
+| Time passed but no signal changed | The flat traces, with a note that the inputs need new values. |
 | Parse error | One-sentence message; Download still offers the raw file. |
 
 ### 8.8 Copy waveform and Figure for a report

@@ -196,6 +196,35 @@
   text-align: center;
 }
 
+/* The message for a run that ended at 0 ns: text to read, so it is left-aligned in a column. */
+.wv-nothing {
+  max-width: 520px;
+  max-height: 100%;
+  overflow-y: auto;
+  color: var(--wb-text);
+  line-height: 1.5;
+  text-align: left;
+}
+
+.wv-nothing h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.wv-nothing p {
+  margin: 0 0 10px;
+}
+
+.wv-nothing pre {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  background: var(--wb-accent-soft);
+  border: 1px solid var(--wb-border);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
 .wv-body {
   flex: 1;
   min-height: 0;

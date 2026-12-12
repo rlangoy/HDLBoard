@@ -3,8 +3,8 @@
 
 /**
  * The helper module that makes Icarus record a waveform without touching the student's
- * files (docs/waveform_viewer_spec.md § 7.3): compiled as a second root beside the
- * student's top (`-s <top> -s hdlboard_wave`), it dumps the whole design from the top
+ * files (docs/waveform_viewer_spec.md § 7.3): compiled as a root before the
+ * student's top (`-s hdlboard_wave -s <top>`), it dumps the whole design from the top
  * down. The file name comes in as a plusarg, so one compile serves every start of the
  * run – a Reset writes a new file while the stopped process may still hold the old one.
  * Pure.
