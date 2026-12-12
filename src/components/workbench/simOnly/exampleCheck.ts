@@ -14,6 +14,7 @@ import { analyzeProject } from '../tbDetect/analyzeProject';
 import { EMPTY_OVERRIDES } from '../tbDetect/types';
 import { DESIGN_CHECKS } from './designCheck';
 import { designView } from './designView';
+import { makesSimOnly } from './findings';
 import { CONSTRUCT_TITLE } from './simOnlyText';
 import { isSimOnlyGroup } from './simOnlyReport';
 import { simulatorClockOf } from './simulatorClock';
@@ -28,7 +29,7 @@ function reasonsOf(example: Example, board: BoardDefinition, mode: DesignCheckMo
   const check = DESIGN_CHECKS[mode]({ view, overrides: EMPTY_OVERRIDES, simulatorClock: simulatorClockOf(board) });
   const [opened] = files;
   if (!opened || !isSimOnlyGroup(check.groups.byFile.get(opened.id))) return undefined;
-  const reasons = check.findings.filter((f) => f.fileId === opened.id && f.tier !== 'quiet').map((f) => CONSTRUCT_TITLE[f.construct]);
+  const reasons = check.findings.filter((f) => f.fileId === opened.id && makesSimOnly(f)).map((f) => CONSTRUCT_TITLE[f.construct]);
   return [...new Set(reasons)];
 }
 

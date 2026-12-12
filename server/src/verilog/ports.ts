@@ -33,6 +33,11 @@ export function moduleNames(source: string): string[] {
   return [...code.matchAll(MODULE_DECLARATION)].map((match) => match[1] ?? '');
 }
 
+/** The source with every comment and string blanked out, each line and column where it was. */
+export function codeOnly(source: string): string {
+  return source.replace(COMMENT_OR_STRING, (part) => part.replace(/[^\n]/g, ' '));
+}
+
 export type PortDirection = 'input' | 'output' | 'inout';
 
 export interface Port {

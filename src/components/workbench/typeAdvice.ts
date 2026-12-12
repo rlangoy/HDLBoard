@@ -72,6 +72,10 @@ type TypeRule = (place: TypeErrorPlace) => Advice | undefined;
 
 /** GHDL's name of the type it wanted: `array type "STD_ULOGIC_VECTOR"`, `enumeration subtype "STD_LOGIC"`, `integer`. */
 function ghdlType(text: string): KnownType {
+  // GHDL 6 sometimes identifies the logic subtype by its library source location.
+  if (/^anonymous enumeration subtype defined at (?:.*[/\\])?std_logic_1164\.vhdl?:\d+:\d+$/i.test(text)) {
+    return { family: 'logic', name: FAMILY_NAME.logic };
+  }
   const name = /"(?<name>[^"]+)"/.exec(text)?.groups?.name ?? text;
   const family = familyOfName(name);
   return { family, name: family === 'other' ? name.toLowerCase() : FAMILY_NAME[family] };
@@ -270,7 +274,8 @@ function characterLiteralAdvice(literal: string, wanted: KnownType, place: TypeE
 
 function stringLiteralAdvice(literal: string, wanted: KnownType): Advice | undefined {
   if (!ONE_BIT_FAMILIES.has(wanted.family)) return undefined;
-  const single = /^"(?<bit>.)"$/.exec(literal)?.groups?.bit;
+  const validBit = wanted.family === 'bit' ? /^"([01])"$/ : /^"([01UXZWLH-])"$/;
+  const single = validBit.exec(literal)?.[1];
   return { headline: typeText.stringToBit(literal, single) };
 }
 

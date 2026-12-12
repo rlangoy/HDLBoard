@@ -113,10 +113,6 @@ function testedLevel(condition: string, signal: string): EdgeDirection | undefin
   return high.test(c) ? 'rising' : undefined;
 }
 
-/** `name <=` as a statement: after `;`, `)`, `begin`, `else`, or at the start. */
-const NONBLOCKING_TARGET = /(?:^|[;)]|\bbegin\b|\belse\b)\s*([A-Za-z_]\w*)\s*((?:\[[^\]]*\]\s*)*)<=/g;
-const nonblockingTargets = (body: string): RegExpMatchArray[] => [...body.matchAll(NONBLOCKING_TARGET)];
-
 /** `name <=` or `name =` as a statement: what a clocked block makes a register of, blocking or not. */
 const CLOCKED_TARGET = /(?:^|[;)]|\bbegin\b|\belse\b)\s*([A-Za-z_]\w*)\s*((?:\[[^\]]*\]\s*)*)<?=(?!=)/g;
 
@@ -163,7 +159,7 @@ const targetNames = (body: string): string[] => unique(clockedTargets(body).map(
 const targetsWithBits = (body: string): Target[] =>
   clockedTargets(body).map((t) => ({ name: t.name, bits: verilogBits(t.index === '' ? undefined : t.index) }));
 
-/** What one nonblocking assignment loads: from after its `<=` to its `;`. */
+/** The expression from the end of the assignment operator to the semicolon. */
 function assignedValue(body: string, m: RegExpMatchArray): string {
   const from = (m.index ?? 0) + m[0].length;
   const semicolon = body.indexOf(';', from);
@@ -499,6 +495,19 @@ function blockContext(t: UnitText, facts: ModuleFacts, { body, bodyAt }: Pick<Al
   };
 }
 
+/** A prior blocking write can make a self-read an ordinary intermediate calculation. */
+function feedbackTargets(body: string, declarations: Declarations): string[] {
+  const written = new Set<string>();
+  return [...withoutForHeaders(body).matchAll(CLOCKED_TARGET)].flatMap((match) => {
+    const [, name, index] = match;
+    const target = name + index.trim();
+    if (written.has(target) || written.has(name)) return [];
+    if (!match[0].endsWith('<=')) written.add(target);
+    const value = assignedValue(body, match);
+    return concatenationCycles(name + index, value, declarations) ?? (readsItsOwnBits(value, name, index) ? [name] : []);
+  });
+}
+
 export function verilogLevelStorage(t: UnitText): Found[] {
   // The defaults name the bits a block writes (`q[N-1:0]` and `q[N]` are all of `q[N:0]`); a
   // condition on a parameter is walked for every value it may take, with `fixed` (keptTargets).
@@ -509,15 +518,15 @@ export function verilogLevelStorage(t: UnitText): Found[] {
   const fixedConstants = verilogFixedConstants(t.code, t.parametersFixed);
   const fixed = { constants: fixedConstants, rangeOf: declaredRanges(t.code, fixedConstants) };
   const facts: ModuleFacts = { constants, rangeOf, fixedNames: verilogElaborationNames(t.code), fixed, signals: verilogSignalNames(t.code), wordArrays: verilogWordArrays(t.code, fixedConstants) };
-  return alwaysBlocks(t).flatMap(({ block, edges, latch, body, bodyAt }) => {
+  return alwaysBlocks(t).flatMap<Found>(({ block, edges, latch, body, bodyAt }) => {
     if (edges.length > 0 || latch) return [];
-    const feedback = nonblockingTargets(body).flatMap((m) => {
-      const value = assignedValue(body, m);
-      return concatenationCycles(m[1] + m[2], value, { constants, rangeOf }) ?? (readsItsOwnBits(value, m[1], m[2]) ? [m[1]] : []);
-    });
+    const feedback = feedbackTargets(body, { constants, rangeOf });
     const { assigned, kept: notAssigned } = keptTargets(blockContext(t, facts, { body, bodyAt }), fixed);
     const unassigned = notAssigned.map(signalOf);
-    const kept = unique([...unassigned, ...[...assigned.some].map(signalOf).filter((name) => feedback.includes(name))], sameName);
-    return kept.length === 0 ? [] : [{ line: block.span.start, register: problem('latch', kept, []) }];
+    const cycles = [...assigned.some].map(signalOf).filter((name) => feedback.includes(name));
+    const line = block.span.start;
+    if (cycles.length) return [{ line, register: problem('feedback', unique(cycles, sameName), []) }];
+    if (!unassigned.length) return [];
+    return [{ line, register: problem('latch', unique(unassigned, sameName), []), tier: 'warning' }];
   });
 }

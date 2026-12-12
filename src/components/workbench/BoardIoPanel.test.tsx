@@ -21,6 +21,16 @@ const buttonCount = (html: string) => count(html, /class="pb-ui pb-key[ "]/g);
 const displayCount = (html: string) => count(html, /class="pb-ui pb-hex[ "]/g);
 
 describe('BoardIoPanel', () => {
+  const mixed = render(DEFAULT_BOARD, decodeState(DEFAULT_BOARD.ports, '1X0000000X' + '1'.repeat(42)));
+
+  it('shows unknown LED positions alongside known values', () => {
+    expect(mixed).toContain('1X0000000X');
+  });
+
+  it('names an unknown LED accurately for screen readers', () => {
+    expect(mixed).toContain('aria-label="LEDR0 unknown"');
+  });
+
   it.each([
     ['default', [10, 10, 4, 6]],
     ['de1-soc', [10, 10, 4, 6]],

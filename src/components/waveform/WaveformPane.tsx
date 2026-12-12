@@ -35,6 +35,8 @@ import { useViewFigures, type ReportMode, type ViewFigures } from './figure/useV
 import { timeHandlersOf } from './useTimeGestures';
 import { MoreMenu, ReportMenu, SignalMenu, type MenuPlace, type MoveChoices } from './WaveMenus';
 import { RowDragLayer } from './RowDragLayer';
+import { NothingHappened } from './NothingHappened';
+import { endedAtOnce, testLanguage, type TestLanguage } from './quietRun';
 import { useReorder, type Reorder } from './useReorder';
 import { notesFor, WaveHelp, WaveNotes } from './WaveNotes';
 import { WaveToolbar, type ToolbarMode } from './WaveToolbar';
@@ -273,6 +275,19 @@ function emptyText(waveform: Waveform, showLoading: boolean): string {
   return loading !== null ? '' : 'Run a testbench to see its waveform.';
 }
 
+interface EmptyPaneProps {
+  readonly waveform: Waveform;
+  readonly showLoading: boolean;
+  /** The testbench's language when its run ended at 0 ns. */
+  readonly quiet: TestLanguage | undefined;
+}
+
+/** The pane without a drawing: why there is none. */
+function EmptyPane({ waveform, showLoading, quiet }: EmptyPaneProps) {
+  if (quiet !== undefined && waveform.state.error === null) return <NothingHappened language={quiet} />;
+  return <div className="wv-empty">{emptyText(waveform, showLoading)}</div>;
+}
+
 interface MenusProps {
   readonly menu: Menu | null;
   readonly waveform: Waveform;
@@ -357,13 +372,22 @@ function PaneHeader({ report, toolbar, cursorControls }: PaneHeaderProps) {
   );
 }
 
+/** The language the testbench is written in, for the example in its message. */
+function languageOfTest(data: WaveformData, { fileOfScope }: WaveformPaneProps): TestLanguage {
+  const testbench = testbenchScope(data);
+  return testLanguage(data, testbench && fileOfScope?.([testbench.name]));
+}
+
 /** The pane's state: the view, the menus, the sizes that decide the first view. */
 function usePane(props: WaveformPaneProps) {
-  const data = props.waveform.state.data;
+  const recorded = props.waveform.state.data;
   const [body, setBody] = useState<HTMLDivElement | null>(null);
   const bodyHeight = useElementSize(body).height;
   const [menu, setMenu] = useState<Menu | null>(null);
   const moments = useMoments(props.consoleLines, props.waveform.state.stale);
+  // A run that ended at 0 ns has no time axis: the pane says so, and has no waveform to act on.
+  const quiet = recorded !== null && endedAtOnce(recorded, moments) ? languageOfTest(recorded, props) : undefined;
+  const data = quiet === undefined ? recorded : null;
   const fittingRows = bodyHeight > 0 ? Math.max(1, Math.floor((bodyHeight - AXIS_HEIGHT) / ROW_HEIGHT) - 1) : DEFAULT_FITTING_ROWS;
   const end = data === null ? 1 : runEnd(data, moments);
   const view = useWaveView({ data, moments, memory: props.memory, saved: props.saved, focus: props.focus, fittingRows, minSpan: MIN_WINDOW_TICKS, end });
@@ -375,7 +399,7 @@ function usePane(props: WaveformPaneProps) {
     setMenu(null);
     return true;
   };
-  return { data, setBody, bodyHeight, menu, setMenu, closeMenu, view, signals, error };
+  return { data, quiet, setBody, bodyHeight, menu, setMenu, closeMenu, view, signals, error };
 }
 
 interface RowContextInput {
@@ -405,12 +429,12 @@ function usePaneKeys(targets: KeyTargets) {
 
 export function WaveformPane(props: WaveformPaneProps) {
   const { waveform } = props;
-  const { data, setBody, bodyHeight, menu, setMenu, closeMenu, view, signals, error } = usePane(props);
+  const { data, quiet, setBody, bodyHeight, menu, setMenu, closeMenu, view, signals, error } = usePane(props);
   const [helpOpen, setHelpOpen] = useState(false);
   const [tracesWidth, setTracesWidth] = useState(0);
   const [namesWidth, setNamesWidth] = useNamesWidth();
   const { shown: cursorShown, show: showCursor, shownCursor } = useCursorShown(view);
-  const showLoading = useDelayed(waveform.state.loading !== null && data === null, LOADING_NOTE_DELAY_MS);
+  const showLoading = useDelayed(waveform.state.loading !== null && waveform.state.data === null, LOADING_NOTE_DELAY_MS);
   const title = data === null ? props.title : (testbenchScope(data)?.name ?? props.title);
   // The view takes the keyboard when it opens, so Esc and the arrows work at once.
   const paneRef = useRef<HTMLElement>(null);
@@ -427,7 +451,7 @@ export function WaveformPane(props: WaveformPaneProps) {
       <WaveNotes notes={notesFor(waveform.state, data, desktopBridge() ? { sliderMib: waveform.limitMib } : undefined)} />
       {helpOpen && <WaveHelp onClose={() => setHelpOpen(false)} />}
       {data === null ? (
-        <div className="wv-empty">{emptyText(waveform, showLoading)}</div>
+        <EmptyPane waveform={waveform} showLoading={showLoading} quiet={quiet} />
       ) : (
         <ReportStage report={figures.report} handlers={timeHandlersOf(view.actions)}>
           <Body data={data} view={view} context={rowContext({ data, signals, shownCursor })} reorder={signals.reorder} error={error} stale={waveform.state.stale}

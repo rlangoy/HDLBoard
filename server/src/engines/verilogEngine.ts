@@ -13,6 +13,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_COMPILER_OPTIONS } from '../compilerOptions.js';
 import type { ErrorStage, VhdlFileInput } from '../protocol.js';
+import { boardRunPortHints, misspelledPortHints, moduleDeclarationHint, type TopOnBoard } from '../verilog/beginnerHints.js';
 import { standaloneHint, versionWarning } from '../verilog/diagnostics.js';
 import { SIMULATION_FILE_NAME, TESTBENCH_FILE_NAME, TIMESCALE_FILE_NAME, TIMESCALE_SOURCE, validateSourceName } from '../verilog/fileNames.js';
 import { boardPortSpellings, chooseTopModule, isBoardDesign, moduleNames, type Port } from '../verilog/ports.js';
@@ -44,6 +45,7 @@ interface Build {
   readonly tools: ToolPaths;
   readonly dir: string;
   readonly top: string;
+  readonly topFile: VhdlFileInput;
   /** The `.v` files to compile, in the order they were sent (headers are found through `-I`). */
   readonly sources: readonly string[];
   /** Simulator messages to show before the run: the version banner, then compiler warnings. */
@@ -58,7 +60,7 @@ interface Build {
 }
 
 type Checked =
-  | { readonly ok: true; readonly topFile: string; readonly top: string; readonly sources: readonly string[] }
+  | { readonly ok: true; readonly topFile: VhdlFileInput; readonly top: string; readonly sources: readonly string[] }
   | { readonly ok: false; readonly stage: ErrorStage; readonly text: string };
 
 /** Each name checked once: the first reason a name is unusable, or else the names of the `.v` sources. */
@@ -78,9 +80,14 @@ function checkProject(files: readonly VhdlFileInput[], topFile: string | undefin
   if (problem !== undefined) return { ok: false, stage: 'analyze', text: problem };
   const top = files.find((file) => file.name === topFile);
   if (top === undefined) return { ok: false, stage: 'analyze', text: `Top file ${topFile ?? '(none)'} was not among the files sent.` };
-  const choice = chooseTopModule(top.name, moduleNames(top.content), runTarget);
+  const modules = moduleNames(top.content);
+  if (modules.length === 0) {
+    const hint = moduleDeclarationHint(top.content, top.name);
+    if (hint) return { ok: false, stage: 'analyze', text: hint };
+  }
+  const choice = chooseTopModule(top.name, modules, runTarget);
   if (!choice.ok) return { ok: false, stage: 'elaborate', text: choice.reason };
-  return { ok: true, topFile: top.name, top: choice.name, sources };
+  return { ok: true, topFile: top, top: choice.name, sources };
 }
 
 /**
@@ -90,15 +97,15 @@ function checkProject(files: readonly VhdlFileInput[], topFile: string | undefin
  * top file's own module is the one that runs.
  */
 function sameNamedElsewhere(files: readonly VhdlFileInput[], checked: Extract<Checked, { ok: true }>): SameNameDeclarations {
-  const topModules = moduleNames(files.find((file) => file.name === checked.topFile)?.content ?? '');
+  const topModules = moduleNames(checked.topFile.content);
   const topModulesIn = (file: VhdlFileInput) => moduleNames(file.content).filter((name) => topModules.includes(name));
   const others = files.filter(
-    (file) => file.name !== checked.topFile && checked.sources.includes(file.name) && topModulesIn(file).length > 0,
+    (file) => file.name !== checked.topFile.name && checked.sources.includes(file.name) && topModulesIn(file).length > 0,
   );
   return {
     unitKind: 'module',
     names: [...new Set(others.flatMap(topModulesIn))],
-    topFile: checked.topFile,
+    topFile: checked.topFile.name,
     otherFiles: others.map((file) => file.name),
   };
 }
@@ -171,10 +178,14 @@ async function prepareBatch(build: Build, ports: readonly Port[], recording: Rec
   const compiled = await compileVerilog(build.tools, compileRequest(build, build.top, helperExtras(build, recording)));
   if (!compiled.ok) return failure(compiled.failure.stage, compiled.failure.text);
   // A top with ports of its own but none of the board's is told why it is not a board design.
-  const hint = ports.length > 0 ? [standaloneHint(build.top, build.board)] : [];
+  const hint = ports.length > 0 ? [standaloneHint(build.top, build.board), ...misspelledPortHints(onBoard(build, ports, new Set()))] : [];
   const note = recording?.note === undefined ? [] : [recording.note];
   return { ok: true, plan: batchPlan(build, [...build.notes, ...hint, ...compiled.messages, ...note], recording?.wave) };
 }
+
+/** The top module as the hints about its ports read it. */
+const onBoard = (build: Build, ports: readonly Port[], connected: ReadonlySet<string>): TopOnBoard =>
+  ({ ports, board: build.board, connected, file: build.topFile, module: build.top });
 
 /** Writes the helper module when the recording needs it, and names it for the compile. */
 function helperExtras(build: Build, recording: Recording | undefined): Extras {
@@ -203,7 +214,12 @@ async function prepareBoard(build: Build, ports: readonly Port[]): Promise<Prepa
   const design = { top: build.top, spellings: boardPortSpellings(ports, build.board), uart };
   writeFileSync(join(build.dir, TESTBENCH_FILE_NAME), buildBoardTestbench(design, build.board));
   const compiled = await compileVerilog(build.tools, compileRequest(build, TESTBENCH_MODULE_NAME, { files: [TESTBENCH_FILE_NAME] }));
-  if (compiled.ok) return { ok: true, plan: withUartModels(boardPlan(build, ports, [...build.notes, ...widthNotes, ...compiled.messages]), uart) };
+  if (compiled.ok) {
+    const connected = new Set<string>(Object.values(uart ?? {}).filter((name) => typeof name === 'string'));
+    const hints = boardRunPortHints(onBoard(build, ports, connected));
+    const messages = [...build.notes, ...widthNotes, ...hints, ...compiled.messages];
+    return { ok: true, plan: withUartModels(boardPlan(build, ports, messages), uart) };
+  }
   const { stage, text } = compiled.failure;
   return stage === 'analyze' ? failure('internal', `Internal testbench build error:\n${text}`) : failure(stage, text);
 }
@@ -234,7 +250,7 @@ async function prepare(request: PrepareRequest): Promise<PrepareResult> {
   if (includeLoop !== undefined) return failure('analyze', describeIncludeLoop(includeLoop));
   const notes = [...(await versionNotes(tools, dir)), ...sameNameNotes(sameNamed)];
   const optionFlags = iverilogFlags(compilerOptions.iverilog);
-  const build: Build = { tools, dir, top: checked.top, sources, notes, board, optionFlags, signal, uart };
+  const build: Build = { tools, dir, topFile: checked.topFile, top: checked.top, sources, notes, board, optionFlags, signal, uart };
   const ports = await readTopPorts(tools, compileRequest(build, build.top));
   if (!ports.ok) return failure(ports.failure.stage, explainMissingInclude(ports.failure.text, files));
   if (isBoardDesign(ports.ports, board)) return prepareBoard(build, ports.ports);

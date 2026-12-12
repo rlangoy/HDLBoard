@@ -14,7 +14,7 @@ const MAX_EDITS_SHORT_WORD = 1;
 const MAX_EDITS_LONG_WORD = 2;
 
 /** Levenshtein distance: insert, delete, substitute. */
-function editDistance(a: string, b: string): number {
+export function editDistance(a: string, b: string): number {
   let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (const char of a) {
     const row = [previous[0] + 1];

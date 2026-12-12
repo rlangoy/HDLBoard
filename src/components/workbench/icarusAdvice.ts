@@ -15,6 +15,7 @@
 import type { Advice, AdvisedDiagnostic } from './diagnosticAdvice';
 import type { LocatedDiagnostic, RunSnapshot } from './diagnosticLocation';
 import { adviceText, verilogAdviceText } from './diagnosticText';
+import { assignmentAdvice, functionCallAdvice } from './icarusAssignmentAdvice';
 import { icarusMessageAdvice } from './icarusMessageAdvice';
 import { icarusSyntaxAdvice } from './icarusSyntaxAdvice';
 import { sourceTokens, type SourceToken } from './symbols/sourceTokens';
@@ -22,6 +23,10 @@ import { VerilogModuleLookup } from './verilogModuleLookup';
 import { nearestInGroups, uniqueNearest } from './nearestWord';
 import { verilogDeclaredNames } from './verilogDeclaredNames';
 import { tokenizeVerilog } from './verilogHighlight';
+import {
+  shapeMistakeAdvice, codeOf, insidePortList, isConsequence, messageAdvice, openCommentLine,
+  portListMessageAdvice, writtenMistakeAdvice, WRONG_SEPARATOR, type MistakePlace, type SourceView,
+} from './verilogMistakes';
 import { adviseInputAssignedInAlways } from './verilogPortAdvice';
 import { modulePorts, type ModulePorts } from './verilogPorts';
 import type { Token } from './vhdlHighlight';
@@ -54,6 +59,7 @@ const SYNTAX_ERROR_PATTERNS: readonly RegExp[] = [
  */
 const LOST_PLACE_PATTERNS: readonly RegExp[] = [
   /^Invalid module instantiation$/, /^Invalid module item\.$/, /^generate else is missing matching if\.$/,
+  /^Incomprehensible case expression\.$/,
 ];
 
 /**
@@ -68,6 +74,13 @@ const matchesAny = (patterns: readonly RegExp[], message: string): boolean => pa
 
 function isSyntaxError(message: string): boolean {
   return matchesAny(SYNTAX_ERROR_PATTERNS, message);
+}
+
+/** Mistakes Icarus names, but after which it misreads what follows: that is no mistake of its own. */
+const MISREAD_FROM_HERE: ReadonlySet<string> = new Set([WRONG_SEPARATOR, 'Missing closing quote for string.']);
+
+function breaksParsing(message: string): boolean {
+  return isSyntaxError(message) || MISREAD_FROM_HERE.has(message);
 }
 
 function isBogusLineOne(diagnostic: LocatedDiagnostic): boolean {
@@ -97,6 +110,8 @@ interface SourceFile {
   readonly tokens: readonly (readonly PositionedToken[])[];
   /** Names declared in this file, as written (the suggestions of Rules C and G). */
   readonly declared: readonly string[];
+  /** The file as the rules for beginners' mistakes read it. */
+  readonly view: SourceView;
 }
 
 interface Project {
@@ -122,7 +137,9 @@ function sourceFileOf(content: string): SourceFile {
   const lines = content.split('\n').map((line) => line.replace(/\r$/, ''));
   const tokenLines = tokenizeVerilog(lines);
   const significant = sourceTokens(tokenLines);
-  return { lines, ports: modulePorts(significant), tokens: tokenLines.map(positioned), significant, declared: verilogDeclaredNames(content) };
+  const declared = verilogDeclaredNames(content);
+  const view = { code: tokenLines.map(codeOf), tokens: significant, declared: new Set(declared), openComment: openCommentLine(content) };
+  return { lines, ports: modulePorts(significant), tokens: tokenLines.map(positioned), significant, declared, view };
 }
 
 function codeTokens(file: SourceFile, line: number): PositionedToken[] {
@@ -156,11 +173,17 @@ const CLOSING = new Set([')', ']', '}']);
 function looksUnfinished(tokens: readonly PositionedToken[]): boolean {
   const [first] = tokens;
   const last = tokens[tokens.length - 1];
-  if (last === undefined || first.type === 'directive') return false;
+  if (last === undefined || first.type === 'directive' || endsInBlockName(tokens)) return false;
   if (VALUE_TYPES.has(last.type)) return true;
   if (!CLOSING.has(last.text)) return false;
   const statementStart = statementAfterLabel(tokens)[0];
   return !(last.text === ')' && HEADER_WORDS.has(statementStart?.text));
+}
+
+/** `begin : Receiver`: the name of a block, with the block's statements on the next lines. */
+function endsInBlockName(tokens: readonly PositionedToken[]): boolean {
+  const [word, colon] = tokens.slice(-'begin : name'.split(' ').length);
+  return word?.text === 'begin' && colon?.text === ':';
 }
 
 /** The nearest line below `line` that holds code. */
@@ -209,7 +232,7 @@ function statementAfterLabel(tokens: readonly PositionedToken[]): readonly Posit
 }
 
 /** Icarus's words for any continuous assignment it could not parse, whatever was wrong in it. */
-const BROKEN_ASSIGNMENT = /^Syntax error in left side of continuous assignment\.$/;
+const BROKEN_ASSIGNMENT = /^Syntax error in (?:left side of )?continuous assignment\.?$/;
 
 /**
  * The line of the statement an `assign` without its `;` ran into, when that is
@@ -225,24 +248,46 @@ function statementAfterUnterminatedAssign(diagnostic: LocatedDiagnostic, file: S
 
 // ------------------------------------------------------------ muting
 
+/** Words that only continue or close a block: after an earlier syntax error, Icarus has lost the block itself. */
+const BLOCK_REMAINDER: ReadonlySet<string> = new Set(['else', 'end', 'default', 'endcase', 'endfunction', 'endtask', 'endmodule', '}']);
+
+/** A later message that the file's first syntax error explains. */
+function isLostPlace(error: LocatedDiagnostic, primary: LocatedDiagnostic, file: SourceFile): boolean {
+  if (isSyntaxError(error.message) && MISREAD_FROM_HERE.has(primary.message)) return true;
+  if (previousLineUnfinished(file, error.line)) return false;
+  if (matchesAny(LOST_PLACE_PATTERNS, error.message)) return true;
+  if (!isSyntaxError(error.message)) return false;
+  const [first] = codeTokens(file, error.line);
+  return BLOCK_REMAINDER.has(first?.text);
+}
+
+/** What Icarus adds about a line whose own message comes first, such as the expression around an undeclared name. */
+function consequences(located: readonly LocatedDiagnostic[]): ReadonlySet<LocatedDiagnostic> {
+  const placeOfError = (d: LocatedDiagnostic) => `${d.fileId}:${d.line}`;
+  const explained = new Set(located.filter((d) => isError(d) && !isConsequence(d.message)).map(placeOfError));
+  return new Set(located.filter((d) => isConsequence(d.message) && explained.has(placeOfError(d))));
+}
+
 /**
  * The muted follow-on errors, each with the line of its file's first error.
  * After a syntax error: a later error on a line that already has one, a
  * lost-place message the line above does not explain, the bogus line-1
  * messages, and the syntax error of the statement an unterminated `assign` ran
- * into. Nothing else, so an independent mistake stays visible.
+ * into. After any error, what Icarus repeats about the same line (`consequences`).
+ * Nothing else, so an independent mistake stays visible.
  */
 function followOns(located: readonly LocatedDiagnostic[], files: ReadonlyMap<string, SourceFile>): ReadonlyMap<LocatedDiagnostic, number> {
   const muted = new Map<LocatedDiagnostic, number>();
+  for (const diagnostic of consequences(located)) muted.set(diagnostic, diagnostic.line);
   for (const [fileId, file] of files) {
     const errors = located.filter((d) => d.fileId === fileId && isError(d)).sort((a, b) => a.line - b.line);
     const primary = errors.find((d) => !isBogusLineOne(d));
-    if (primary === undefined || !isSyntaxError(primary.message)) continue;
+    if (primary === undefined || !breaksParsing(primary.message)) continue;
     const ranInto = statementAfterUnterminatedAssign(primary, file);
     errors.forEach((error, i) => {
       if (error === primary) return;
       const lineHasEarlierError = i > 0 && errors[i - 1].line === error.line;
-      const lostPlace = matchesAny(LOST_PLACE_PATTERNS, error.message) && !previousLineUnfinished(file, error.line);
+      const lostPlace = isLostPlace(error, primary, file);
       const afterUnterminatedAssign = error.line === ranInto && isSyntaxError(error.message);
       if (lineHasEarlierError || lostPlace || afterUnterminatedAssign || isBogusLineOne(error)) muted.set(error, primary.line);
     });
@@ -373,7 +418,7 @@ const misspelledKeyword: Rule = (place, project) => {
 
 /** Undeclared names: 13.0 and 12.0 say `Unable to bind`; with `default_nettype none`, `is not defined`. */
 const UNDECLARED: readonly RegExp[] = [
-  /^Unable to bind wire\/reg\/memory `(?<name>[^']+)' in `/,
+  /^Unable to bind wire\/reg\/memory `(?<name>[a-zA-Z_][\w$]*)(?:\[.*\])?' in `/,
   /^Net (?<name>\S+) is not defined in this context\.$/,
 ];
 
@@ -385,17 +430,29 @@ function nameIn(patterns: readonly RegExp[], message: string): string | undefine
   return undefined;
 }
 
-/** A name from the file itself, then a keyword; Verilog names are case-sensitive, so `Counter` may mean `counter`. */
-function suggestedName(name: string, file: SourceFile, groups: readonly (readonly string[])[]): string | undefined {
+/** Only offer names in the enclosing module when several share a file. */
+function namesAt(file: SourceFile, line: number): readonly string[] {
+  if (file.ports.length <= 1) return file.declared;
+  const module = file.ports.find((m) => m.firstLine <= line && line <= m.lastLine);
+  return module ? verilogDeclaredNames(file.lines.slice(module.firstLine - 1, module.lastLine).join('\n')) : [];
+}
+
+/** Prefer exact spelling with different case, even for short names such as SW. */
+function suggestedName(name: string, declared: readonly string[], groups: readonly (readonly string[])[]): string | undefined {
+  const sameSpelling = declared.filter((word) => word.toLowerCase() === name.toLowerCase());
+  if (sameSpelling.length === 1 && sameSpelling[0] !== name) return sameSpelling[0];
   if (name.length < MIN_NAME_TYPO_LENGTH) return undefined;
-  return nearestInGroups(name, [file.declared, ...groups], { caseSensitive: true });
+  return nearestInGroups(name, [declared, ...groups], { caseSensitive: true });
 }
 
 /** Rule C: "did you mean" for a name Icarus could not bind. */
 const undeclaredName: Rule = ({ diagnostic, file, tokens }) => {
   const name = nameIn(UNDECLARED, diagnostic.message);
-  const suggestion = name && suggestedName(name, file, [SUGGESTED_VERILOG_KEYWORDS]);
-  if (!name || !suggestion) return undefined;
+  const declared = namesAt(file, diagnostic.line);
+  // Spelled right, so it is declared too late, or a macro: messageAdvice tells which.
+  if (!name || declared.includes(name)) return undefined;
+  const suggestion = suggestedName(name, declared, [SUGGESTED_VERILOG_KEYWORDS]);
+  if (!suggestion) return undefined;
   return { headline: adviceText.undeclared(name, suggestion), span: spanOf(tokenNamed(tokens, name)) };
 };
 
@@ -408,7 +465,7 @@ const IMPLICIT_WIRE = [/^implicit definition of wire '(?<name>[^']+)'\.$/];
  */
 const implicitWire = ({ diagnostic, file, tokens }: Place): Advice | undefined => {
   const name = nameIn(IMPLICIT_WIRE, diagnostic.message);
-  const suggestion = name && suggestedName(name, file, []);
+  const suggestion = name && suggestedName(name, namesAt(file, diagnostic.line), []);
   if (!name) return undefined;
   return { headline: adviceText.implicitWire(name, suggestion), span: spanOf(tokenNamed(tokens, name)) };
 };
@@ -450,7 +507,7 @@ const REG_DRIVEN_BY_ASSIGN: readonly RegExp[] = [
   /^reg (?<name>[^;\s]+); cannot be driven by primitives or continuous assignment/,
 ];
 /** 13.0: `'x' is not a valid l-value …`; 12.0: `x is not a valid l-value …`. */
-const NOT_AN_L_VALUE = [/^'?(?<name>[^'\s]+)'? is not a valid l-value/];
+const NOT_AN_L_VALUE = [/^'?(?<name>[^'\s[]+)(?:\[.*\])?'? is not a valid l-value/];
 /** The note under it, when the name is a wire: `'x' is declared here as a wire.` (12.0: `as wire.`). */
 const DECLARED_AS_WIRE = /is declared here as (a )?wire\.$/;
 
@@ -478,8 +535,15 @@ const regOrWireMisuse: Rule = ({ diagnostic, tokens }) => {
 const causeOnPreviousLine: Rule = ({ diagnostic, file, tokens, previousLine }, project) => {
   if (!isSyntaxError(diagnostic.message) || !startsStatement(tokens) || previousLine === undefined) return undefined;
   if (project.errorLines.get(diagnostic.fileId)?.has(previousLine)) return undefined;
-  if (!looksUnfinished(codeTokens(file, previousLine))) return undefined;
-  return { headline: adviceText.missingAtEnd(';', previousLine), relatedLine: previousLine };
+  const previous = codeTokens(file, previousLine);
+  if (!looksUnfinished(previous)) return undefined;
+  const last = previous[previous.length - 1];
+  const location = { relatedLine: previousLine, insertionIndex: last.end };
+  if (insidePortList(file.significant, diagnostic.line)) {
+    if (last.type !== 'identifier' || !['input', 'output', 'inout'].includes(tokens[0].text)) return undefined;
+    return { headline: verilogAdviceText.portComma(previousLine, last.text), ...location };
+  }
+  return { headline: adviceText.missingAtEnd(';', previousLine), ...location };
 };
 
 /**
@@ -489,7 +553,7 @@ const causeOnPreviousLine: Rule = ({ diagnostic, file, tokens, previousLine }, p
 const unterminatedAssign: Rule = ({ diagnostic, file }) =>
   statementAfterUnterminatedAssign(diagnostic, file) === undefined
     ? undefined
-    : { headline: adviceText.missingAtEnd(';', diagnostic.line) };
+    : { headline: adviceText.missingAtEnd(';', diagnostic.line), insertionIndex: codeTokens(file, diagnostic.line).at(-1)?.end };
 
 /**
  * An input port assigned in `always`. Before Rule H, whose "a procedural assignment
@@ -498,11 +562,25 @@ const unterminatedAssign: Rule = ({ diagnostic, file }) =>
 const inputAssignedInAlways: Rule = ({ diagnostic, file }) =>
   adviseInputAssignedInAlways(diagnostic.message, file.lines[diagnostic.line - 1] ?? '', diagnostic.line, file.ports);
 
+const mistakePlace = ({ diagnostic, file }: Place): MistakePlace =>
+  ({ message: diagnostic.message, line: diagnostic.line, view: file.view });
+
+/** A rule for the lines Icarus could not read. */
+const onSyntaxError = (rule: (place: Place) => Advice | undefined): Rule =>
+  (place) => (isSyntaxError(place.diagnostic.message) ? rule(place) : undefined);
+
 /** Tried in order; the first advice wins. The certain table (E) before the guesses. */
 const RULES: readonly Rule[] = [
   inputAssignedInAlways,
-  compilerMessage, unknownModule, unknownMember, joinedKeyword, misspelledKeyword, sourceSyntax, undeclaredName, implicitWire,
+  (place) => portListMessageAdvice(mistakePlace(place)),
+  compilerMessage, unknownModule, unknownMember, joinedKeyword,
+  functionCallAdvice,
+  onSyntaxError((place) => writtenMistakeAdvice(mistakePlace(place))),
+  onSyntaxError(assignmentAdvice),
+  misspelledKeyword, sourceSyntax, undeclaredName, implicitWire,
+  (place) => messageAdvice(mistakePlace(place)),
   regOrWireMisuse, unterminatedAssign, causeOnPreviousLine,
+  onSyntaxError((place) => shapeMistakeAdvice(mistakePlace(place))),
 ];
 
 // ------------------------------------------------------------ public
@@ -540,7 +618,7 @@ export function adviseIcarusDiagnostics(located: readonly LocatedDiagnostic[], s
   const files = filesOf(snapshot);
   const muted = followOns(located, files);
   const project = projectOf(located, files, muted);
-  return located.map((diagnostic) => {
+  const advised = located.map((diagnostic) => {
     if (diagnostic.fromReport) return diagnostic;
     const file = files.get(diagnostic.fileId);
     if (file === undefined) return diagnostic;
@@ -552,6 +630,33 @@ export function adviseIcarusDiagnostics(located: readonly LocatedDiagnostic[], s
     const advice = adviceFor(placeOf(diagnostic, file), project);
     return advice ? { ...diagnostic, advice } : diagnostic;
   });
+  return withoutRepeats(advised);
+}
+
+const isFollowOn = ({ advice }: AdvisedDiagnostic): boolean => advice?.followOnOf !== undefined;
+
+/**
+ * Mutes a message about a mistake another message already explains: one that points at a
+ * line with an error of its own, or that says the same as an earlier one about one line
+ * (an instance's first line, and the line where Icarus stopped reading it).
+ */
+function withoutRepeats(advised: readonly AdvisedDiagnostic[]): AdvisedDiagnostic[] {
+  const shown = advised.filter((d) => isError(d) && d.advice?.headline !== undefined && !isFollowOn(d));
+  return advised.map((diagnostic) => {
+    const explained = shown.includes(diagnostic) ? explainedBy(diagnostic, shown) : undefined;
+    if (explained === undefined) return diagnostic;
+    return { ...diagnostic, advice: { headline: adviceText.followOn(explained.line), followOnOf: explained.line, compiler: COMPILER } };
+  });
+}
+
+function explainedBy(diagnostic: AdvisedDiagnostic, shown: readonly AdvisedDiagnostic[]): AdvisedDiagnostic | undefined {
+  const { fileId, line, advice } = diagnostic;
+  const others = shown.filter((d) => d.fileId === fileId && d !== diagnostic);
+  const pointedAt = others.find((d) => d.line === advice?.relatedLine && d.advice?.relatedLine === undefined);
+  if (pointedAt !== undefined) return pointedAt;
+  const earlier = new Set(shown.slice(0, shown.indexOf(diagnostic)));
+  // The same words about two lines are two mistakes, unless they point at one cause.
+  return others.find((d) => earlier.has(d) && d.advice?.headline === advice?.headline && (d.line === line || advice?.relatedLine !== undefined));
 }
 
 /**
@@ -566,7 +671,7 @@ export function adviseIcarusLog(located: readonly LocatedDiagnostic[], snapshot:
     if (diagnostic.fromReport) return diagnostic;
     const file = files.get(diagnostic.fileId);
     const place = file && placeOf(diagnostic, file);
-    const advice = place && (implicitWire(place) ?? compilerMessage(place));
+    const advice = place && (implicitWire(place) ?? messageAdvice(mistakePlace(place)) ?? compilerMessage(place));
     return advice ? { ...diagnostic, advice: { ...advice, compiler: COMPILER } } : diagnostic;
   });
 }

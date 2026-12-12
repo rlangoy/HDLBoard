@@ -99,7 +99,7 @@ export const Led = forwardRef<HTMLElement, LedProps>(function Led(
       {...rest}
       ref={ref as React.Ref<HTMLSpanElement>}
       role="img"
-      aria-label={label ? `${label} ${on ? 'on' : 'off'}` : undefined}
+      aria-label={rest['aria-label'] ?? (label ? `${label} ${on ? 'on' : 'off'}` : undefined)}
       className={classes}
       style={mergedStyle}
     >

@@ -57,7 +57,9 @@ const EVENT_WAIT = /@\s*(?:\((?:[^()]|\([^()]*\))*\)|\*|\w+)\s*;|\bwait\s*\(/g;
 
 function eventWaits(t: UnitText): number[] {
   const blocks = t.unit.blocks.filter((b) => b.kind === 'initial' || b.kind === 'always');
-  return linesOf(t, EVENT_WAIT, (at) => inside(at, blocks));
+  // `always @(posedge clk);`: the block's own header with a `;` too many, not a wait inside it.
+  const isHeader = (at: number) => /\balways\s*$/.test(t.code.slice(0, at - t.base));
+  return linesOf(t, EVENT_WAIT, (at) => inside(at, blocks) && !isHeader(at));
 }
 
 const VERIFICATION = /\b(?:force|release|fork|join|join_any|join_none)\b|\bevent\s+[A-Za-z_]/g;

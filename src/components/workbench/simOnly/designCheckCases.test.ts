@@ -744,7 +744,7 @@ describe('feedback through concatenated wires', () => {
     ['LEDR[3:0]', "{LEDR[3], SW[2:0]}", 'sim-only'],
   ])('combinational %s <= %s is %s', (lhs, rhs, group) => {
     const body = `always @* ${lhs} <= ${rhs};`;
-    expect(resultOf('top.v', vlog(body))).toEqual([group, group === 'rtl' ? [] : ['latch']]);
+    expect(resultOf('top.v', vlog(body))).toEqual([group, group === 'rtl' ? [] : ['feedback']]);
   });
 
   test.each([

@@ -11,12 +11,12 @@ import type { DriverConflict } from './driverTypes';
 
 /**
  * How badly a construct misses the hardware (§ 3.1): `never` can't be built, `ignored`
- * builds but synthesis drops part of it, `quiet` is harmless console output.
+ * builds but synthesis drops part of it, `warning` builds with a caution and `quiet` only marks the gutter.
  */
-export type Tier = 'never' | 'ignored' | 'quiet';
+export type Tier = 'never' | 'ignored' | 'warning' | 'quiet';
 
 /** The tiers that keep code off the board (findings.ts `OFF_THE_BOARD`): a SIM-only finding has one. */
-export type SimOnlyTier = Exclude<Tier, 'quiet'>;
+export type SimOnlyTier = Exclude<Tier, 'quiet' | 'warning'>;
 
 export type SimOnlyConstructId =
   | 'vhdl-wait-for' | 'vhdl-wait-forever' | 'vhdl-wait-until' | 'vhdl-clock-gen' | 'vhdl-file-io'
@@ -31,7 +31,7 @@ export type SimOnlyConstructId =
  * the edge, two edges in one condition, a Verilog `if` that tests no edge, or a value
  * kept without an edge (a latch).
  */
-export type RegisterProblemKind = 'two-clocks' | 'both-edges' | 'outside-edge' | 'combined-edges' | 'no-reset-tested' | 'reset-polarity' | 'set-and-reset' | 'async-load' | 'latch';
+export type RegisterProblemKind = 'two-clocks' | 'both-edges' | 'outside-edge' | 'combined-edges' | 'no-reset-tested' | 'reset-polarity' | 'set-and-reset' | 'async-load' | 'latch' | 'feedback';
 
 export interface RegisterProblem {
   readonly kind: RegisterProblemKind;

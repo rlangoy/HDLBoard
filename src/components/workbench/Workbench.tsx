@@ -108,7 +108,7 @@ import { EMPTY_OVERRIDES, type PaneTarget } from './tbDetect/types';
 import { findUnit } from './tbDetect/analyzeProject';
 import { BLOCKED_REASON, paneRunFor } from './paneRun';
 import { useTestbenchSplit } from './useTestbenchSplit';
-import { revealTarget, type AdvisedDiagnostic, type RevealTarget } from './diagnosticAdvice';
+import { diagnosticTarget, revealTarget, type AdvisedDiagnostic, type RevealTarget } from './diagnosticAdvice';
 import type { LocatedDiagnostic, RunSnapshot } from './diagnosticLocation';
 import { duplicateArchitectureWarnings } from './duplicateArchitectures';
 import { outputReadWarnings } from './outputReads';
@@ -582,7 +582,7 @@ export function Workbench() {
   const openConsoleDiagnostic = useCallback(
     (diagnostic: LocatedDiagnostic) => {
       showDiagnostic(diagnostic);
-      revealLocation(diagnostic);
+      revealLocation(diagnosticTarget(diagnostic));
     },
     [showDiagnostic, revealLocation],
   );

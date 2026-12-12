@@ -19,7 +19,7 @@ import { runCommand, type CmdResult } from '../runtime.js';
 import { generateTestbench } from '../tbTemplate.js';
 import { boardTimingFor, TIMING_WITHOUT_CLOCK_50 } from './boardTiming.js';
 import { planGhdlFlags } from './ghdlFlags.js';
-import { boardInputNames, boardOutputNames, declaresPort, type BoardIo } from './boardPorts.js';
+import { declaresPort, type BoardIo } from './boardPorts.js';
 import { checkBoardPortShapes, shapeErrors, shapeNotes, type DeclaredPort } from './boardShapeCheck.js';
 import { explainUnconnectedPorts, planExtraPorts, type TopSource } from './extraPorts.js';
 import { blankCommentsAndStrings, ghdlPosition, inExtendedIdentifier, portDeclarations } from './vhdlPorts.js';
@@ -32,6 +32,9 @@ import type {
 import type { WaveFormat } from '../protocol.js';
 
 const TB_ENTITY = 'hdl_board_tb';
+const MISSING_ARCHITECTURE = new RegExp(
+  `^${TB_ENTITY}\\.vhdl:\\d+:\\d+:\\s*(?:error:\\s*)?no architecture in library for entity "(\\w+)"\\s*$`, 'im',
+);
 
 /**
  * Where the testbench's real-time pacing grants come from on this platform. Windows has
@@ -201,6 +204,21 @@ function declaredPorts(source: TopSource): DeclaredPort[] {
   });
 }
 
+/** The wrapper is where GHDL instantiates the entity. Point students to their own declaration. */
+function explainMissingArchitecture(output: string, source: TopSource): string | undefined {
+  const missing = MISSING_ARCHITECTURE.exec(output);
+  const { entityName, fileName, content } = source;
+  if (missing?.[1].toLowerCase() !== entityName.toLowerCase()) return undefined;
+
+  const code = blankCommentsAndStrings(content);
+  const header = new RegExp(`\\bentity\\s+(?=${entityName}\\s+is\\b)`, 'i').exec(code);
+  if (!header) return undefined;
+  const { line, column } = ghdlPosition(content, header.index + header[0].length);
+  return `${fileName}:${line}:${column}:error: ${entityName} needs an architecture. ` +
+    `After the entity, add an architecture that describes what the circuit does.\n` +
+    `architecture rtl of ${entityName} is\nbegin\n    -- Add your logic here\nend architecture;`;
+}
+
 /** A design with board ports: wrap it in the generated testbench, then elaborate that. */
 async function prepareBoard({ workspace, top, topContent, board, uart, uartHint }: BoardTop, notes: readonly string[]): Promise<PrepareResult> {
   // Ports the board does not have: the testbench holds an extra input at 0 or leaves it
@@ -232,11 +250,8 @@ async function prepareBoard({ workspace, top, topContent, board, uart, uartHint 
 
   const elaborated = await ghdl('-e', TB_ENTITY, workspace);
   if (elaborated.code !== 0) {
-    return failure(
-      'elaborate',
-      `GHDL elaboration error (check that your entity's port names match the board's — ` +
-        `${[...boardInputNames(board), ...boardOutputNames(board)].join(', ')}):\n${elaborated.err}`,
-    );
+    const explained = explainMissingArchitecture(elaborated.err, source);
+    return failure('elaborate', explained ?? elaborated.err);
   }
 
   // The same condition `tbTemplate.ts` uses to decide whether `clkgen` exists (§ 5.8),

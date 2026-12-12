@@ -26,7 +26,7 @@ import { tokenizeVerilog } from './verilogHighlight';
 import { modulePorts, portAt, type ModulePorts, type VerilogPort } from './verilogPorts';
 
 /** Icarus 13.0: `'x' is not a valid l-value …`; 12.0: `x is not a valid l-value …`. */
-const NOT_AN_L_VALUE = /^'?(?<name>[^'\s]+)'? is not a valid l-value/;
+const NOT_AN_L_VALUE = /^'?(?<name>[^'\s[]+)(?:\[.*\])?'? is not a valid l-value/;
 /** A value that is one name, maybe with a bit or a part select: `LEDR`, `LEDR[3]`, `LEDR[7:4]`. */
 const ONE_NAME = /^(?<name>[A-Za-z_][\w$]*)\s*(?:\[[^\]]*\])?$/;
 const ASSIGN = /\bassign\s+(?<target>(?<name>[A-Za-z_][\w$]*)\s*(?:\[[^\]]*\])?)\s*=\s*(?<value>[^;]*?)\s*;/g;

@@ -46,7 +46,7 @@ const VERILOG_ALLOWED = [
   '    if (!rst_n) …   // reset or set: optional, tested first',
   '    else …          // the one clock edge',
 ].join('\n');
-const LATCH_FIX = `The simulator runs the block once per change; a latch reacts all the time, so the board does not behave like the simulation. Use an edge: \`always @(posedge clk)\`. ${SAMPLE_IT}`;
+const LATCH_FIX = 'A latch holds the previous value. If the output should depend only on the current inputs, assign it on every path. Add an `else` branch or set a default value before the `if` or `case`. For a clocked register, use `always @(posedge clk)`.';
 
 export const CONSTRUCT_TEXT: Readonly<Record<SimOnlyConstructId, ConstructText>> = {
   'vhdl-wait-for': { headline: '`wait for` only works in simulation.', explanation: `The FPGA has no timer that \`wait for\` could use, so synthesis rejects this process. ${COUNT_CYCLES}` },
@@ -73,7 +73,7 @@ export const CONSTRUCT_TEXT: Readonly<Record<SimOnlyConstructId, ConstructText>>
   'vlog-verification': { headline: 'This statement only works in simulation.', explanation: '`force`, `fork`, `event`, `class` and the other verification statements are for testbenches; synthesis does not accept them.' },
   'vlog-real': { headline: 'A `real` variable only works in simulation.', explanation: 'The FPGA has no floating point wires. Use a vector of a fixed width instead. A `real` parameter is fine.' },
   'vlog-edge-template': { headline: `The \`if\` tests none of the edges of the \`always\`: ${RULE}.`, explanation: [ALLOWED, VERILOG_ALLOWED, `${SIM_RUNS} ${SAMPLE_IT}`].join('\n') },
-  'vlog-level-storage': { headline: 'This `always` keeps a value without a clock edge: the FPGA makes a latch, not a register.', explanation: [ALLOWED, VERILOG_ALLOWED, LATCH_FIX].join('\n') },
+  'vlog-level-storage': { headline: 'This `always` block can store a value in a latch.', explanation: LATCH_FIX },
   'vlog-assign-delay': { headline: 'The `#` delay is ignored on the hardware.', explanation: 'Synthesis drops the delay, so on the board the wire changes at once. Only the simulation shows the delay.' },
   'vlog-display': { headline: '`$display` only prints in simulation.', explanation: 'Synthesis ignores it. It is harmless; the board just never prints it.' },
   'vlog-clocked-delay': { headline: 'The `#` delay only shows in simulation.', explanation: 'Synthesis ignores a delay in `q <= #1 d;`. On the board the register still changes at the clock edge, as in the simulation, so it is harmless. Some designs write it to make waveforms easier to read.' },
@@ -121,7 +121,9 @@ function listed(names: readonly string[]): string {
   return quoted.length <= 1 ? (quoted[0] ?? '') : `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`;
 }
 
-const REGISTER_FIX: Readonly<Record<RegisterProblemKind, string>> = {
+type ClockProblem = Exclude<RegisterProblemKind, 'latch' | 'feedback'>;
+
+const REGISTER_FIX: Readonly<Record<ClockProblem, string>> = {
   'two-clocks': `Choose one of them as the clock, and test the other as a level (a reset or set), as in the template. ${SAMPLE_IT}`,
   'both-edges': 'Use one edge of the clock, `rising_edge` or `falling_edge`, not both.',
   'outside-edge': 'Put the reset or set before the edge, as in the template, and nothing after it. A condition that should act on the clock goes inside the edge branch.',
@@ -130,7 +132,6 @@ const REGISTER_FIX: Readonly<Record<RegisterProblemKind, string>> = {
   'reset-polarity': 'Test the reset at the level its edge goes to: `negedge rst_n` with `if (!rst_n)`, `posedge rst` with `if (rst)`.',
   'set-and-reset': 'Keep one of them asynchronous, before the edge, and test the other inside the clock edge: a synchronous set or reset.',
   'async-load': 'Load a constant in the reset branch, and load the value inside the clock edge, where it is a normal register input.',
-  latch: LATCH_FIX,
 };
 
 /** The fixes Verilog says in its own words: it has `posedge` and `negedge`, not `rising_edge` and `falling_edge`. */
@@ -165,11 +166,12 @@ const REGISTER_HEADLINE: Readonly<Record<RegisterProblemKind, (w: Words) => stri
   'set-and-reset': (w) => `${w.registers} ${w.many ? 'have' : 'has'} both an asynchronous reset and set, ${listed(w.clocks)}: ${RULE} — one of them, not both.`,
   'async-load': (w) => `${changes(w)} to a value that is not fixed when ${listed(w.clocks)} is active: ${RULE}, which loads a fixed value.`,
   'reset-polarity': (w) => `${code(resetEdge(w))} starts the reset when ${code(w.clocks[0] ?? '')} goes ${levelOf(w)}, but the \`if\` tests it ${otherLevel(w)}: ${RULE}, tested at the level its edge goes to.`,
-  latch: (w) => `${w.registers} ${w.many ? 'keep their' : 'keeps its'} value without a clock edge: the FPGA makes a latch, not a register.`,
+  latch: (w) => `${w.registers} ${w.many ? 'keep their' : 'keeps its'} previous value without a clock edge. This can create a latch.`,
+  feedback: (w) => `${w.registers} ${w.many ? 'feed back into themselves' : 'feeds back into itself'} without a clock edge.`,
 };
 
 /** The tooltip's pointer at the student's own code. */
-const REGISTER_HERE: Readonly<Record<RegisterProblemKind, (w: Words) => string>> = {
+const REGISTER_HERE: Readonly<Record<ClockProblem, (w: Words) => string>> = {
   'two-clocks': (w) => `Here: ${code(w.clocks[0])} is one clock, ${code(w.clocks[1])} a second clock → error.`,
   'both-edges': (w) => `Here: the rising and the falling edge of ${code(w.clocks[0])} are two clock edges → error.`,
   'outside-edge': (w) => `Here: ${changes(w)} in a branch after the edge of ${code(w.clocks[0])} → error.`,
@@ -178,7 +180,6 @@ const REGISTER_HERE: Readonly<Record<RegisterProblemKind, (w: Words) => string>>
   'set-and-reset': (w) => `Here: ${listed(w.clocks)} both act without the clock → built from latches.`,
   'async-load': (w) => `Here: the branch of ${code(w.clocks[0] ?? '')} loads a signal, not a constant → built from latches.`,
   'reset-polarity': (w) => `Here: ${code(resetEdge(w))} needs ${code(resetTest(w))} → error.`,
-  latch: () => 'Here: no `posedge` or `negedge`, but the block keeps a value → a latch.',
 };
 
 /**
@@ -192,12 +193,16 @@ const REGISTER_HERE: Readonly<Record<RegisterProblemKind, (w: Words) => string>>
 export function registerText(problem: RegisterProblem): ConstructText {
   const { kind, registers, clocks } = problem;
   const words: Words = { registers: registers.length === 0 ? 'This register' : listed(registers), many: registers.length > 1, clocks, resetEdge: problem.resetEdge };
+  if (kind === 'latch') return { headline: REGISTER_HEADLINE.latch(words), explanation: LATCH_FIX };
+  if (kind === 'feedback') {
+    const explanation = `The board may update repeatedly while the simulator updates only once. For a counter, use \`always @(posedge clk)\`. ${SAMPLE_IT}`;
+    return { headline: REGISTER_HEADLINE.feedback(words), explanation };
+  }
   const explanation = [
     ALLOWED,
     problem.language === 'verilog' ? VERILOG_ALLOWED : VHDL_ALLOWED,
     REGISTER_HERE[kind](words),
-    // A latch builds, and so do a reset with a set and an asynchronous load (from latches); the others stop synthesis.
-    kind === 'latch' ? LATCH_FIX : `${BUILDS.has(kind) ? BUILT_FROM_LATCHES : SIM_RUNS} ${(problem.language === 'verilog' ? VERILOG_FIX[kind] : undefined) ?? REGISTER_FIX[kind]}`,
+    `${BUILDS.has(kind) ? BUILT_FROM_LATCHES : SIM_RUNS} ${(problem.language === 'verilog' ? VERILOG_FIX[kind] : undefined) ?? REGISTER_FIX[kind]}`,
   ].join('\n');
   return { headline: REGISTER_HEADLINE[kind](words), explanation };
 }
@@ -235,7 +240,7 @@ export const CONSTRUCT_TITLE: Readonly<Record<SimOnlyConstructId, string>> = {
   'vlog-verification': 'verification statement',
   'vlog-real': 'real variable',
   'vlog-edge-template': 'flip-flop template',
-  'vlog-level-storage': 'latch',
+  'vlog-level-storage': 'feedback without a clock',
   'vlog-assign-delay': 'assign #',
   'vlog-display': '$display',
   'vlog-clocked-delay': '<= # delay',

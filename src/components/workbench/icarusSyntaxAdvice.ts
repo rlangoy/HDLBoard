@@ -82,7 +82,19 @@ function badOperator(context: Context): Advice | undefined {
   const { here } = context;
   const index = here.findIndex((token, i) => token.text === '=' && here[i + 1]?.text === '<' && here[i - 1]?.text !== '=');
   if (index < 0) return undefined;
-  return atToken(context, { ...here[index], end: here[index + 1].end }, text.invalidOperator());
+  const headline = isAssignmentTarget(here.slice(0, index)) ? text.reversedAssignment() : text.reversedComparison();
+  return atToken(context, { ...here[index], end: here[index + 1].end }, headline);
+}
+
+const STATEMENT_LEAD: ReadonlySet<string> = new Set(['begin', 'else', 'initial', ';', ':', ')']);
+
+/** `q`, `q[3]` or `begin q` before the operator: a statement's target, not a value being compared. */
+function isAssignmentTarget(before: readonly SourceToken[]): boolean {
+  const bracket = before.findIndex((token) => token.text === '[');
+  const name = (bracket < 0 ? before.length : bracket) - 1;
+  if (before[name]?.type !== 'identifier') return false;
+  const endsTarget = bracket < 0 || matchingClose(before, bracket, '[', ']') === before.length - 1;
+  return endsTarget && (name === 0 || STATEMENT_LEAD.has(before[name - 1].text));
 }
 
 function assignmentInCondition(context: Context): Advice | undefined {

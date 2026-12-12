@@ -48,7 +48,11 @@ export type CompileOutcome =
   | { readonly ok: false; readonly failure: CompileFailure };
 
 const sourcesOf = (request: CompileRequest): string[] => [TIMESCALE_FILE_NAME, ...request.files];
-const rootsOf = (request: CompileRequest): string[] => [request.target, ...(request.extraRoots ?? [])].flatMap((root) => ['-s', root]);
+/**
+ * The extra roots first: Icarus starts the roots' `initial` blocks in this order, and a testbench
+ * that only says `initial $finish;` would otherwise end before its waveform is started.
+ */
+const rootsOf = (request: CompileRequest): string[] => [...(request.extraRoots ?? []), request.target].flatMap((root) => ['-s', root]);
 
 /** Step 1: elaborate the top and dump it, so its ports can be read from Icarus's own view of it. */
 export function stubArguments(tools: ToolPaths, request: CompileRequest): string[] {

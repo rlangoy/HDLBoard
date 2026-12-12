@@ -52,7 +52,16 @@ export function useWaveWorker({ dispatch, stateRef, complete }: WorkerInput): Wa
     return created;
   }, [dispatch, stateRef]);
 
-  useEffect(() => () => workerRef.current?.terminate(), []);
+  // Forgotten too, not only ended: React runs a cleanup and the component lives on when a code
+  // change is swapped in during development, and a waveform sent to the ended worker would
+  // never be answered ("Loading the waveform …" for ever).
+  useEffect(
+    () => () => {
+      workerRef.current?.terminate();
+      workerRef.current = null;
+    },
+    [],
+  );
 
   const post = useCallback((message: WorkerRequest, transfer: Transferable[] = []) => worker().postMessage(message, transfer), [worker]);
   const abort = useCallback(() => workerRef.current?.postMessage({ type: 'abort' } satisfies WorkerRequest), []);

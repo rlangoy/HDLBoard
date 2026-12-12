@@ -49,6 +49,11 @@ export const VERILOG_JOINED_KEYWORDS: ReadonlyMap<string, string> = new Map([
   ['elsif', 'else if'],
   ['endalways', 'end'],
   ['endbegin', 'end'],
+  ['elif', 'else if'],
+  ['endswitch', 'endcase'],
+  ['endloop', 'end'],
+  ['endfor', 'end'],
+  ['endprocess', 'end'],
 ]);
 
 export function isVerilogReservedWord(word: string): boolean {

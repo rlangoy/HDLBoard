@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Panel, Readout, bitsToString, type BitVector } from '../board';
+import { Panel, Readout, type BitVector } from '../board';
 import { Led } from '../Leds/Led';
 import { ToggleSwitch } from '../Switches/ToggleSwitch';
 import './GroupedIoPanel.css';
@@ -31,24 +31,37 @@ export function bitGroups(count: number, size: GroupSize): number[][] {
   return groups;
 }
 
-export function groupHex(bits: BitVector, group: number[]): string {
-  const value = group.reduce((sum, index) => sum * 2 + (bits[index] ?? 0), 0);
-  return `0x${value.toString(HEX_RADIX).toUpperCase().padStart(Math.ceil(group.length / NIBBLE), '0')}`;
+type UnknownBits = ReadonlySet<number>;
+
+/** An unknown bit affects just its own hexadecimal digit. */
+function hexDigits(bits: BitVector, indices: number[], unknown?: UnknownBits): string {
+  let digits = '';
+  for (let end = indices.length; end > 0; end -= NIBBLE) {
+    const group = indices.slice(Math.max(0, end - NIBBLE), end);
+    const value = group.reduce((sum, index) => sum * 2 + (bits[index] ?? 0), 0);
+    const digit = group.some((i) => unknown?.has(i)) ? 'X' : value.toString(HEX_RADIX).toUpperCase();
+    digits = digit + digits;
+  }
+  return digits;
 }
 
-export function formatIoValue(bits: BitVector, format: ValueFormat): string {
-  const binary = bitsToString(bits);
+export function groupHex(bits: BitVector, group: number[], unknown?: UnknownBits): string {
+  return `0x${hexDigits(bits, group, unknown)}`;
+}
+
+export function formatIoValue(bits: BitVector, format: ValueFormat, unknown?: UnknownBits): string {
+  const indices = bits.map((_, i) => i).reverse();
+  if (format === 'hex') return hexDigits(bits, indices, unknown).replace(/(?=(?:[0-9A-FX]{2})+$)/g, ' ').trim();
+  const binary = indices.map((i) => unknown?.has(i) ? 'X' : bits[i]).join('');
   if (format === 'binary') return binary;
-  const value = BigInt(`0b${binary || '0'}`);
-  if (format === 'decimal') return value.toString(DECIMAL_RADIX);
-  const digits = value.toString(HEX_RADIX).toUpperCase().padStart(Math.ceil(bits.length / NIBBLE), '0');
-  return digits.replace(/(?=(?:[0-9A-F]{2})+$)/g, ' ').trim();
+  return binary.includes('X') ? 'X' : BigInt(`0b${binary || '0'}`).toString(DECIMAL_RADIX);
 }
 
 interface Props {
   kind: Kind;
   count: number;
   bits: BitVector;
+  unknown?: UnknownBits;
   name: string;
   title: string;
   onChange?: (bits: BitVector) => void;
@@ -56,7 +69,7 @@ interface Props {
   onSettingsChange?: (settings: IoDisplaySettings) => void;
 }
 
-export function GroupedIoPanel({ kind, count, bits, name, title, onChange, settings, onSettingsChange }: Props) {
+export function GroupedIoPanel({ kind, count, bits, unknown, name, title, onChange, settings, onSettingsChange }: Props) {
   const [localSettings, setLocalSettings] = useState<IoDisplaySettings | undefined>();
   const current = settings ?? localSettings ?? defaultIoDisplaySettings(count);
   const visible = visibleIndices(current, count);
@@ -78,11 +91,17 @@ export function GroupedIoPanel({ kind, count, bits, name, title, onChange, setti
     </div>
   }>
     <div className="pb-io-groups" role="group" aria-label={title}>
-      {groups.map((group) => <IoGroup key={group[0]} group={group} hidden={hidden} kind={kind} bits={bits} name={name} view={view} onChange={onChange} />)}
+      {groups.map((group) => <IoGroup key={group[0]} group={group} hidden={hidden} kind={kind} bits={bits} unknown={unknown} name={name} view={view} onChange={onChange} />)}
     </div>
-    <Readout name={name} format={formatLabel(format)} text={formatIoValue(bits, format)} />
+    <Readout name={name} format={formatLabel(format)} text={formatIoValue(bits, format, unknown)} />
+    <UnknownLedNote unknown={unknown} />
     {choosing && <VisibilityDialog kind={kind} name={name} count={count} hidden={hidden} onCancel={() => setChoosing(false)} onApply={(next) => { update(withVisibleIndices(current, count, Array.from({ length: count }, (_, i) => i).filter((i) => !next.includes(i)))); setChoosing(false); }} />}
   </Panel>;
+}
+
+function UnknownLedNote({ unknown }: Pick<Props, 'unknown'>) {
+  if (!unknown?.size) return null;
+  return <div className="pb-io-unknown">X means unknown or undriven. These LEDs stay dark.</div>;
 }
 
 function selectedFormat(settings: IoDisplaySettings): ValueFormat {
@@ -100,21 +119,23 @@ function panelClass(kind: Kind, format: ValueFormat): string {
   return `pb-${kind} pb-io-panel${format !== 'binary' ? ' pb-io-panel--numeric-value' : ''}`;
 }
 
-interface IoGroupProps extends Pick<Props, 'kind' | 'bits' | 'name' | 'onChange'> {
+interface IoGroupProps extends Pick<Props, 'kind' | 'bits' | 'unknown' | 'name' | 'onChange'> {
   group: number[];
   hidden: number[];
   view: View;
 }
 
-function IoGroup({ group, hidden, kind, bits, name, view, onChange }: IoGroupProps) {
+function IoGroup({ group, hidden, kind, bits, unknown, name, view, onChange }: IoGroupProps) {
   const visible = group.filter((index) => !hidden.includes(index));
   if (!visible.length) return null;
   return <div className="pb-io-group">
     <div className="pb-bank">{visible.map((index) => <div className="pb-bank__cell" key={index}>
       <span className="pb-bank__index">{index}</span>
-      {kind === 'switches' ? <ToggleSwitch label={`${name}${index}`} checked={bits[index] === 1} onChange={(checked) => { const next = [...bits]; next[index] = checked ? 1 : 0; onChange?.(next); }} /> : <Led label={`${name}${index}`} on={bits[index] === 1} />}
+      {kind === 'switches'
+        ? <ToggleSwitch label={`${name}${index}`} checked={bits[index] === 1} onChange={(checked) => { const next = [...bits]; next[index] = checked ? 1 : 0; onChange?.(next); }} />
+        : <Led label={`${name}${index}`} on={bits[index] === 1} aria-label={unknown?.has(index) ? `${name}${index} unknown` : undefined} />}
     </div>)}</div>
-    {view !== 'default' && <output className="pb-io-hex" aria-label={`${name} bits ${group[0]} to ${group[group.length - 1]}`}>{groupHex(bits, group)}</output>}
+    {view !== 'default' && <output className="pb-io-hex" aria-label={`${name} bits ${group[0]} to ${group[group.length - 1]}`}>{groupHex(bits, group, unknown)}</output>}
   </div>;
 }
 

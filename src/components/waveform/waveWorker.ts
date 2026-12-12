@@ -25,10 +25,11 @@ function finish(run: number): void {
   const transfer = current;
   if (transfer?.run !== run) return;
   current = null;
-  transfer.decoder.finish().then(
-    (data) => reply({ type: 'done', run, data }, transferables(data)),
-    (e: unknown) => reply({ type: 'error', run, message: errorText(e) }),
-  );
+  // The catch is last, so a waveform that cannot be handed over is answered as well: the page waits for a reply.
+  transfer.decoder
+    .finish()
+    .then((data) => reply({ type: 'done', run, data }, transferables(data)))
+    .catch((e: unknown) => reply({ type: 'error', run, message: errorText(e) }));
 }
 
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {

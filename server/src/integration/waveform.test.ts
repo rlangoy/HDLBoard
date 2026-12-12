@@ -90,6 +90,8 @@ const VERILOG_TB = `module counter_tb;
 endmodule
 `;
 
+const QUIET_TB = 'module quiet_tb;\n  reg a = 0;\n  initial $finish;\nendmodule\n';
+
 const OWN_DUMP_TB = VERILOG_TB.replace('initial begin #200', 'initial begin $dumpvars(0, counter_tb); #200');
 
 const vhdl = (name: string, content: string): VhdlFileInput[] => [{ name, content }];
@@ -288,6 +290,13 @@ describe('waveforms of Verilog testbench runs', { skip: icarus.skip }, () => {
       const text = file.toString('utf8');
       assert.match(text, /\$scope module counter_tb \$end/);
       assert.match(text, /\$var reg 4 \S+ count \[3:0\] \$end/);
+    });
+  });
+
+  test('a testbench that only says $finish still has a waveform, so the page can say why it is empty', async () => {
+    await withSession(backend.port, async (client) => {
+      const frames = await runToEnd(client, { files: vhdl('quiet_tb.v', QUIET_TB), topFile: 'quiet_tb.v', wave: true });
+      assert.equal(waveReady(frames).status, 'complete');
     });
   });
 

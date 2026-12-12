@@ -58,6 +58,27 @@ describe('GhdlEngine.prepare', { skip: ghdl.skip }, () => {
     assert.equal(ghdlEngine.language, 'vhdl');
   });
 
+  test('locates a missing architecture at the board entity, skipping comments', async (t) => {
+    const content = [
+      'library ieee; use ieee.std_logic_1164.all; -- entity Demo is',
+      'entity Demo is port (SW : in std_logic_vector(9 downto 0)); end entity;',
+    ].join('\n');
+    const result = await prepare(t, [{ name: 'demo.vhd', content }]);
+    assert.match(result.ok ? '' : result.text, /^demo\.vhd:2:8:error: .*Demo.*architecture/);
+  });
+
+  test('preserves an out-of-range index error without suggesting a board port mismatch', async (t) => {
+    const content = [
+      'library ieee; use ieee.std_logic_1164.all;',
+      'entity Demo is port (SW : in std_logic_vector(9 downto 0); LEDR : out std_logic_vector(9 downto 0)); end;',
+      'architecture rtl of Demo is begin',
+      '  LEDR(0) <= SW(10);',
+      'end;',
+    ].join('\n');
+    const result = await prepare(t, [{ name: 'demo.vhd', content }]);
+    assert.match(result.ok ? '' : result.text, /^demo\.vhd:4:.*(?:bounds|range)/i);
+  });
+
   test('plans a board run of the generated testbench for a design with board ports', async (t) => {
     const result = await prepare(t, [fixtureFile('DE1_SoC.vhdl')], 'DE1_SoC.vhdl');
     assert.ok(result.ok);
