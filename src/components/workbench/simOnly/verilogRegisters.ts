@@ -34,11 +34,13 @@ interface EdgeEvent {
   readonly direction: EdgeDirection;
 }
 
-interface AlwaysBlock {
+export interface AlwaysBlock {
   readonly block: CodeBlock;
   readonly events: readonly EdgeEvent[];
   /** The signals of `events`, in order. */
   readonly edges: readonly string[];
+  /** The event control as written, `( … )` or `*`; empty for `always_comb`. */
+  readonly control: string;
   /** The signals the event control lists without an edge: `CLOCK_50` of `always @(CLOCK_50)`. */
   readonly levels: readonly string[];
   /** `always_latch`: a latch on purpose. */
@@ -56,14 +58,14 @@ function levelSignals(control: string): string[] {
 }
 
 /** The unit's `always` blocks that synthesis sees: one inside translate_off takes part in no comparison. */
-function alwaysBlocks(t: UnitText): AlwaysBlock[] {
+export function alwaysBlocks(t: UnitText): AlwaysBlock[] {
   return t.unit.blocks.flatMap((block) => {
     if (isHidden(block.span.start, t.simOnlyRegions)) return [];
     const text = synthesizedBlockText(t, block);
     const head = SENSITIVITY.exec(text);
     if (block.kind !== 'always' || !head) return [];
     const events = [...(head[2] ?? '').matchAll(EDGE_EVENT)].map((m): EdgeEvent => ({ signal: tidy(m[2]), direction: m[1] === 'posedge' ? 'rising' : 'falling' }));
-    return [{ block, events, edges: events.map((e) => e.signal), levels: levelSignals(head[2] ?? ''), latch: head[1] === '_latch', body: text.slice(head[0].length), bodyAt: block.from + head[0].length }];
+    return [{ block, events, edges: events.map((e) => e.signal), control: head[2] ?? '', levels: levelSignals(head[2] ?? ''), latch: head[1] === '_latch', body: text.slice(head[0].length), bodyAt: block.from + head[0].length }];
   });
 }
 
@@ -504,7 +506,7 @@ function blockContext(t: UnitText, facts: ModuleFacts, { body, bodyAt }: Pick<Al
 }
 
 /** A prior blocking write can make a self-read an ordinary intermediate calculation. */
-function feedbackTargets(body: string, declarations: Declarations): string[] {
+export function feedbackTargets(body: string, declarations: Declarations): string[] {
   const written = new Set<string>();
   return [...withoutForHeaders(body).matchAll(CLOCKED_TARGET)].flatMap((match) => {
     const [, name, index] = match;
@@ -521,6 +523,15 @@ const LONE_CLOCK = /clk|clock/i;
 /** Beside other signals only a plain clock name: `sys_clk`, `clk_in`, `CLK100MHZ`, not `clk_en` or `clk_sel`. */
 const PLAIN_CLOCK = /(?:clk|clock)(?:_?(?:in|i|\d+\w*))?$/i;
 
+/** The clocks among the signals of a list without edges. */
+function listedClocks(levels: readonly string[]): string[] {
+  const clockName = levels.length === 1 ? LONE_CLOCK : PLAIN_CLOCK;
+  return levels.filter((name) => clockName.test(signalOf(name)));
+}
+
+/** The first clock a list without edges names, if any. */
+export const listedClock = (levels: readonly string[]): string | undefined => listedClocks(levels)[0];
+
 /** Whether the text uses the signal or any part of it: `clk[0]` uses `clk`. */
 const uses = (text: string, signal: string) => new RegExp(`\\b${escapeRegExp(signalOf(signal))}\\b`).test(text);
 
@@ -528,10 +539,8 @@ const uses = (text: string, signal: string) => new RegExp(`\\b${escapeRegExp(sig
  * `always @(CLOCK_50)`: a clock listed without its edge. A block that uses the clock as data
  * (`if (clk) q = d;`) is a latch on purpose, unless it also computes a value from itself.
  */
-function missingEdge({ levels, body }: AlwaysBlock, feedsBackItself: boolean): RegisterProblem | undefined {
-  const assigned = targetNames(body);
-  const clockName = levels.length === 1 ? LONE_CLOCK : PLAIN_CLOCK;
-  const clock = levels.find((name) => clockName.test(signalOf(name)) && !assigned.includes(signalOf(name)) && (feedsBackItself || !uses(body, name)));
+function missingEdge({ levels, body }: AlwaysBlock, assigned: readonly string[], feedsBackItself: boolean): RegisterProblem | undefined {
+  const clock = listedClocks(levels).find((name) => !assigned.includes(signalOf(name)) && (feedsBackItself || !uses(body, name)));
   if (clock === undefined || assigned.length === 0) return undefined;
   return problem('missing-edge', assigned, [clock, ...levels.filter((name) => name !== clock)]);
 }
@@ -554,7 +563,7 @@ export function verilogLevelStorage(t: UnitText): Found[] {
     const unassigned = notAssigned.map(signalOf);
     const cycles = [...assigned.some].map(signalOf).filter((name) => feedback.includes(name));
     const line = block.span.start;
-    const unclocked = missingEdge(always, cycles.length > 0);
+    const unclocked = missingEdge(always, unique([...targetNames(body), ...[...assigned.some].map(signalOf)], sameName), cycles.length > 0);
     // A counter runs differently on the board; the other blocks build as plain logic or a latch.
     if (unclocked) return [{ line, register: unclocked, ...(cycles.length === 0 && { tier: 'warning' }) }];
     if (cycles.length) return [{ line, register: problem('feedback', unique(cycles, sameName), []) }];

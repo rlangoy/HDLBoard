@@ -15,7 +15,7 @@ import { countLines } from '../diagnosticLocation';
 import type { ProjectAnalysis, TestbenchOverrides } from '../tbDetect/types';
 import type { DriverConflict } from './driverTypes';
 import { isWarnable } from './findings';
-import { CHECK_SOURCE, CONSTRUCT_TEXT, multipleDriversText, registerText, simulatorClockText, type ConstructText } from './simOnlyText';
+import { CHECK_SOURCE, CONSTRUCT_TEXT, multipleDriversText, registerText, sensitivityText, simulatorClockText, type ConstructText } from './simOnlyText';
 import type { DesignCheck, SimOnlyFinding, Tier } from './types';
 
 /** How each tier shows: `quiet` only as the gutter's `!` and the tooltip. */
@@ -49,6 +49,7 @@ export function findingDiagnostics(findings: readonly SimOnlyFinding[], live: Li
 /** A finding's message: worded with its names when it has them. */
 function textOf(f: SimOnlyFinding): ConstructText {
   if (f.register) return registerText(f.register);
+  if (f.sensitivity) return sensitivityText(f.sensitivity);
   if (f.simulatorClock) return simulatorClockText(f.simulatorClock);
   return CONSTRUCT_TEXT[f.construct];
 }

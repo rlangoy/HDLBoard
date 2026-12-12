@@ -61,6 +61,7 @@ const VERILOG_CASES: Record<string, [positive: string, negative: string]> = {
     vlog('always @(posedge CLOCK_50 or posedge SW[1]) if (SW[1]) LEDR <= 0; else LEDR <= SW;'),
   ],
   'vlog-level-storage': [vlog('always @(SW[0]) if (SW[0]) LEDR <= LEDR + 1;'), vlog('always @(SW) LEDR <= SW;')],
+  'vlog-sensitivity-list': [vlog('always @(SW[0]) LEDR = {10{CLOCK_50}};'), vlog('always @(SW or CLOCK_50) LEDR = {10{CLOCK_50}};')],
   'vlog-assign-delay': [vlog('wire [9:0] y;\nassign #5 y = SW;'), vlog('wire [9:0] y;\nassign y = SW;')],
   'vlog-display': [vlog('always @(posedge CLOCK_50) $display("%b", SW);'), vlog('always @(posedge CLOCK_50) LEDR <= SW;')],
   'vlog-clocked-delay': [vlog('always @(posedge CLOCK_50) LEDR <= #1 SW;'), vlog('always @(posedge CLOCK_50) LEDR <= SW;')],

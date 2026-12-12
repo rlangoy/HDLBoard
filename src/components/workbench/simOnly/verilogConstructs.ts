@@ -12,6 +12,7 @@ import { closingBracket } from './brackets';
 import { inside, linesOf, matchesIn, type Range } from './constructText';
 import { construct, fromRule, type SimOnlyConstruct } from './constructs';
 import { edgeTriggeredBlocks, verilogEdgeTemplate, verilogLevelStorage } from './verilogRegisters';
+import { verilogSensitivityList } from './verilogSensitivity';
 
 /** A `#` delay, as the detector's `vlog-delay` rule matches it. */
 const DELAY = /##?\s*[\d(A-Za-z_`$]/g;
@@ -86,6 +87,7 @@ export const VERILOG_CONSTRUCTS: readonly SimOnlyConstruct[] = [
   construct('vlog-real', 'never', realVariables),
   construct('vlog-edge-template', 'never', verilogEdgeTemplate),
   construct('vlog-level-storage', 'ignored', verilogLevelStorage),
+  construct('vlog-sensitivity-list', 'warning', verilogSensitivityList),
   fromRule('vlog-assign-delay', 'ignored'),
   fromRule('vlog-display', 'quiet'),
   construct('vlog-clocked-delay', 'quiet', (t) => clockedDelays(t).map((at) => t.lineOf(at))),
