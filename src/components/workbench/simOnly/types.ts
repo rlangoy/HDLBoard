@@ -28,16 +28,16 @@ export type SimOnlyConstructId =
 
 /**
  * Why no register can be built (§ 3.4): two clocks, both edges of one, a branch outside
- * the edge, two edges in one condition, a Verilog `if` that tests no edge, or a value
- * kept without an edge (a latch).
+ * the edge, two edges in one condition, a Verilog `if` that tests no edge, a value
+ * kept without an edge (a latch), or a Verilog clock listed without its `posedge`.
  */
-export type RegisterProblemKind = 'two-clocks' | 'both-edges' | 'outside-edge' | 'combined-edges' | 'no-reset-tested' | 'reset-polarity' | 'set-and-reset' | 'async-load' | 'latch' | 'feedback';
+export type RegisterProblemKind = 'two-clocks' | 'both-edges' | 'outside-edge' | 'combined-edges' | 'no-reset-tested' | 'reset-polarity' | 'set-and-reset' | 'async-load' | 'latch' | 'feedback' | 'missing-edge';
 
 export interface RegisterProblem {
   readonly kind: RegisterProblemKind;
   /** What the code assigns, as written. */
   readonly registers: readonly string[];
-  /** The clocks involved, as written: `KEY_N(1)`. */
+  /** The clocks involved, as written: `KEY_N(1)`. For `missing-edge`: the clock, then the rest of the list. */
   readonly clocks: readonly string[];
   /** The language of the code: the tooltip shows the template in it. */
   readonly language: Language;

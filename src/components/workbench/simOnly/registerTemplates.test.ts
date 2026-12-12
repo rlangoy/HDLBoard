@@ -190,6 +190,55 @@ describe('the message names the register and its clocks, as synthesis tools do',
     expect(headlinesIn('t.v', vlog(body))).toEqual([headline]);
   });
 
+  const missingPosedge = (clock: string) => `\`${clock}\` needs \`posedge\`: without it, this block runs at both edges of the clock.`;
+  const clocked = (body: string) => `module t(input clk, rst, en, d, output reg q = 0);\n${body}\nendmodule\n`;
+
+  test.each([
+    ['a copy', 'always @(clk) q <= d;'],
+    ['a counter', 'always @(clk) q <= q + 1;'],
+    ['a counter that tests the clock', 'always @(clk) if (clk) q <= q + 1;'],
+    ['an enable', 'always @(clk) if (en) q <= d;'],
+    ['a reset in the list', 'always @(clk or rst) if (rst) q <= 0; else q <= d;'],
+    ['one bit of a vector', 'always @(clk[0]) q <= d;', 'clk[0]'],
+    ['a divided clock', 'always @(clk_div) q <= d;', 'clk_div'],
+    ['a board clock and a reset', 'always @(CLOCK_50 or rst) if (rst) q <= 0; else q <= d;', 'CLOCK_50'],
+    ['a comma in the list', 'always @(rst, clk) if (rst) q <= 0; else q <= d;'],
+  ])('Verilog: a clock without its posedge, %s', (_label, body, clock = 'clk') => {
+    expect(headlinesIn('t.v', clocked(body))).toEqual([missingPosedge(clock)]);
+  });
+
+  test.each([
+    ['the edge is there', 'always @(posedge clk) q <= d;'],
+    ['the other edge', 'always @(negedge clk) q <= q + 1;'],
+    ['no clock in the list', 'always @(d or en) q = d & en;'],
+    ['the clock used as data', 'always @(clk or d) q = clk & d;'],
+    ['every signal', 'always @(*) q = d;'],
+    ['a bit of a vector named like a clock', 'always @(clk_bus) q = clk_bus[0];'],
+    ['a clock enable beside another signal', 'always @(d or clk_en) q = d;'],
+    ['nothing assigned', 'always @(clk) ;'],
+  ])('Verilog: no posedge is asked for, %s', (_label, body) => {
+    expect(headlinesIn('t.v', clocked(body))).toEqual([]);
+  });
+
+  test('a latch that is open while the clock is high keeps its latch message', () => {
+    expect(headlinesIn('t.v', clocked('always @(clk or d) if (clk) q = d;'))[0]).toContain('latch');
+  });
+
+  test('the tooltip shows the line to write', () => {
+    const [warning] = warningsIn('t.v', clocked('always @(clk) q <= d;'));
+    expect(warning.message).toContain('Write `always @(posedge clk)`');
+  });
+
+  test('the tooltip says what else leaves the list', () => {
+    const [warning] = warningsIn('t.v', clocked('always @(clk or en) q <= d;'));
+    expect(warning.message).toContain('Take `en` out of the list too.');
+  });
+
+  test('a clock without its posedge alone does not mark the design as simulation-only', () => {
+    const file = source('t.v', clocked('always @(clk) q <= d;'));
+    expect(checkOf([file]).groups.byFile.get(file.id)).toBe('rtl');
+  });
+
   test.each(['=', '<='])('a level-sensitive counter with %s needs a clock', (operator) => {
     const file = source('t.v', vlog(`always @(a) if (a) x ${operator} x + 1;`));
     expect(checkOf([file]).groups.byFile.get(file.id)).toBe('sim-only');
@@ -219,7 +268,7 @@ describe('the message names the register and its clocks, as synthesis tools do',
     ]);
   });
 
-  const KINDS: readonly RegisterProblemKind[] = ['two-clocks', 'both-edges', 'outside-edge', 'combined-edges', 'no-reset-tested', 'reset-polarity', 'set-and-reset', 'async-load', 'latch'];
+  const KINDS: readonly RegisterProblemKind[] = ['two-clocks', 'both-edges', 'outside-edge', 'combined-edges', 'no-reset-tested', 'reset-polarity', 'set-and-reset', 'async-load', 'latch', 'missing-edge'];
   test.each(KINDS.flatMap((kind) => (['vhdl', 'verilog'] as const).map((language) => [kind, language] as const)))(
     '%s in %s names no synthesis tool: the board may be Intel or AMD',
     (kind, language) => {

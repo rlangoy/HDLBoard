@@ -121,7 +121,7 @@ function listed(names: readonly string[]): string {
   return quoted.length <= 1 ? (quoted[0] ?? '') : `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`;
 }
 
-type ClockProblem = Exclude<RegisterProblemKind, 'latch' | 'feedback'>;
+type ClockProblem = Exclude<RegisterProblemKind, 'latch' | 'feedback' | 'missing-edge'>;
 
 const REGISTER_FIX: Readonly<Record<ClockProblem, string>> = {
   'two-clocks': `Choose one of them as the clock, and test the other as a level (a reset or set), as in the template. ${SAMPLE_IT}`,
@@ -167,6 +167,7 @@ const REGISTER_HEADLINE: Readonly<Record<RegisterProblemKind, (w: Words) => stri
   'async-load': (w) => `${changes(w)} to a value that is not fixed when ${listed(w.clocks)} is active: ${RULE}, which loads a fixed value.`,
   'reset-polarity': (w) => `${code(resetEdge(w))} starts the reset when ${code(w.clocks[0] ?? '')} goes ${levelOf(w)}, but the \`if\` tests it ${otherLevel(w)}: ${RULE}, tested at the level its edge goes to.`,
   latch: (w) => `${w.registers} ${w.many ? 'keep their' : 'keeps its'} previous value without a clock edge. This can create a latch.`,
+  'missing-edge': (w) => `${code(w.clocks[0] ?? '')} needs \`posedge\`: without it, this block runs at both edges of the clock.`,
   feedback: (w) => `${w.registers} ${w.many ? 'feed back into themselves' : 'feeds back into itself'} without a clock edge.`,
 };
 
@@ -182,6 +183,22 @@ const REGISTER_HERE: Readonly<Record<ClockProblem, (w: Words) => string>> = {
   'reset-polarity': (w) => `Here: ${code(resetEdge(w))} needs ${code(resetTest(w))} → error.`,
 };
 
+/** A clock without `posedge`: what to write, what the simulator does now, and why the board does something else. */
+function missingEdgeText(words: Words): ConstructText {
+  const [clock, ...others] = words.clocks;
+  const lines = [
+    `Write \`always @(posedge ${clock})\`: the block then runs once per clock cycle, when the clock goes from 0 to 1.`,
+    `\`always @(${clock})\` means every change of the clock, up and down, so in the simulator the block runs twice per cycle. The FPGA builds no flip-flop from it, so ${words.registers} can behave differently on the board.`,
+  ];
+  if (others.length > 0) {
+    lines.push(`Take ${listed(others)} out of the list too. Only an asynchronous reset stays, with an edge of its own: \`always @(posedge clk or negedge rst_n)\`.`);
+  }
+  return { headline: REGISTER_HEADLINE['missing-edge'](words), explanation: lines.join('\n') };
+}
+
+const wordsOf = ({ registers, clocks, resetEdge: edge }: RegisterProblem): Words =>
+  ({ registers: registers.length === 0 ? 'This register' : listed(registers), many: registers.length > 1, clocks, resetEdge: edge });
+
 /**
  * Why no register can be built (§ 3.4), for a beginner: what is wrong and the rule in
  * one line, then in the tooltip the allowed shape, and the student's own clocks marked
@@ -191,9 +208,10 @@ const REGISTER_HERE: Readonly<Record<ClockProblem, (w: Words) => string>> = {
  * process"), and names no tool: the board may be Intel or AMD.
  */
 export function registerText(problem: RegisterProblem): ConstructText {
-  const { kind, registers, clocks } = problem;
-  const words: Words = { registers: registers.length === 0 ? 'This register' : listed(registers), many: registers.length > 1, clocks, resetEdge: problem.resetEdge };
+  const { kind } = problem;
+  const words = wordsOf(problem);
   if (kind === 'latch') return { headline: REGISTER_HEADLINE.latch(words), explanation: LATCH_FIX };
+  if (kind === 'missing-edge') return missingEdgeText(words);
   if (kind === 'feedback') {
     const explanation = `The board may update repeatedly while the simulator updates only once. For a counter, use \`always @(posedge clk)\`. ${SAMPLE_IT}`;
     return { headline: REGISTER_HEADLINE.feedback(words), explanation };

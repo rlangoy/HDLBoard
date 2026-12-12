@@ -32,6 +32,6 @@ Icarus says only `syntax error` about most of what a beginner types wrong, often
 
 ## Not covered
 
-- `always @(CLOCK_50)` without `posedge`, and a sensitivity list that lacks a signal, compile and run. Nothing is said about them.
+- A sensitivity list that lacks a signal compiles and runs. Nothing is said about it. (`always @(CLOCK_50)` without `posedge` compiles too; the design check warns about it, `impl_sim_only_warnings.md` § 3.4.)
 - Two mistakes in one statement are explained one at a time.
 - Verified with Icarus 13.0 on Windows.
