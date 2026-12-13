@@ -287,6 +287,20 @@ interface ArgumentLength {
   readonly callee: Callee;
 }
 
+/** An argument of another type than its parameter or port. */
+interface ArgumentType {
+  readonly value: string;
+  readonly valueType: string;
+  readonly formal: string;
+  readonly formalType: string;
+  readonly callee: Callee;
+}
+
+/** `parameter `a` of `f``, `port `a` of `sub``. */
+function formalOfCallee(formal: string, callee: Callee): string {
+  return `${callee.kind === 'subprogram' ? 'parameter' : 'port'} ${code(formal)} of ${code(callee.name)}`;
+}
+
 const CHECK_THE_BITS = 'check that each bit goes where you want it.';
 
 export const rangeText = {
@@ -327,7 +341,7 @@ export const rangeText = {
     return `${mismatch} For example, ${FIT_STEPS[fit.kind](fit)}: ${code(fit.code)} — ${FIT_CONSEQUENCES[fit.kind](fit)}; ${CHECK_THE_BITS}`;
   },
   argumentLength: ({ value, valueBits, formal, formalBits, callee }: ArgumentLength): string =>
-    `${code(value)} has ${bitCount(valueBits)} but ${callee.kind === 'subprogram' ? 'parameter' : 'port'} ${code(formal)} of ${code(callee.name)} has ${bitCount(formalBits)} — both need the same number of bits.`,
+    `${code(value)} has ${bitCount(valueBits)} but ${formalOfCallee(formal, callee)} has ${bitCount(formalBits)} — both need the same number of bits.`,
   /** As `argumentLength`, with one way to make the argument fit. */
   fittedArgument: (argument: ArgumentLength, fit: FittedBits & { readonly text: string }): string =>
     `${rangeText.argumentLength(argument)} For example, ${FIT_STEPS[fit.kind](fit)}: ${code(fit.text)} — ${FIT_CONSEQUENCES[fit.kind](fit)}; ${CHECK_THE_BITS}`,
@@ -360,6 +374,26 @@ export const rangeText = {
   /** On the declaration the advice points at: plain words, drawn without code font. */
   declaredHere: (name: string, typeText: string): string => `${name} is declared here: ${typeText}`,
   loopHere: (variable: string, range: string): string => `This loop runs ${variable} through ${range}`,
+};
+
+/** The advice on an argument of another type than its parameter or port (argumentTypeAdvice.ts): the types, then one of the remedies. */
+export const argumentText = {
+  otherType: ({ value, valueType, formal, formalType, callee }: ArgumentType, remedy: string): string =>
+    `${code(value)} is ${typeWithArticle(valueType)}, but ${formalOfCallee(formal, callee)} is ${typeWithArticle(formalType)} — ${remedy}`,
+  convert: (conversion: string, widenedTo: number | undefined): string =>
+    `convert it${widenedTo === undefined ? '' : `, with ${code('resize')} to ${bitCount(widenedTo)}`}: ${code(conversion)}.`,
+  unquoted: ({ value, formal, formalType, callee }: Omit<ArgumentType, 'valueType'>, written: string): string =>
+    `${capitalized(formalOfCallee(formal, callee))} is ${typeWithArticle(formalType)}, so write ${code(written)}, not ${code(value)}.`,
+  conditionAsBit: (choice: string, type: string): string => `first give a ${code(type)} signal the value ${code(choice)}, and use that signal here.`,
+  compare: (condition: string): string => `compare it: ${code(condition)}.`,
+  noConversion: (): string => 'VHDL never converts between types by itself.',
+  bitForVector: (example: string | undefined): string =>
+    example === undefined ? 'one bit is not a whole vector.' : `one bit is not a whole vector. For example, put zeros in front of it: ${code(example)}.`,
+  vectorForBit: (example: string | undefined): string => `pick one bit of it${example === undefined ? '' : `, for example ${code(example)}`}.`,
+  castOutput: (port: string, association: string): string => `${code(port)} is an output, so convert it on the port's side: ${code(association)}.`,
+  takesOnly: (kind: string, type: string): string => `only a ${kind} that is ${typeWithArticle(type)} fits here, and no conversion.`,
+  writeNumber: (bits: string | undefined, conversion: string): string => (bits === undefined ? '' : `write its bits, ${code(bits)}, or `) + `convert it: ${code(conversion)}.`,
+  writeBits: (bits: string | undefined): string => `write every bit${bits === undefined ? '' : `: ${code(bits)}`}.`,
 };
 
 /** Who needs the value: the target's name (`leds`), or `undefined` when it is not an assignment. */

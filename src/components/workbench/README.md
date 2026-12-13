@@ -1126,6 +1126,9 @@ frames; runtime `LOG` lines get none) the editor also:
   GHDL's warning `value constraints don't match target ones` gets the same advice.
   So does an argument with other bits than its parameter or port (`l3 <= f(l10);`,
   `argumentAdvice.ts`; `callArguments.ts` finds it, `formalLookup.ts` its parameter).
+  One of another type (`l3 <= f(u3);`) gets the conversion: `argumentTypeAdvice.ts`, with
+  `argumentErrors.ts` for GHDL's other lines about the same argument. `valueConversion.ts`
+  chooses the conversion, for an assigned value too.
   `assignmentValue.ts` finds the value meant in `when … else` and `with … select`;
 - names both types when the two sides of an operator differ, wherever it is (a
   condition, an index, a port map): `if antall = "111" then` gets *"`antall` is an

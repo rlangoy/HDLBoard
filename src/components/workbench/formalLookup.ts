@@ -7,15 +7,19 @@
  */
 
 import type { Callee, FormalName } from './callArguments';
-import { standardFamily, type Family } from './typeFamilies';
-import { lengthOf, type DeclaredFormal, type VhdlDeclarations } from './vhdlDeclarations';
+import { knownType, standardFamily, type Family, type KnownType } from './typeFamilies';
+import { lengthOf, type DeclaredFormal, type PortMode, type VhdlDeclarations } from './vhdlDeclarations';
 
 export interface KnownFormal {
   readonly name: string;
-  readonly bits: number;
   readonly family: Family;
-  /** Only a signal or variable, or a slice of one, fits: the call drives it, or it is a `signal` or `variable` parameter. */
-  readonly needsName: boolean;
+  /** As it is declared: a subtype has its own name. */
+  readonly type: KnownType;
+  /** Of a vector whose range is known. */
+  readonly bits?: number;
+  readonly mode: PortMode;
+  /** Only a name of one of these fits, or a slice of it: the call drives it, or it is a `signal` or `variable` parameter. */
+  readonly takesOnly?: 'signal' | 'variable';
   /** Where it is declared, when that is in the file of the call. */
   readonly declaration?: Pick<DeclaredFormal, 'line' | 'lastLine' | 'typeText'>;
 }
@@ -28,17 +32,26 @@ function formalIn(formals: readonly DeclaredFormal[], wanted: FormalName): Decla
   return formals.find(({ name }) => name.toLowerCase() === wanted.toLowerCase());
 }
 
-function knownFormal(formal: DeclaredFormal | undefined, file: VhdlDeclarations): KnownFormal | undefined {
-  const type = formal && file.typeOf(formal.typeText, formal.line);
-  const family = standardFamily(type);
-  const bits = type?.kind === 'vector' ? lengthOf(type.range) : undefined;
-  if (formal === undefined || family === undefined || bits === undefined) return undefined;
-  return { name: formal.name, bits, family, needsName: formal.mode !== 'in' || formal.takesName };
+/** A port that is driven is connected to a signal; a parameter that is, to a variable unless it says `signal`. */
+function takesOnly({ mode, written }: DeclaredFormal, { kind }: Callee): KnownFormal['takesOnly'] {
+  if (written !== undefined || mode === 'in') return written;
+  return kind === 'subprogram' ? 'variable' : 'signal';
 }
+
+function knownFormal(formal: DeclaredFormal | undefined, callee: Callee, file: VhdlDeclarations): KnownFormal | undefined {
+  const declared = formal && file.typeOf(formal.typeText, formal.line);
+  const family = standardFamily(declared);
+  const type = knownType(declared);
+  if (formal === undefined || family === undefined || type === undefined) return undefined;
+  const bits = declared?.kind === 'vector' ? lengthOf(declared.range) : undefined;
+  return { name: formal.name, family, type, bits, mode: formal.mode, takesOnly: takesOnly(formal, callee) };
+}
+
+const COMPARED = ['family', 'bits', 'mode', 'takesOnly'] as const;
 
 /** A function's declaration and its body, or two functions by one name: the same for an argument. */
 function isSameFormal(a: KnownFormal, b: KnownFormal | undefined): boolean {
-  return b !== undefined && a.bits === b.bits && a.family === b.family && a.needsName === b.needsName;
+  return b !== undefined && COMPARED.every((key) => a[key] === b[key]);
 }
 
 /**
@@ -50,7 +63,7 @@ export function formalLookup(project: () => readonly VhdlDeclarations[]): Formal
     const declaredIn = (declarations: VhdlDeclarations) =>
       declarations.interfacesOf(callee).map((formals) => {
         const formal = formalIn(formals, wanted);
-        const known = knownFormal(formal, declarations);
+        const known = knownFormal(formal, callee, declarations);
         return known && declarations === file ? { ...known, declaration: formal } : known;
       });
     const own = declaredIn(file);

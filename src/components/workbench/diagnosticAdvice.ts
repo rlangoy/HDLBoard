@@ -20,6 +20,7 @@ import { bracketLanguageOf } from './brackets/bracketLanguage';
 import { openerOf, pairBrackets, type BracketMap } from './brackets/bracketPairs';
 import type { ArgumentConversion, ValueConversion } from './conversionFix';
 import { declaredNames } from './declaredNames';
+import { withOneMessageAnArgument } from './argumentErrors';
 import { firstRevealTarget, type LocatedDiagnostic, type RunSnapshot } from './diagnosticLocation';
 import { isMuted } from './diagnosticStore';
 import { adviceText } from './diagnosticText';
@@ -988,7 +989,7 @@ const rangeError: Rule = ({ diagnostic, file, index }) => adviseRangeCheck(diagn
 /** A value of one type where another is needed. */
 const typeError: Rule = ({ diagnostic, file, index }) => {
   const text = file.lines[diagnostic.line - 1] ?? '';
-  return adviseTypeError({ ...file, message: diagnostic.message, line: diagnostic.line, text, caret: index });
+  return adviseTypeError({ ...file, message: diagnostic.message, line: diagnostic.line, text, caret: index, details: diagnostic.details });
 };
 
 /** An input port assigned: which way it goes, and the assignment the other way round. */
@@ -1048,7 +1049,7 @@ function adviseGhdlDiagnostics(located: readonly LocatedDiagnostic[], snapshot: 
   const own = ownMistakesOf(located, snapshot, entities);
   const muted = followOns(located, own);
   const project = projectOf(located, snapshot, muted, entities, own);
-  return withQuietInterpretations(withQuietRedefinitions(located)).map((diagnostic) => {
+  const advised = withQuietInterpretations(withQuietRedefinitions(located)).map((diagnostic) => {
     const file = project.files.get(diagnostic.fileId);
     if (file === undefined) return diagnostic;
     if (isRunCheck(diagnostic)) return withAdvice(diagnostic, withDeclarationLines(adviseRunCheck(diagnostic, file), diagnostic.line, file));
@@ -1060,6 +1061,7 @@ function adviseGhdlDiagnostics(located: readonly LocatedDiagnostic[], snapshot: 
     }
     return withAdvice(diagnostic, withDeclarationLines(adviceFor(placeOf(diagnostic, file), project), diagnostic.line, file));
   });
+  return withOneMessageAnArgument(advised);
 }
 
 /**

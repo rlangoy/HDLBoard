@@ -34,16 +34,15 @@ export interface ArgumentConversion extends ValueConversion {
 }
 
 /**
- * `conversion` in place of an argument on `line`. `undefined` when `written` is no longer
- * at the same place, for the same parameter or port.
+ * `conversion` in place of an argument on `line`, or of all of `y => u3`. `undefined` when
+ * `written` is no longer at the same place, for the same parameter or port.
  */
 export function convertArgument(content: string, line: number, conversion: ArgumentConversion): TextEdit | undefined {
   const { callee, formal, written, start } = conversion;
   const isStillWritten = argumentsOn(splitLines(content), line).some(
     (argument) =>
       argument.isComplete &&
-      argument.value.start === start &&
-      argument.value.text === written &&
+      [argument.value, argument.association].some((piece) => piece?.start === start && piece.text === written) &&
       argument.formal === formal &&
       argument.callee.kind === callee.kind &&
       argument.callee.name === callee.name,

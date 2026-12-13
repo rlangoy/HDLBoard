@@ -151,6 +151,12 @@ const NEW_CODE = [
   'src/components/workbench/formalLookup.ts',
   'src/components/workbench/argumentAdvice.ts',
   'src/components/workbench/argumentAdvice.test.ts',
+  // And of another type (§ 1.12).
+  'src/components/workbench/argumentErrors.ts',
+  'src/components/workbench/argumentTypeAdvice.ts',
+  'src/components/workbench/argumentTypeAdvice.test.ts',
+  'src/components/workbench/knownArgument.ts',
+  'src/components/workbench/valueConversion.ts',
   'src/components/workbench/operationFix.test.ts',
   // One side of an operator of another type, wherever it is (operandAdvice.ts).
   'src/components/workbench/operandAdvice.ts',

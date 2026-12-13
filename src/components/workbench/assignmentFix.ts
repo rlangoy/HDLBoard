@@ -84,22 +84,13 @@ export function slotFix(rewritten: Rewritten, slot: ValueSlot, place: Assignment
 }
 
 /**
- * As `slotFix`, whatever the number of bits. Only when all of the old value is on this
+ * As `slotFix`, whatever the number of bits: the advice on the next run is about those
+ * (vectorFit.ts). Only when all of the old value is on this
  * line, and the new one has the type `wanted` and calls no function the file's `use`
  * clauses rule out.
  */
-function retypedSlotFix({ text, wanted }: Rewritten, { value, isComplete, fixOf }: ValueSlot, place: AssignmentPlace): QuickFix | undefined {
+export function retypedSlotFix({ text, wanted }: Rewritten, { value, isComplete, fixOf }: ValueSlot, place: AssignmentPlace): QuickFix | undefined {
   const hasType = canBe(typeOfValue(text, place), wanted);
   const use = isComplete && hasType ? libraryUseOf(text, place) : undefined;
   return use && fixOf({ written: value.text, start: value.start, conversion: text, ...use });
-}
-
-/** `slotFix` for an assigned value. */
-export function rewriteFix(rewritten: Rewritten, assignment: ValueAssignment, place: AssignmentPlace): QuickFix | undefined {
-  return slotFix(rewritten, assignedSlot(assignment, place), place);
-}
-
-/** As `rewriteFix`, whatever the number of bits: the advice on the next run is about those (vectorFit.ts). */
-export function retypeFix(rewritten: Rewritten, assignment: ValueAssignment, place: AssignmentPlace): QuickFix | undefined {
-  return retypedSlotFix(rewritten, assignedSlot(assignment, place), place);
 }

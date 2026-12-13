@@ -26,6 +26,13 @@ export interface CallArgument {
   readonly value: Piece;
   /** Where the value ends is on the line: none of it is on the next. */
   readonly isComplete: boolean;
+  /** `a => l10`, when it is written by name and all on this line. */
+  readonly association?: Piece;
+  /**
+   * The design reads it as it starts, and a check of it that fails names this line: in a port
+   * map, or on the first line of a statement without a choice. A process may never read it.
+   */
+  readonly isReadAtStart: boolean;
 }
 
 const OPENING = /\b(?<name>\w+)\s*\(/g;
@@ -53,10 +60,26 @@ function itemsBetween(shape: string, open: number, close: number): Extent[] {
 }
 
 /** The parameter an item is for, and where its value starts; undefined for one part of it: `a(0) => x`. */
-function association(item: string, position: number): { readonly formal: FormalName; readonly valueAt: number } | undefined {
+function formalOf(item: string, position: number): { readonly formal: FormalName; readonly valueAt: number } | undefined {
   const named = NAMED.exec(item);
   if (named?.groups) return { formal: named.groups.formal, valueAt: named[0].length };
   return topLevelMatches(item, ARROW).length === 0 ? { formal: position, valueAt: 0 } : undefined;
+}
+
+const CHOICE = /\b(?:when|select|if|case)\b/i;
+/** What may be in front of the statement itself: the `begin` of the architecture, on the line before. */
+const BEFORE_STATEMENT = /^[\s\S]*\bbegin\b/i;
+
+/** Whether nothing decides if the statement reads what is at `start`, and it is on the statement's first line. */
+function isOnFirstLine(shape: string, start: number): boolean {
+  const before = shape.slice(0, start).replace(BEFORE_STATEMENT, '');
+  return !before.trimStart().includes('\n') && !CHOICE.test(shape);
+}
+
+/** The whole of `a => l10` as a piece of the line. */
+function associationOf(statement: StatementText, item: Extent, formal: FormalName): Piece | undefined {
+  const written = typeof formal === 'string' ? pieceOnLine(statement, item) : undefined;
+  return written?.isWhole ? written.piece : undefined;
 }
 
 function argumentsIn(statement: StatementText): CallArgument[] {
@@ -67,10 +90,13 @@ function argumentsIn(statement: StatementText): CallArgument[] {
     const callee = calleeAt(shape, match.groups?.name ?? '', open);
     if (close === undefined || callee === undefined) return [];
     return itemsBetween(shape, open, close).flatMap(({ start, end }, position) => {
-      const associated = association(shape.slice(start, end), position);
+      const associated = formalOf(shape.slice(start, end), position);
       if (associated === undefined) return [];
       const value = pieceOnLine(statement, { start: start + associated.valueAt, end });
-      return value === undefined ? [] : [{ callee, formal: associated.formal, value: value.piece, isComplete: value.isWhole }];
+      if (value === undefined) return [];
+      const association = associationOf(statement, { start, end }, associated.formal);
+      const isReadAtStart = callee.kind !== 'subprogram' || isOnFirstLine(shape, start);
+      return [{ callee, formal: associated.formal, value: value.piece, isComplete: value.isWhole, association, isReadAtStart }];
     });
   });
 }

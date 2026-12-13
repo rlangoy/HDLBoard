@@ -274,7 +274,7 @@ const integerAsVector: SideConversion = (from, to) => {
 };
 
 /** `text` as one operand: a calculation goes in parentheses. */
-function asOperand(text: string): string {
+export function asOperand(text: string): string {
   return parseOperations(text)?.kind === 'operand' ? text : `(${text})`;
 }
 

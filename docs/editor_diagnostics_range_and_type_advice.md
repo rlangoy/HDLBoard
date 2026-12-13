@@ -710,6 +710,51 @@ operator that a package in another file declares is counted as numeric_std's; of
 values on one line, the argument is explained first; two arguments of one line with the
 same message are shown one at a time.
 
+### 1.12 An argument of the wrong type (2026-12-13)
+
+`l3 <= f(u10);` with an `unsigned` gave the student two errors of GHDL's, and no conversion:
+`cannot match function "f" with actuals` and `can't associate "u10" with constant interface "a"`.
+Now: *"`u10` is an `unsigned`, but parameter `a` of `f` is a `std_logic_vector` — convert it:
+`std_logic_vector(u10)`. It has 10 bits, but `a` has 3."*, with a Quick Fix. The same for
+procedures and port maps, by position and by name (`argumentTypeAdvice.ts`).
+
+| The argument | Advice | Quick Fix |
+|---|---|---|
+| a vector, a number or a calculation of another type | the conversion | as for an assigned value: the same choice (`valueConversion.ts`) |
+| a single bit for a `boolean` | `sel = '1'` | yes |
+| a vector for a single bit | `l3(0)` as an example | no, the student picks the bit |
+| a single bit for a vector | `"00" & sel` as an example | no |
+| a condition for a single bit | a signal that gets `'1' when ok else '0'` first | no |
+| `5`, `'1'`, `"1"` | how it is written | no |
+| on an output port, of the same number of bits | `unsigned(y) => u3`: GHDL refuses `y => std_logic_vector(u3)` | yes, for a signal and between the types that VHDL casts |
+| on a `signal` parameter, or another output | that only a signal of that type fits | no |
+
+- **One thing at a time**, as § 1.10: when the next run is certain to read the argument, the
+  Quick Fix only converts it, and the next advice (§ 1.11) is about the bits. In a process,
+  after a `when`, or on a later line of the statement, whose failed run GHDL reports on
+  the first, it is made to fit at once.
+- **One message for one mistake** (`argumentErrors.ts`): GHDL's other lines about the same
+  argument are only in the tooltip when there is advice. Also the parameter's type, which is
+  an error of its own when the parameter is declared in another file.
+- **`f(l3 + 1)`**: the operator's Quick Fix wrote `f(to_integer(unsigned(l3)) + 1)`, still an
+  error. It now knows what the parameter needs: `f(std_logic_vector(unsigned(l3) + 1))`.
+- A type that the student's file does not say (`f(g(x))`) is read from GHDL's message, and
+  only explained.
+
+- **A sum into an `integer`**, `fi(u3 + u3)`, is only explained, as `i <= u3 + u3;` is: it may wrap
+  before it is made a number.
+
+Checked in GHDL 6.0.0: 153 calls and port maps; each Quick Fix was made until the design
+compiled and ran, or the next error was about something else.
+
+Plan review (Codex), taken: the operator's Quick Fix in a call, outputs only for something the
+design may drive, hiding only messages about the same argument, a type of the student's own is
+not a standard one, no fitting of a slice that is outside its vector, and parentheses around a
+calculation that is compared. Not taken: refusing a `natural` that may not fit its bits, as an
+assignment offers the same `to_unsigned` (§ 1.5).
+
+The code itself has had no finished Codex review: two were cut short.
+
 ## 2. How the advice is found
 
 Three pure modules read what advice needs from the source, by pattern, and give up
@@ -803,8 +848,9 @@ Where it plugs in:
   holds for every Quick Fix in this document (`lacksUseClause` in `useClauseFix.ts`).
 - **A `signed` word of a memory that is too long** (`s3 <= ram(i);`) gets no Quick Fix:
   `ram(i)(2 downto 0)` is right, but the types of such a name are not read.
-- **An argument of the wrong type**, `l3 <= f(u10);`: GHDL's `cannot match function "f" with
-  actuals` is shown as it is. So is the length of a port that a `generic map` sets.
+- **A function's result of the wrong type**, `u3 <= f(l3);`: GHDL's `can't match function call
+  with type …` is shown as it is. So are too many arguments, an overloaded function that takes
+  none of them, and the length of a port that a `generic map` sets.
 - **A concatenation or a literal of the wrong length** (`y <= a & b;`, `y <= "101";`) gets
   the numbers of bits and no Quick Fix: which part is wrong is not known.
 - **`division by 0`**: GHDL prints no place, so there is no line to mark.

@@ -56,8 +56,8 @@ export interface DeclaredObject {
 export interface DeclaredFormal {
   readonly name: string;
   readonly mode: PortMode;
-  /** A `signal` or `variable` parameter: only a name of one fits it, no expression. */
-  readonly takesName: boolean;
+  /** The word in front of a `signal` or `variable` parameter: only a name of one fits it, no expression. */
+  readonly written?: 'signal' | 'variable';
   /** 1-based. */
   readonly line: number;
   /** The line its declaration ends on. */
@@ -564,7 +564,7 @@ export class VhdlDeclarations {
 
   private formalsOf({ names, rest, named }: Readonly<Record<string, string | undefined>>, { start, end }: { readonly start: number; readonly end: number }): DeclaredFormal[] {
     const { typeText } = subtypeAndDefault(rest ?? '');
-    const formal = { mode: portModeOf(rest ?? ''), takesName: named !== undefined, line: this.lineAt(start), lastLine: this.lineAt(end), typeText };
+    const formal = { mode: portModeOf(rest ?? ''), written: named?.toLowerCase() as DeclaredFormal['written'], line: this.lineAt(start), lastLine: this.lineAt(end), typeText };
     return namesIn(names ?? '').map((name) => ({ name, ...formal }));
   }
 
