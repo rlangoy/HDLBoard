@@ -10,15 +10,17 @@
  * Measured on GHDL 6.0.0 (docs/editor_diagnostics_range_and_type_advice.md). Pure.
  */
 
-import { rewriteFix } from './assignmentFix';
+import { retypeFix, rewriteFix } from './assignmentFix';
 import type { Advice, QuickFix, Span } from './diagnosticAdvice';
 import { typeText } from './diagnosticText';
 import { adviseMismatchedSides } from './operandAdvice';
 import type { CheckedFile } from './rangeAdvice';
 import { isFamily, typeOfValue } from './operationTypes';
 import {
+  BIT_VECTOR_CONVERSIONS,
   callConversion,
   conversionBetween,
+  elementOf,
   FAMILY_NAME,
   familyOfName,
   INTEGER_BITS,
@@ -41,8 +43,18 @@ import {
   type RewriteSource,
   type RiskyNumber,
 } from './valueRewrite';
-import { boundsOf, lengthOf, type PortMode } from './vhdlDeclarations';
-import { assignmentOn, codeShape, namedParts, widthOf, withoutOuterParentheses, type Assignment } from './vhdlExpression';
+import { boundsOf, isOutside, lengthOf, type PortMode } from './vhdlDeclarations';
+import {
+  assignmentOn,
+  codeShape,
+  isRangeText,
+  lowestBits,
+  namedParts,
+  widthOf,
+  withoutOuterParentheses,
+  type Assignment,
+  type NamedPart,
+} from './vhdlExpression';
 import { tokenizeVhdlLine, type Token } from './vhdlHighlight';
 import { ARITHMETIC_OPERATORS, RELATIONAL_OPERATORS } from './vhdlOperations';
 import { isReservedWord } from './vhdlWords';
@@ -95,9 +107,16 @@ function widthText(assignment: Assignment | undefined, place: TypeErrorPlace): s
   return bits === undefined ? `${assignment.targetName}'length` : String(bits);
 }
 
-/** The lowest index of a vector, for advice that picks one bit of it. */
-function lowIndex(type: KnownType): number {
-  return boundsOf(type.range)?.low ?? 0;
+const RANGE_ENDS = /^(?<left>.+?)\s+(?:to|downto)\s+(?<right>.+)$/i;
+
+/**
+ * The lowest index of `vector`, for advice that picks one bit of it: as written when it
+ * changes, `i` of `9 downto i`, and `v'low` when its range is not known, as 0 may be outside it.
+ */
+function lowIndex(vector: string, { range }: KnownType): string {
+  const end = range?.direction === 'to' ? 'left' : 'right';
+  const low = range?.[end] ?? RANGE_ENDS.exec(range?.text ?? '')?.groups?.[end] ?? `${vector}'low`;
+  return String(low);
 }
 
 /** `5` in `bits` bits, `"00000101"`; undefined when it does not fit. */
@@ -111,6 +130,20 @@ function assignmentAround(place: TypeErrorPlace): Assignment | undefined {
   const assignment = assignmentOn(place.text);
   const inValue = assignment !== undefined && assignment.value.start <= place.caret && place.caret < assignment.value.end;
   return inValue ? assignment : undefined;
+}
+
+/** That assignment, when its target is what needs a `wanted`: in `ABC <= (others => L);` one element of it does. */
+function assignmentNeeding(wanted: Family, place: TypeErrorPlace): Assignment | undefined {
+  const assignment = assignmentAround(place);
+  const needed = assignment && typeOfValue(assignment.target.text, place)?.family;
+  return needed === undefined || needed === wanted ? assignment : undefined;
+}
+
+/** That assignment, when `written`, maybe in parentheses, is all of its value: part of a longer one (`a & b`) may need another change. */
+function assignmentOf(written: string, wanted: Family, place: TypeErrorPlace): Assignment | undefined {
+  const assignment = assignmentNeeding(wanted, place);
+  const value = withoutOuterParentheses(assignment?.value.text ?? '');
+  return value.toLowerCase() === written.toLowerCase() ? assignment : undefined;
 }
 
 // ------------------------------------------------------------ the caret's token
@@ -136,6 +169,13 @@ function tokenAt(tokens: readonly PlacedToken[], index: number): number {
   return tokens.findIndex((token) => token.start <= index && index < token.end);
 }
 
+/** The `name(…)`, of that `name` if given, whose name or `(` GHDL's caret is on. */
+function partAt(place: TypeErrorPlace, name?: string): NamedPart | undefined {
+  return namedParts(place.text).find(
+    (part) => part.name.start <= place.caret && place.caret <= part.inside.start && (name === undefined || part.name.text.toLowerCase() === name),
+  );
+}
+
 function spanOf(token: { readonly start: number; readonly end: number }): Span {
   return { start: token.start, end: token.end };
 }
@@ -143,22 +183,94 @@ function spanOf(token: { readonly start: number; readonly end: number }): Span {
 // ------------------------------------------------------------ can't match
 
 const CANT_MATCH =
-  /^can't match (?:"(?<name>[^"]+)"|(?<literal>integer literal|character literal|string literal)(?: '.')?) with type (?<type>.+)$/;
+  /^can't match (?:"(?<name>[^"]+)"|(?<part>slice|indexed name)|(?<literal>integer literal|character literal|string literal)(?: '.')?) with type (?<type>.+)$/;
+
+/** A value GHDL points at, and its type: a name, a slice (`SW(2 downto 0)`) or one element (`SW(0)`). */
+interface TypedValue {
+  readonly text: string;
+  readonly type: KnownType;
+  /** The vector to pick a bit of, when the value is a vector: `SW` of a slice of it. */
+  readonly vector: string;
+}
+
+function namedValue(name: string, place: TypeErrorPlace): TypedValue | undefined {
+  const type = typeOfName(name, place);
+  return type && { text: name, type, vector: name };
+}
+
+/** Whether a slice is one GHDL refuses whatever its type is: the other direction than its vector, or outside it. */
+function isBrokenSlice({ name, inside }: NamedPart, { declarations, line }: TypeErrorPlace): boolean {
+  const type = declarations.typeAt(name.text, line);
+  const declared = type?.kind === 'vector' ? type.range : undefined;
+  const slice = declarations.rangeOf(inside.text, line);
+  if (declared === undefined || slice === undefined) return false;
+  return slice.direction !== declared.direction || isOutside(slice, declared) === true;
+}
+
+/** The range of a slice, or of the vector an index picks: `mem(3)` has that of a word. */
+function rangeOfPart({ name, inside }: NamedPart, { declarations, line }: TypeErrorPlace): KnownType['range'] {
+  if (isRangeText(inside.text)) return declarations.rangeOf(inside.text, line);
+  const array = declarations.typeAt(name.text, line);
+  const element = array?.kind === 'vector' && array.element !== undefined ? declarations.typeOf(array.element, line) : undefined;
+  return element?.kind === 'vector' ? element.range : undefined;
+}
+
+/** `SW(2 downto 0)`, `SW(0)`: a slice has its array's type, an index one element's. */
+function partValue(part: NamedPart, place: TypeErrorPlace): TypedValue | undefined {
+  const { whole, name, inside } = part;
+  const type = typeOfValue(whole.text, place);
+  if (type === undefined || !isFamily(type.family) || isBrokenSlice(part, place)) return undefined;
+  const known = { family: type.family, name: FAMILY_NAME[type.family], range: rangeOfPart(part, place) };
+  return { text: whole.text, type: known, vector: isRangeText(inside.text) ? name.text : whole.text };
+}
+
+/** A value written as one name, a slice or one element. */
+function typedValue(text: string, place: TypeErrorPlace): TypedValue | undefined {
+  const [part] = namedParts(text);
+  if (part === undefined) return namedValue(text, place);
+  return part.whole.text === text ? partValue(part, place) : undefined;
+}
+
+/** The standard family of a value's type; undefined for a literal or a type of the student's own. */
+function typeFamilyOf(text: string, place: TypeErrorPlace): Family | undefined {
+  const family = typeOfValue(text, place)?.family;
+  return family !== undefined && isFamily(family) ? family : undefined;
+}
+
+/** `bit`, a single `from`, as a single `to`: `to_bit(L)`. As it is when they are the same. */
+function singleBitAs(bit: string, from: Family | undefined, to: Family | undefined): string {
+  const conversion = from && to && sameBitsConversion(from, to);
+  return conversion?.(bit, UNKNOWN_WIDTH) ?? bit;
+}
+
+/** The lowest bit of a vector, as an example: `SW(0)`, also of `SW(2 downto 0)`. */
+function lowestBit({ vector, type }: TypedValue): string {
+  return `${vector}(${lowIndex(vector, type)})`;
+}
+
+/** What a vector's bits are: read from one of them, as a type of the student's own may be of `bit`, else from its family (`mem(3)(0)`). */
+function bitFamilyOf(value: TypedValue, place: TypeErrorPlace): Family | undefined {
+  return typeFamilyOf(`${value.vector}(0)`, place) ?? elementOf(value.type.family);
+}
 
 /** A single bit assigned to a vector: one bit of it, or every bit. */
-function bitToVector(value: string, wanted: KnownType, assignment: Assignment): Advice {
-  const { target, operator } = assignment;
-  const oneBit = `${target.text}(${lowIndex(wanted)}) ${operator} ${value};`;
-  return { headline: typeText.bitToVector(value, target.text, oneBit, `${target.text} ${operator} (others => ${value});`) };
+function bitToVector(value: TypedValue, wanted: KnownType, place: TypeErrorPlace, { target, operator }: Assignment): Advice {
+  const targetValue = typedValue(target.text, place) ?? { text: target.text, type: wanted, vector: target.text };
+  const bit = singleBitAs(value.text, value.type.family, bitFamilyOf(targetValue, place));
+  const oneBit = `${lowestBit(targetValue)} ${operator} ${bit};`;
+  return { headline: typeText.bitToVector(value.text, target.text, oneBit, `${target.text} ${operator} (others => ${bit});`) };
 }
 
 /** A one-bit value where a vector is needed, or the other way round. */
-function bitWidthAdvice(value: string, from: KnownType, wanted: KnownType, assignment: Assignment | undefined): Advice | undefined {
+function bitWidthAdvice(value: TypedValue, wanted: KnownType, place: TypeErrorPlace): Advice | undefined {
+  const { text, type: from } = value;
+  const assignment = assignmentNeeding(wanted.family, place);
   if (ONE_BIT_FAMILIES.has(from.family) && VECTOR_FAMILIES.has(wanted.family)) {
-    return assignment === undefined ? undefined : bitToVector(value, wanted, assignment);
+    return assignment === undefined ? undefined : bitToVector(value, wanted, place, assignment);
   }
   if (VECTOR_FAMILIES.has(from.family) && ONE_BIT_FAMILIES.has(wanted.family)) {
-    return { headline: typeText.vectorToBit(value, assignment?.target.text, `${value}(${lowIndex(from)})`) };
+    const bit = singleBitAs(lowestBit(value), bitFamilyOf(value, place), wanted.family);
+    return { headline: typeText.vectorToBit(text, assignment?.target.text, bit) };
   }
   return undefined;
 }
@@ -196,57 +308,89 @@ function widenedNumber(written: string, from: KnownType, { family, bits }: Conve
   return widened && sameBitsConversion(from.family, family)?.(widened, UNKNOWN_WIDTH);
 }
 
-/** A Quick Fix for a name, and the bits it was widened to. */
-interface NameFix {
+/** A value that has to become a `to`. */
+interface WantedConversion {
+  readonly value: TypedValue;
+  /** What the conversion replaces: the value itself, or the cast around it that VHDL does not allow. */
+  readonly written: string;
+  readonly to: Family;
+}
+
+/** A Quick Fix for one value, the conversion it writes, and the bits it widens the value to. */
+interface ValueFix {
   readonly fix: QuickFix;
+  readonly conversion: string;
   readonly widenedTo?: number;
 }
 
+/** The vectors that are only bits, not numbers. */
+const LOGIC_VECTOR_FAMILIES: ReadonlySet<Family> = new Set(['logicVector', 'bitVector']);
+
 /**
- * The Quick Fix for one name, when it is the whole assigned value, maybe in
- * parentheses: part of a longer one (`a & b`) may need another change.
+ * Whether a conversion is offered before the number of bits is right: between a
+ * `std_logic_vector` and a `bit_vector`, whose bits the next run's advice fits
+ * (convertedBitsFix.ts), so that the student meets one thing at a time.
  */
-function nameFix(name: string, from: KnownType, to: Family, place: TypeErrorPlace): NameFix | undefined {
-  const assignment = assignmentAround(place);
+function isConvertedBeforeFitted(from: Family, to: Family): boolean {
+  return LOGIC_VECTOR_FAMILIES.has(from) && LOGIC_VECTOR_FAMILIES.has(to);
+}
+
+/** The Quick Fix for one value, when it is the whole assigned value. */
+function valueFix({ value, written, to }: WantedConversion, place: TypeErrorPlace): ValueFix | undefined {
+  const assignment = assignmentOf(written, to, place);
   if (assignment === undefined) return undefined;
-  const written = withoutOuterParentheses(assignment.value.text);
-  if (written.toLowerCase() !== name.toLowerCase()) return undefined;
+  const { text, type: from } = value;
   const target = { family: to, bits: widthOf(assignment.target.text, place.line, place.declarations) };
-  const widened = widenedNumber(written, from, target, place);
+  const widened = widenedNumber(text, from, target, place);
   const conversion =
     widened ??
-    sameBitsConversion(from.family, to)?.(written, UNKNOWN_WIDTH) ??
-    numberToVector(written, from, target) ??
-    vectorToNumber(written, from, target);
-  const fix = conversion === undefined ? undefined : rewriteFix({ text: conversion, wanted: to }, assignment, place);
-  return fix && { fix, ...(widened && { widenedTo: target.bits }) };
+    sameBitsConversion(from.family, to)?.(text, UNKNOWN_WIDTH) ??
+    numberToVector(text, from, target) ??
+    vectorToNumber(text, from, target);
+  if (conversion === undefined) return undefined;
+  const writeFix = isConvertedBeforeFitted(from.family, to) ? retypeFix : rewriteFix;
+  const fix = writeFix({ text: conversion, wanted: to }, assignment, place);
+  return fix && { fix, conversion, ...(widened && { widenedTo: target.bits }) };
 }
 
-/** The headline that shows the Quick Fix's conversion of a name, else `conversion`. */
-function nameHeadline(types: ConversionTypes, target: string | undefined, conversion: string, named: NameFix | undefined): string {
+/** The headline that shows the Quick Fix's conversion of a value, else `conversion`. */
+function conversionText(types: ConversionTypes, target: string | undefined, conversion: string, fixed: ValueFix | undefined): string {
   const { value, valueType, targetType } = types;
-  const { fix, widenedTo } = named ?? {};
-  if (fix?.kind !== 'convertValue' || widenedTo === undefined || target === undefined) {
+  if (fixed?.widenedTo === undefined || target === undefined) {
     return typeText.convert(value, valueType, target, targetType, conversion);
   }
-  return typeText.convertWidened({ ...types, conversion: fix.conversion, widenedTo: { target, bits: widenedTo } });
+  return typeText.convertWidened({ ...types, conversion: fixed.conversion, widenedTo: { target, bits: fixed.widenedTo } });
 }
 
-function nameAdvice(name: string, wanted: KnownType, place: TypeErrorPlace): Advice | undefined {
-  const from = typeOfName(name, place);
-  if (from === undefined || from.family === wanted.family) return undefined;
-  const assignment = assignmentAround(place);
+/** A value of one type where another is needed: the conversion to write, and its Quick Fix. */
+function valueAdvice(value: TypedValue, wanted: KnownType, place: TypeErrorPlace): Advice | undefined {
+  const { text, type: from } = value;
+  if (from.family === wanted.family) return undefined;
+  const assignment = assignmentNeeding(wanted.family, place);
   const target = assignment?.target.text;
   const targetType = typeOfName(assignment?.targetName ?? '', place);
   const shown = targetType?.family === wanted.family ? targetType : wanted;
-  const width = bitWidthAdvice(name, from, shown, assignment);
+  const width = bitWidthAdvice(value, shown, place);
   if (width !== undefined) return width;
-  const conversion = conversionBetween(from.family, wanted.family);
-  const widthArgument = widthText(assignment, place);
-  if (conversion === undefined) return { headline: typeText.noConversion(name, from.name, target, shown.name) };
-  const named = nameFix(name, from, wanted.family, place);
-  const types = { value: name, valueType: from.name, targetType: shown.name };
-  return { headline: nameHeadline(types, target, conversion(name, widthArgument), named), ...(named && { fix: named.fix }) };
+  const conversion = conversionBetween(from.family, wanted.family)?.(text, widthText(assignment, place));
+  if (conversion === undefined) return { headline: typeText.noConversion(text, from.name, target, shown.name) };
+  const fixed = valueFix({ value, written: text, to: wanted.family }, place);
+  const types = { value: text, valueType: from.name, targetType: shown.name };
+  const headline = withNotes(conversionText(types, target, conversion, fixed), otherBitsNotes(fixed?.conversion ?? conversion, assignmentOf(text, wanted.family, place), place));
+  return { headline, ...(fixed && { fix: fixed.fix }) };
+}
+
+/** What GHDL calls a `name(…)`, by what is in its parentheses. */
+function kindOfPart(part: NamedPart): string {
+  return isRangeText(part.inside.text) ? 'slice' : 'indexed name';
+}
+
+/** The slice or indexed name (`kind`) GHDL's column is in: it points at the `(`. `SW(tiny)`, with a subtype, only looks like an index. */
+function partAdvice(kind: string, wanted: KnownType, place: TypeErrorPlace): Advice | undefined {
+  const part = partAt(place);
+  const value = part && kindOfPart(part) === kind ? partValue(part, place) : undefined;
+  const advice = value && valueAdvice(value, wanted, place);
+  return part && advice && { ...advice, span: spanOf(part.whole) };
 }
 
 function integerLiteralAdvice(literal: string, wanted: KnownType, place: TypeErrorPlace): Advice | undefined {
@@ -268,7 +412,7 @@ function characterLiteralAdvice(literal: string, wanted: KnownType, place: TypeE
   if (!VECTOR_FAMILIES.has(wanted.family) || assignment === undefined) return undefined;
   const bits = widthOf(assignment.target.text, place.line, place.declarations);
   const bit = literal.slice(1, -1);
-  const written = bits === undefined || !/^[01]$/.test(bit) ? undefined : `${'0'.repeat(bits - 1)}${bit}`;
+  const written = !bits || !/^[01]$/.test(bit) ? undefined : `${'0'.repeat(bits - 1)}${bit}`;
   return { headline: typeText.characterToVector(literal, assignment.target.text, bits, written) };
 }
 
@@ -283,7 +427,11 @@ const cantMatch: TypeRule = (place) => {
   const found = CANT_MATCH.exec(place.message)?.groups;
   if (found === undefined) return undefined;
   const wanted = ghdlType(found.type);
-  if (found.name !== undefined) return nameAdvice(found.name, wanted, place);
+  if (found.part !== undefined) return partAdvice(found.part, wanted, place);
+  if (found.name !== undefined) {
+    const value = namedValue(found.name, place);
+    return value && valueAdvice(value, wanted, place);
+  }
   const tokens = tokensOf(place.text);
   const literal = tokens[tokenAt(tokens, place.caret)]?.text;
   if (literal === undefined) return undefined;
@@ -311,9 +459,6 @@ function operandsAt(place: TypeErrorPlace): { readonly left: PlacedToken; readon
   const right = tokens[at + 1];
   return isOperand(left, tokens[at]) && isOperand(right, tokens[at + 2]) ? { left, right } : undefined;
 }
-
-/** The vectors that are only bits, not numbers. */
-const LOGIC_VECTOR_FAMILIES: ReadonlySet<Family> = new Set(['logicVector', 'bitVector']);
 
 /** A vector of bits as an `unsigned`, to calculate or compare with; any other value as it is. */
 function asUnsigned(value: string, family: Family): string {
@@ -361,19 +506,28 @@ function assignedOperation(place: TypeErrorPlace): AssignedOperation | undefined
 /** `headline`, under the whole value, with the Quick Fix when the rewrite is safe. */
 function rewriteAdvice(headline: string, rewrite: Rewrite, { assignment, wanted }: AssignedOperation, place: TypeErrorPlace): Advice {
   const fix = rewrite.isSafe ? rewriteFix({ text: rewrite.text, wanted }, assignment, place) : undefined;
-  const notes = rewriteNotes(rewrite, assignment, place).map((note) => ` ${note}`);
-  return { headline: `${headline}${notes.join('')}`, span: spanOf(assignment.value), ...(fix && { fix }) };
+  return { headline: withNotes(headline, rewriteNotes(rewrite, assignment, place)), span: spanOf(assignment.value), ...(fix && { fix }) };
 }
 
 /** What the rewritten value still needs: a number numeric_std takes as it is, the target's number of bits. */
 function rewriteNotes(rewrite: Rewrite, assignment: Assignment, place: TypeErrorPlace): string[] {
-  const bits = typeOfValue(rewrite.text, place)?.bits;
-  const targetBits = widthOf(assignment.target.text, place.line, place.declarations);
-  const hasOtherBits = bits !== undefined && targetBits !== undefined && bits !== targetBits;
   return [
     ...(rewrite.riskyNumber === undefined ? [] : [riskyNumberNote(rewrite.riskyNumber)]),
-    ...(hasOtherBits ? [typeText.otherBits(bits, assignment.target.text, targetBits)] : []),
+    ...otherBitsNotes(rewrite.text, assignment, place),
   ];
+}
+
+/** Says that the converted value has another number of bits than the target, when both are known. */
+function otherBitsNotes(converted: string, assignment: Assignment | undefined, place: TypeErrorPlace): string[] {
+  const bits = typeOfValue(converted, place)?.bits;
+  const target = assignment?.target.text;
+  const targetBits = target === undefined ? undefined : widthOf(target, place.line, place.declarations);
+  if (target === undefined || bits === undefined || targetBits === undefined || bits === targetBits) return [];
+  return [typeText.otherBits(bits, target, targetBits)];
+}
+
+function withNotes(headline: string, notes: readonly string[]): string {
+  return [headline, ...notes].join(' ');
 }
 
 function riskyNumberNote(risky: RiskyNumber): string {
@@ -505,12 +659,10 @@ const noOperator: TypeRule = (place) => {
 const NO_OVERLOAD = /^no overloaded function found matching "(?<fn>\w+)"$/;
 const CLOSELY_RELATED = 'conversion allowed only between closely related types';
 
-/** The `name(…)` whose name or `(` GHDL's caret is on, with its one argument's type. */
-function callAt(place: TypeErrorPlace, name?: string): { readonly name: string; readonly argument: string; readonly span: Span } | undefined {
-  const part = namedParts(place.text).find(
-    (p) => p.name.start <= place.caret && place.caret <= p.inside.start && (name === undefined || p.name.text.toLowerCase() === name),
-  );
-  return part && { name: part.name.text, argument: part.inside.text, span: spanOf(part.whole) };
+/** The call or cast at GHDL's caret, with its one argument's type. */
+function callAt(place: TypeErrorPlace, name?: string): { readonly name: string; readonly argument: string; readonly whole: string; readonly span: Span } | undefined {
+  const part = partAt(place, name);
+  return part && { name: part.name.text, argument: part.inside.text, whole: part.whole.text, span: spanOf(part.whole) };
 }
 
 const TO_INTEGER = 'to_integer';
@@ -525,13 +677,40 @@ const noOverload: TypeRule = (place) => {
 
 const castNotAllowed: TypeRule = (place) => {
   const call = place.message === CLOSELY_RELATED ? callAt(place) : undefined;
-  const from = call && typeOfName(call.argument, place);
-  if (call === undefined || from === undefined) return undefined;
+  const value = call && typedValue(call.argument, place);
+  if (call === undefined || value === undefined) return undefined;
   const castFamily = familyOfName(call.name);
-  const conversion = conversionBetween(from.family, castFamily);
-  const width = widthText(assignmentAround(place), place);
+  const assignment = assignmentAround(place);
+  const conversion = conversionBetween(value.type.family, castFamily)?.(call.argument, widthText(assignment, place));
   if (conversion === undefined) return undefined;
-  return { headline: typeText.castNotAllowed(from.name, call.name, conversion(call.argument, width)), span: call.span };
+  const isTargetsType = assignment !== undefined && typeFamilyOf(assignment.target.text, place) === castFamily;
+  const fixed = isTargetsType ? valueFix({ value, written: call.whole, to: castFamily }, place) : undefined;
+  const shown = fixed?.conversion ?? conversion;
+  const headline = withNotes(typeText.castNotAllowed(value.type.name, call.name, shown), otherBitsNotes(shown, assignmentOf(call.whole, castFamily, place), place));
+  return { headline, span: call.span, ...(fixed && { fix: fixed.fix }) };
+};
+
+const WRONG_CONVERSION = /^(?:cannot match function "\w+" with actuals|can't match function call with type .+)$/;
+/** std_logic_1164's functions between `std_logic` and `bit`, lower case. */
+const SINGLE_BIT_CONVERSIONS: ReadonlySet<string> = new Set(['to_bit', 'to_stdulogic']);
+
+function isBitConversion(name: string): boolean {
+  const lower = name.toLowerCase();
+  return BIT_VECTOR_CONVERSIONS.has(lower) || SINGLE_BIT_CONVERSIONS.has(lower);
+}
+
+/** `ABC <= to_bit(SW);`: a conversion of the right kind, but for one bit, or the other way round. */
+const wrongConversion: TypeRule = (place) => {
+  const call = WRONG_CONVERSION.test(place.message) ? callAt(place) : undefined;
+  const value = call && isBitConversion(call.name) ? typedValue(call.argument, place) : undefined;
+  const assignment = assignmentAround(place);
+  const to = assignment && typeFamilyOf(assignment.target.text, place);
+  if (call === undefined || value === undefined || to === undefined) return undefined;
+  const fixed = valueFix({ value, written: call.whole, to }, place);
+  if (fixed === undefined) return undefined;
+  const headline = typeText.wrongConversion({ fn: call.name, value: value.text, valueType: value.type.name, targetType: FAMILY_NAME[to], conversion: fixed.conversion });
+  const notes = otherBitsNotes(fixed.conversion, assignment, place);
+  return { headline: withNotes(headline, notes), span: call.span, fix: fixed.fix };
 };
 
 // ------------------------------------------------------------ conditions and assignments
@@ -553,7 +732,7 @@ const notACondition: TypeRule = (place) => {
   if (type.family === 'integer') return advice(`if ${condition} /= 0 then`);
   if (!VECTOR_FAMILIES.has(type.family)) return undefined;
   const zeros = bits === undefined ? `(others => '0')` : `"${'0'.repeat(bits)}"`;
-  return advice(`if ${condition} /= ${zeros} then`, `if ${condition}(${lowIndex(type)}) = '1' then`);
+  return advice(`if ${condition} /= ${zeros} then`, `if ${condition}(${lowIndex(condition, type)}) = '1' then`);
 };
 
 const VARIABLE_TARGET = /^target \(variable "(?<name>\w+)"\) is not a signal$/;
@@ -584,14 +763,6 @@ function instanceEntity(place: TypeErrorPlace): string | undefined {
   return undefined;
 }
 
-/** The low bits of `actual`, as many as the port has, when it is a `downto` vector. */
-function fittingSlice(actual: string, bits: number, place: TypeErrorPlace): string | undefined {
-  const type = place.declarations.typeAt(actual, place.line);
-  const range = type?.kind === 'vector' ? type.range : undefined;
-  if (range?.direction !== 'downto' || range.right === undefined) return undefined;
-  return `${actual}(${range.right + bits - 1} downto ${range.right})`;
-}
-
 const portWidth: TypeRule = (place) => {
   if (place.message !== PORT_CONSTRAINTS) return undefined;
   const formal = /(?<formal>\w+)\s*=>\s*$/.exec(place.text.slice(0, place.caret))?.groups?.formal;
@@ -601,13 +772,13 @@ const portWidth: TypeRule = (place) => {
   const portBits = place.ports(entity, formal)?.bits;
   const actualBits = widthOf(actual, place.line, place.declarations);
   if (portBits === undefined || actualBits === undefined || portBits === actualBits) return undefined;
-  const slice = actualBits > portBits ? fittingSlice(actual, portBits, place) : undefined;
+  const slice = actualBits > portBits ? lowestBits(actual, portBits, place) : undefined;
   return { headline: typeText.portWidth(actual, actualBits, formal, entity, portBits, slice) };
 };
 
 // ------------------------------------------------------------ public
 
-const RULES: readonly TypeRule[] = [cantMatch, noOperator, noOverload, castNotAllowed, notACondition, wrongAssignment, portWidth];
+const RULES: readonly TypeRule[] = [cantMatch, noOperator, noOverload, castNotAllowed, wrongConversion, notACondition, wrongAssignment, portWidth];
 
 export function adviseTypeError(place: TypeErrorPlace): Advice | undefined {
   for (const rule of RULES) {

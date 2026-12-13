@@ -229,6 +229,20 @@ interface LengthAsNumber {
   readonly statement: string;
 }
 
+/** A converted vector of other bits than its target, and the statement that fits. */
+interface ConvertedLength extends LengthAsNumber {
+  /** What was converted: `SW` in `to_bitvector(SW)`. */
+  readonly argument: string;
+}
+
+function leftBitsAreZero(bits: number): string {
+  return bits === 1 ? 'the bit on the left becomes 0' : `the ${bits} bits on the left become 0`;
+}
+
+function lowestBitsOf(vector: string, bits: number): string {
+  return `the lowest ${bits === 1 ? 'bit' : `${bits} bits`} of ${code(vector)}`;
+}
+
 export const rangeText = {
   indexOutside: (index: number, array: string, range: string, low: number, high: number): string =>
     `Index ${index} is outside ${code(array)}, which has indexes ${range} — an index of ${code(array)} must be from ${low} to ${high}.`,
@@ -266,7 +280,14 @@ export const rangeText = {
   },
   /** As `lengthMismatch`, with the shorter `value` read as a whole number and written in the bits of `target`. */
   lengthAsNumber: ({ target, targetBits, value, valueBits, statement }: LengthAsNumber): string =>
-    `${rangeText.lengthMismatch(target, targetBits, value, valueBits)} Read ${code(value)} as a whole number with ${code('to_integer')}, and write it in ${bitCount(targetBits)} with ${code('to_unsigned')}: ${code(statement)} — the ${bitCount(targetBits - valueBits)} on the left become 0.`,
+    `${rangeText.lengthMismatch(target, targetBits, value, valueBits)} Read ${code(value)} as a whole number with ${code('to_integer')}, and write it in ${bitCount(targetBits)} with ${code('to_unsigned')}: ${code(statement)} — ${leftBitsAreZero(targetBits - valueBits)}.`,
+  /** As `lengthMismatch`, of a `to_bitvector(…)` or `to_stdlogicvector(…)`: which bits go where is the student's to decide. */
+  convertedLength: ({ target, targetBits, value, valueBits, argument, statement }: ConvertedLength): string => {
+    const isTooLong = valueBits > targetBits;
+    const step = isTooLong ? `take ${lowestBitsOf(argument, targetBits)}` : `convert it from ${valueBits} to ${bitCount(targetBits)} with ${code('resize')}`;
+    const added = isTooLong ? '' : `${leftBitsAreZero(targetBits - valueBits)}; `;
+    return `${rangeText.lengthMismatch(target, targetBits, value, valueBits)} For example, ${step}: ${code(statement)} — ${added}check that each bit goes where you want it.`;
+  },
   lengthUnknown: (target: string, bits: number, range: string): string =>
     `${code(target)} has ${bitCount(bits)} (${range}), so the value assigned to it must have exactly ${bitCount(bits)} too.`,
   numberAbove: (value: string, target: string, low: number, high: number): string =>
@@ -323,6 +344,15 @@ interface WidenedConversion {
   readonly valueType: string;
   readonly targetType: string;
   readonly widenedTo: TargetBits;
+  readonly conversion: string;
+}
+
+/** `to_bit(SW)` where a `bit_vector` is needed, and the conversion that gives one. */
+interface WrongConversion {
+  readonly fn: string;
+  readonly value: string;
+  readonly valueType: string;
+  readonly targetType: string;
   readonly conversion: string;
 }
 
@@ -428,6 +458,8 @@ export const typeText = {
   },
   needsNumericType: (fn: string, argument: string, type: string, rewritten: string): string =>
     `${code(fn)} takes an ${code('unsigned')} or a ${code('signed')}, not ${typeWithArticle(type)} — say which ${code(argument)} is: ${code(rewritten)}.`,
+  wrongConversion: ({ fn, value, valueType, targetType, conversion }: WrongConversion): string =>
+    `${code(fn)} does not make ${typeWithArticle(targetType)} of ${code(value)}, which is ${typeWithArticle(valueType)} — use ${code(conversion)}.`,
   castNotAllowed: (valueType: string, castType: string, conversion: string): string =>
     `${capitalized(typeWithArticle(valueType))} cannot be cast to ${code(castType)} — convert it: ${code(conversion)}.`,
   notACondition: (name: string, type: string, comparison: string, oneBit: string | undefined): string => {

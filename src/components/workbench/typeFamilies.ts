@@ -119,6 +119,12 @@ const SAME_BITS: Readonly<Record<string, Conversion | undefined>> = {
   'signed>bitVector': (v) => `to_bitvector(std_logic_vector(${v}))`,
 };
 
+/** std_logic_1164's functions between the two vectors that are only bits, lower case, and what each gives. */
+export const BIT_VECTOR_CONVERSIONS: ReadonlyMap<string, Family> = new Map([
+  ['to_bitvector', 'bitVector'],
+  ['to_stdlogicvector', 'logicVector'],
+]);
+
 /** Calls that change what the value means, or need a choice only the student can make. */
 const OTHER_CALLS: Readonly<Record<string, Conversion | undefined>> = {
   'integer>logicVector': (v, w) => `std_logic_vector(to_unsigned(${v}, ${w}))`,

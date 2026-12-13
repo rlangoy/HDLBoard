@@ -71,6 +71,14 @@ export function lengthOf(range: DeclaredRange | undefined): number | undefined {
   return elementCount(range.direction, range.left, range.right);
 }
 
+/** Whether a slice leaves the vector it is of; undefined when an end of either is not known. */
+export function isOutside(slice: DeclaredRange, declared: DeclaredRange): boolean | undefined {
+  const inner = boundsOf(slice);
+  const outer = boundsOf(declared);
+  if (inner === undefined || outer === undefined) return undefined;
+  return inner.low < outer.low || inner.high > outer.high;
+}
+
 /** Stands for every generic when a `generic map` sets generics by position. */
 const BY_POSITION = '';
 const GENERIC_MAP = /\bgeneric\s+map\s*\(/gi;
@@ -280,6 +288,11 @@ export class VhdlDeclarations {
     return [...this.code.matchAll(FUNCTION)].some((match) => match.groups?.name.toLowerCase() === name.toLowerCase());
   }
 
+  /** Whether the file declares a type or subtype by this name: `SW(low_bits)` is then a slice, not an index. */
+  declaresType(name: string): boolean {
+    return this.types.has(name.trim().toLowerCase());
+  }
+
   /** The objects whose declaration starts on 1-based `line`. */
   declaredOn(line: number): DeclaredObject[] {
     return this.objects.filter((object) => object.line === line);
@@ -337,7 +350,8 @@ export class VhdlDeclarations {
   rangeOf(text: string, line: number): DeclaredRange | undefined {
     const written = collapse(text).replace(TYPE_BEFORE_RANGE, '');
     const attribute = RANGE_ATTRIBUTE.exec(written)?.groups;
-    if (attribute) return this.rangeAttribute(attribute.name, attribute.attribute.toLowerCase(), line);
+    // Two declarations may name each other's range, when a nearer name hides the one VHDL means.
+    if (attribute) return this.nested(() => this.rangeAttribute(attribute.name, attribute.attribute.toLowerCase(), line));
     const parts = RANGE_TEXT.exec(written)?.groups;
     if (parts === undefined) return undefined;
     const direction = parts.direction.toLowerCase() as Direction;

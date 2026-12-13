@@ -247,13 +247,10 @@ function literalType(text: string, { line, declarations }: ValuePlace): ValueTyp
   return WHOLE_NUMBER.test(text) ? { family: 'integer' } : undefined;
 }
 
-/** `sw(leds'range)` is a slice with its ends not written out: not read here. */
-const RANGE_ATTRIBUTE = /'(?:reverse_)?range\b/i;
-
 /** A slice (`sw(3 downto 0)`) has the array's own type, an index one element's. */
 function partFamily(name: string, inside: string, { line, declarations }: ValuePlace): Family | undefined {
   const type = declarations.typeAt(name, line);
-  if (type?.kind !== 'vector' || RANGE_ATTRIBUTE.test(inside)) return undefined;
+  if (type?.kind !== 'vector' || declarations.declaresType(inside)) return undefined;
   const array = standardFamily(type);
   if (isRangeText(inside)) return array;
   if (type.element !== undefined) return standardFamily(declarations.typeOf(type.element, line));

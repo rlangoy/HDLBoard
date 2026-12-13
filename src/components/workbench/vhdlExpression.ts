@@ -7,6 +7,7 @@
  * Read by pattern; anything not understood gives `undefined`. Pure.
  */
 
+import { BIT_VECTOR_CONVERSIONS } from './typeFamilies';
 import type { VhdlDeclarations } from './vhdlDeclarations';
 import { lengthOf } from './vhdlDeclarations';
 import { tokenizeVhdlLine } from './vhdlHighlight';
@@ -175,9 +176,11 @@ export function namedParts(line: string): NamedPart[] {
   return parts;
 }
 
-/** A range written in a slice: `7 downto 4`, `lo + 3 downto lo`. */
+const RANGE_ATTRIBUTE = /^\s*\w+'(?:reverse_)?range\s*$/i;
+
+/** A range written in a slice: `7 downto 4`, `lo + 3 downto lo`, `F'range`. */
 export function isRangeText(text: string): boolean {
-  return topLevelMatches(codeShape(text), /\s(?:to|downto)\s/i).length === 1;
+  return RANGE_ATTRIBUTE.test(text) || topLevelMatches(codeShape(text), /\s(?:to|downto)\s/i).length === 1;
 }
 
 /** The names in an expression that are not reserved words: `high_index - 3` → `high_index`. */
@@ -186,7 +189,31 @@ export function namesIn(text: string): string[] {
   return [...new Set(names.map((token) => token.text).filter((name) => !isReservedWord(name)))];
 }
 
-const CONVERSIONS: ReadonlySet<string> = new Set(['std_logic_vector', 'std_ulogic_vector', 'unsigned', 'signed', 'bit_vector']);
+/** A name, or a slice of one with numbers for its ends: `SW`, `SW(9 downto 3)`. */
+const PLAIN_VECTOR = /^(?<name>\w+)(?:\s*\(\s*(?<slice>\d+\s+(?:downto|to)\s+\d+)\s*\))?$/i;
+
+/** Whether reading the value cannot fail: it is a name, or a slice whose ends do not change. */
+export function isPlainVector(text: string): boolean {
+  return PLAIN_VECTOR.test(text);
+}
+
+/** Where a value is: what its names mean there. */
+interface ExpressionPlace {
+  readonly line: number;
+  readonly declarations: VhdlDeclarations;
+}
+
+/** The `bits` lowest bits of a `downto` vector, or of a slice of one: `SW(2 downto 0)`; undefined when its ends are not known. */
+export function lowestBits(vector: string, bits: number, { line, declarations }: ExpressionPlace): string | undefined {
+  const { name = '', slice } = PLAIN_VECTOR.exec(vector)?.groups ?? {};
+  const type = declarations.typeAt(name, line);
+  if (type?.kind !== 'vector') return undefined;
+  const range = slice === undefined ? type.range : declarations.rangeOf(slice, line);
+  if (range?.direction !== 'downto' || range.right === undefined) return undefined;
+  return `${name}(${range.right + bits - 1} downto ${range.right})`;
+}
+
+const CASTS: ReadonlySet<string> = new Set(['std_logic_vector', 'std_ulogic_vector', 'unsigned', 'signed', 'bit_vector']);
 /** `to_unsigned(5, 8)`, `resize(u, 4)`: the width is the second argument. */
 const SIZED_CALLS: ReadonlySet<string> = new Set(['to_unsigned', 'to_signed', 'resize', 'to_slv']);
 const SINGLE_BIT_TYPES: ReadonlySet<string> = new Set(['std_logic', 'std_ulogic', 'bit', 'boolean']);
@@ -232,16 +259,21 @@ function nameWidth(text: string, line: number, declarations: VhdlDeclarations): 
   return type?.kind === 'scalar' && SINGLE_BIT_TYPES.has(type.name.toLowerCase()) ? 1 : undefined;
 }
 
+/** Whether a call of `name` gives as many bits as its argument has; a function of the student's own may not. */
+function keepsWidth(name: string, declarations: VhdlDeclarations): boolean {
+  return CASTS.has(name) || (BIT_VECTOR_CONVERSIONS.has(name) && !declarations.declaresFunction(name));
+}
+
 /** `std_logic_vector(x)`, `to_unsigned(5, 8)`, `a(7 downto 4)`, `mem(i)` — when the whole text is that one part. */
 function partWidth(text: string, line: number, declarations: VhdlDeclarations): number | undefined {
   const [part] = namedParts(text);
   if (part === undefined || part.whole.start !== 0 || part.whole.end !== text.length) return undefined;
   const name = part.name.text.toLowerCase();
   const args = splitTopLevel(part.inside.text, /,/);
-  if (CONVERSIONS.has(name) && args.length === 1) return widthOf(args[0], line, declarations);
+  if (args.length === 1 && keepsWidth(name, declarations)) return widthOf(args[0], line, declarations);
   if (SIZED_CALLS.has(name) && args.length === 2) return declarations.valueOf(args[1], line);
   const type = declarations.typeAt(part.name.text, line);
-  if (type?.kind !== 'vector') return undefined;
+  if (type?.kind !== 'vector' || declarations.declaresType(part.inside.text)) return undefined;
   if (isRangeText(part.inside.text)) return lengthOf(declarations.rangeOf(part.inside.text, line));
   return elementWidth(type.element, line, declarations);
 }

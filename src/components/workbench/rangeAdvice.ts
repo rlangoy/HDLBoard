@@ -16,6 +16,7 @@ import { rangeText } from './diagnosticText';
 import {
   boundsOf,
   INTEGER_HIGH,
+  isOutside,
   lengthOf,
   type DeclaredObject,
   type DeclaredRange,
@@ -26,6 +27,7 @@ import {
   assignmentOn,
   codeShape,
   isRangeText,
+  lowestBits,
   namedParts,
   namesIn,
   returnValueOn,
@@ -36,6 +38,7 @@ import {
   type NamedPart,
   type Piece,
 } from './vhdlExpression';
+import { fitConvertedBits } from './convertedBitsFix';
 import { integerRoundTrip } from './integerRoundTrip';
 import { resizedCalculation } from './valueRewrite';
 
@@ -193,17 +196,14 @@ const enumerationStep: CheckRule = (check) => {
 
 const RANGE_ENDS = /^(?<left>.+?)\s+(?:to|downto)\s+(?<right>.+)$/is;
 
-/** `v(0 to hi)` of a `downto` vector, written the way it is declared: `v(hi downto 0)`. */
+const RANGE_ATTRIBUTE = /^(?<vector>\w+)'(?<reverse>reverse_)?range$/i;
+
+/** `v(0 to hi)` of a `downto` vector, written the way it is declared: `v(hi downto 0)`; `v(w'range)` as `v(w'reverse_range)`, and back. */
 function turnedAround(part: NamedPart, direction: Direction): string {
+  const attribute = RANGE_ATTRIBUTE.exec(part.inside.text)?.groups;
+  if (attribute) return `${part.name.text}(${attribute.vector}'${attribute.reverse ? 'range' : 'reverse_range'})`;
   const ends = RANGE_ENDS.exec(part.inside.text)?.groups;
   return ends === undefined ? part.whole.text : `${part.name.text}(${ends.right} ${direction} ${ends.left})`;
-}
-
-function isOutside(slice: DeclaredRange, declared: DeclaredRange): boolean | undefined {
-  const inner = boundsOf(slice);
-  const outer = boundsOf(declared);
-  if (inner === undefined || outer === undefined) return undefined;
-  return inner.low < outer.low || inner.high > outer.high;
 }
 
 /** The names in a slice's ends that change while the design runs (not constants). */
@@ -275,10 +275,9 @@ const RESIZABLE_TYPES: ReadonlySet<string> = new Set(['unsigned', 'signed']);
 function fittingStatement(assignment: Assignment, targetBits: number, valueBits: number, check: FailedCheck): string | undefined {
   const { target, operator, value } = assignment;
   const type = check.declarations.typeAt(assignment.targetName, check.line);
-  const range = /^\w+$/.test(value.text) ? vectorRange(check, value.text) : undefined;
-  if (valueBits > targetBits && range?.direction === 'downto' && range.right !== undefined) {
-    return `${target.text} ${operator} ${value.text}(${range.right + targetBits - 1} downto ${range.right});`;
-  }
+  const isTooLongName = valueBits > targetBits && /^\w+$/.test(value.text);
+  const lowest = isTooLongName ? lowestBits(value.text, targetBits, check) : undefined;
+  if (lowest !== undefined) return `${target.text} ${operator} ${lowest};`;
   const isResizable = type?.kind === 'vector' && RESIZABLE_TYPES.has(type.name.toLowerCase());
   const resized = isResizable ? resizedCalculation({ ...check, value: value.text }, targetBits) : undefined;
   return resized && `${target.text} ${operator} ${resized};`;
@@ -323,6 +322,16 @@ function roundTripAdvice(vector: VectorAssignment, check: FailedCheck): Advice |
   return { ...lengthAdvice(vector, check, headline), fix };
 }
 
+/** A `to_bitvector` or `to_stdlogicvector` of other bits than its target: the Quick Fix takes the low ones, or fills with zeros. */
+function convertedBitsAdvice(vector: VectorAssignment, check: FailedCheck): Advice | undefined {
+  const { assignment, targetBits, valueBits } = vector;
+  if (valueBits === undefined) return undefined;
+  const fitted = fitConvertedBits(assignment, { targetBits, valueBits }, check);
+  if (fitted === undefined) return undefined;
+  const headline = rangeText.convertedLength({ ...fitted, targetBits, valueBits, target: assignment.target.text, value: assignment.value.text });
+  return { ...lengthAdvice(vector, check, headline), fix: fitted.fix };
+}
+
 /**
  * Both widths are known and differ. GHDL evaluates a slice before it compares
  * widths, so the mismatch is the failed check only when every slice on the line
@@ -337,7 +346,10 @@ const knownLengthMismatch: CheckRule = (check) => {
   const { assignment, targetBits, valueBits } = vector;
   const mayLeave = slices.find((slice) => slice.kind === 'mayLeave');
   const mismatch = (fitting?: string) => rangeText.lengthMismatch(assignment.target.text, targetBits, assignment.value.text, valueBits, fitting);
-  if (mayLeave?.kind !== 'mayLeave') return roundTripAdvice(vector, check) ?? lengthAdvice(vector, check, mismatch(fittingStatement(assignment, targetBits, valueBits, check)));
+  if (mayLeave?.kind !== 'mayLeave') {
+    const withFix = roundTripAdvice(vector, check) ?? convertedBitsAdvice(vector, check);
+    return withFix ?? lengthAdvice(vector, check, mismatch(fittingStatement(assignment, targetBits, valueBits, check)));
+  }
   const { part, range, names } = mayLeave;
   const alsoSlice = rangeText.sliceMustAlsoStayInside(part.whole.text, part.name.text, range, names);
   return lengthAdvice(vector, check, `${mismatch()} ${alsoSlice}`);

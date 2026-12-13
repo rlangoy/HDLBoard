@@ -1116,7 +1116,12 @@ frames; runtime `LOG` lines get none) the editor also:
   (`std_logic_vector(to_unsigned(to_integer(unsigned(SW(9 downto 3))), 10))`,
   `integerRoundTrip.ts`).
   Only for an assignment whose value ends on its line, and not when the new value
-  still has another number of bits than the target (the message then says so);
+  still has another number of bits than the target (the message then says so).
+  Between `std_logic_vector` and `bit_vector` that goes in two steps: `ABC <= SW;` gets
+  `to_bitvector(SW)` whatever the widths, and when the run then stops,
+  `convertedBitsFix.ts` offers the low bits (`to_bitvector(SW(2 downto 0))`) or
+  the value made as long as the target
+  (`std_logic_vector(resize(unsigned(to_stdlogicvector(F)), 10))`);
 - names both types when the two sides of an operator differ, wherever it is (a
   condition, an index, a port map): `if antall = "111" then` gets *"`antall` is an
   `integer` but `"111"` is a bit string — `=` needs two values of the same type, so

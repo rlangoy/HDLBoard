@@ -22,7 +22,6 @@ const DESIGN = [
   '  signal word32 : std_logic_vector(31 downto 0);',
   '  signal up : std_logic_vector(0 to 6);',
   '  signal plain : std_ulogic_vector(9 downto 0);',
-  '  signal bits : bit_vector(9 downto 0);',
   '  signal sized : std_logic_vector(N - 1 downto 0);',
   '  signal i : integer;',
   'begin',
@@ -121,10 +120,6 @@ describe('no Quick Fix', () => {
 
   test('for a value in parentheses, which a student does not write here', () => {
     expect(runAdvice('    LEDR <= (SW(9 downto 3));').fixed).toBeUndefined();
-  });
-
-  test('for a bit_vector target', () => {
-    expect(runAdvice('    bits <= to_bitvector(SW(3 downto 0));').fixed).toBeUndefined();
   });
 
   test('for a conditional assignment', () => {

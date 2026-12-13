@@ -140,6 +140,8 @@ const NEW_CODE = [
   'src/components/workbench/operationTypes.test.ts',
   'src/components/workbench/valueRewrite.ts',
   'src/components/workbench/assignmentFix.ts',
+  'src/components/workbench/convertedBitsFix.ts',
+  'src/components/workbench/convertedBitsFix.test.ts',
   'src/components/workbench/integerRoundTrip.ts',
   'src/components/workbench/integerRoundTrip.test.ts',
   'src/components/workbench/operationFix.test.ts',
