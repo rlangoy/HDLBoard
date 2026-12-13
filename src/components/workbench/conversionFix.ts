@@ -9,6 +9,7 @@
  */
 
 import { assignedValuesOn } from './assignmentValue';
+import { argumentsOn, type Callee, type FormalName } from './callArguments';
 import { offsetOfLine } from './diagnosticLocation';
 import { joinEdits, splitLines, type TextEdit } from './textLines';
 import { addUseClause } from './useClauseFix';
@@ -26,13 +27,37 @@ export interface ValueConversion {
   readonly pkg?: VhdlPackage;
 }
 
+/** An argument, and what it goes to. */
+export interface ArgumentConversion extends ValueConversion {
+  readonly callee: Callee;
+  readonly formal: FormalName;
+}
+
+/**
+ * `conversion` in place of an argument on `line`. `undefined` when `written` is no longer
+ * at the same place, for the same parameter or port.
+ */
+export function convertArgument(content: string, line: number, conversion: ArgumentConversion): TextEdit | undefined {
+  const { callee, formal, written, start } = conversion;
+  const isStillWritten = argumentsOn(splitLines(content), line).some(
+    (argument) =>
+      argument.isComplete &&
+      argument.value.start === start &&
+      argument.value.text === written &&
+      argument.formal === formal &&
+      argument.callee.kind === callee.kind &&
+      argument.callee.name === callee.name,
+  );
+  return isStillWritten ? replaced(content, line, conversion) : undefined;
+}
+
 /**
  * `conversion` in place of a value assigned on `line`. `undefined` when the value
  * `written` is no longer at the same place, assigned to the same target.
  */
 export function convertValue(content: string, line: number, conversion: ValueConversion): TextEdit | undefined {
   const isStillWritten = assignedValuesOn(splitLines(content), line).some(
-    ({ target, value }) => target.text === conversion.target && value.start === conversion.start && value.text === conversion.written,
+    ({ target, value, isComplete }) => isComplete && target.text === conversion.target && value.start === conversion.start && value.text === conversion.written,
   );
   return isStillWritten ? replaced(content, line, conversion) : undefined;
 }

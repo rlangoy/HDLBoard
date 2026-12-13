@@ -44,12 +44,11 @@ import {
   type RewriteSource,
   type RiskyNumber,
 } from './valueRewrite';
-import { boundsOf, isOutside, lengthOf, type PortMode } from './vhdlDeclarations';
+import { boundsOf, isOutside, lengthOf } from './vhdlDeclarations';
 import {
   assignmentOn,
   codeShape,
   isRangeText,
-  lowestBits,
   namedParts,
   widthOf,
   withoutOuterParentheses,
@@ -61,14 +60,6 @@ import { bitsOfValue, fitVector, type FittedVector } from './vectorFit';
 import { ARITHMETIC_OPERATORS, RELATIONAL_OPERATORS } from './vhdlOperations';
 import { isReservedWord } from './vhdlWords';
 
-/** A port of an entity in the project: a port map's widths, and which way it goes. */
-export interface DeclaredPort {
-  readonly bits?: number;
-  readonly mode?: PortMode;
-}
-
-export type PortLookup = (entity: string, port: string) => DeclaredPort | undefined;
-
 /** A GHDL type error at a column, in a file of the project. */
 export interface TypeErrorPlace extends CheckedFile {
   readonly message: string;
@@ -77,7 +68,6 @@ export interface TypeErrorPlace extends CheckedFile {
   readonly text: string;
   /** The character GHDL's column points at. */
   readonly caret: number;
-  readonly ports: PortLookup;
 }
 
 type TypeRule = (place: TypeErrorPlace) => Advice | undefined;
@@ -788,37 +778,9 @@ const wrongAssignment: TypeRule = (place) => {
   return target === undefined ? undefined : { headline: typeText.signalWithColon(target) };
 };
 
-// ------------------------------------------------------------ port maps
-
-const PORT_CONSTRAINTS = "actual constraints don't match formal ones";
-const INSTANCE = /\b\w+\s*:\s*(?:entity\s+\w+\.)?(?<entity>\w+)(?:\s*\(\w+\))?\s*(?:generic|port)\s+map\b/i;
-/** Instances whose `port map` spreads over more lines than this are not looked up. */
-const MAX_INSTANCE_LINES = 20;
-
-function instanceEntity(place: TypeErrorPlace): string | undefined {
-  for (let line = place.line; line >= Math.max(1, place.line - MAX_INSTANCE_LINES); line--) {
-    const entity = INSTANCE.exec(codeShape(place.lines[line - 1]))?.groups?.entity;
-    if (entity !== undefined) return entity;
-  }
-  return undefined;
-}
-
-const portWidth: TypeRule = (place) => {
-  if (place.message !== PORT_CONSTRAINTS) return undefined;
-  const formal = /(?<formal>\w+)\s*=>\s*$/.exec(place.text.slice(0, place.caret))?.groups?.formal;
-  const actual = /^\w+/.exec(place.text.slice(place.caret))?.[0];
-  const entity = instanceEntity(place);
-  if (formal === undefined || actual === undefined || entity === undefined) return undefined;
-  const portBits = place.ports(entity, formal)?.bits;
-  const actualBits = widthOf(actual, place.line, place.declarations);
-  if (portBits === undefined || actualBits === undefined || portBits === actualBits) return undefined;
-  const slice = actualBits > portBits ? lowestBits(actual, portBits, place) : undefined;
-  return { headline: typeText.portWidth(actual, actualBits, formal, entity, portBits, slice) };
-};
-
 // ------------------------------------------------------------ public
 
-const RULES: readonly TypeRule[] = [cantMatch, noOperator, noOverload, castNotAllowed, wrongConversion, notACondition, wrongAssignment, portWidth];
+const RULES: readonly TypeRule[] = [cantMatch, noOperator, noOverload, castNotAllowed, wrongConversion, notACondition, wrongAssignment];
 
 export function adviseTypeError(place: TypeErrorPlace): Advice | undefined {
   for (const rule of RULES) {

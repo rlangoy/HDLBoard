@@ -46,6 +46,8 @@ export interface NamedPart {
 }
 
 const FILLER = '_';
+/** VHDL-2008's `/* … *\/`, which the tokens leave as code, as far as it is on the line. */
+const BLOCK_COMMENT = /\/\*.*?(?:\*\/|$)/g;
 
 /**
  * The line with its comment blanked and every literal's contents filled, the same
@@ -58,7 +60,8 @@ export function codeShape(line: string): string {
       if (type === 'string') return `${text[0]}${FILLER.repeat(text.length - 2)}${text[text.length - 1]}`;
       return text;
     })
-    .join('');
+    .join('')
+    .replace(BLOCK_COMMENT, (comment) => ' '.repeat(comment.length));
 }
 
 function pieceOf(line: string, start: number, end: number): Piece {
@@ -238,8 +241,11 @@ const ADDING = /[+-]/;
 export function widthOf(text: string, line: number, declarations: VhdlDeclarations): number | undefined {
   const expression = withoutOuterParentheses(text);
   const concatenated = splitTopLevel(expression, /&/);
+  if (concatenated.length > 1 && declarations.declaresOperator('&')) return undefined;
   if (concatenated.length > 1) return sumOf(concatenated.map((part) => widthOf(part, line, declarations)));
   const added = splitTopLevel(expression, ADDING);
+  // A `+` of the student's own may give the carry too.
+  if (added.length > 1 && ['+', '-'].some((operator) => declarations.declaresOperator(operator))) return undefined;
   if (added.length > 1) return widestOf(added, line, declarations);
   return literalWidth(expression) ?? nameWidth(expression, line, declarations) ?? partWidth(expression, line, declarations);
 }

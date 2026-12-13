@@ -656,6 +656,60 @@ declaration it was worked out from was changed (`declarationLines`); an `alias` 
 first (`quickFixOf`); a warning without advice that got another's; and the start value of
 another declaration on the line.
 
+### 1.11 An argument of the wrong length (2026-12-13)
+
+`l3 <= f(l10);`, with `function f (a : std_logic_vector(2 downto 0))`, showed GHDL's
+`actual constraints don't match formal ones` as it is. GHDL has three errors for this:
+
+| The argument | GHDL 6.0.0 | Before |
+|---|---|---|
+| a name, a slice or a literal, of a function, a procedure or a port map | `actual constraints don't match formal ones` at the argument | raw; for a port by name a message without a Quick Fix |
+| with a conversion or an operator, of a subprogram: `f(std_logic_vector(u10))` | `bound check failure` (run), no column | **wrong**: that `l3` needs 3 bits |
+| the same, of a port map | `mismatching vector length; got 10, expect 3` (as the run starts) | raw |
+
+All three now say what both have, and get the Quick Fixes of § 1.10: *"`l10` has 10 bits
+but parameter `a` of `f` has 3 bits — both need the same number of bits. For example,
+take the lowest 3 bits of `l10`: `l10(2 downto 0)` — the other 7 bits are left out …"*
+
+- **Which argument** (`callArguments.ts`): by position or by name, in a call in another
+  call, in a port map over several lines. A part of a port (`a(0) => x`) is skipped.
+- **Which parameter** (`formalLookup.ts`): in the file itself, else in any file of the
+  project, so a function in a package too. Declarations of the same name that disagree on
+  the bits, the type or the mode give no advice.
+- **For a failed run**, without a column, the first argument that is *certain* to have other
+  bits, before the rules about the target. A slice that may have left its vector is named
+  next to it, as in § 1.10 (`besideSlices`).
+- **An output, or a `signal` parameter**, takes only a signal: a longer one gets a slice, a
+  shorter one the explanation and no Quick Fix.
+- **The Quick Fix** (`convertArgument`) is made only while the same argument goes to the same
+  parameter. `assignmentFix.ts` and `vectorFit.ts` now write to a *slot* (`ValueSlot`), an
+  assigned value or an argument, with the same checks.
+- A literal gets two errors from GHDL, and is explained once (`withoutRepeats`).
+
+Checked in GHDL 6.0.0: 39 calls, procedure calls and port maps; each Quick Fix was made
+until the design ran.
+
+Plan review (Codex): the Quick Fix has to check what is called, declarations have to agree
+on more than the bits, a moving slice, one lookup for both ways errors arrive, a part of a
+port, an argument over two lines, and the two errors on a literal. Taken. Not taken: zeros
+in front instead of the round trip through an `integer`, as § 1.6 is the teacher's choice.
+
+Code review (Codex), all fixed: an entity instance got the ports of a component by the same
+name; `entity work.sub` at the start of a line was taken for a new design unit, and the
+`use` clause put there; an operator the student declares (`function "+"`) was counted as
+numeric_std's, also in the older advice; a changed constant in the parameter's type, or an
+argument that now goes on on the next line, left an old Quick Fix; `work.tools.f(x)` was
+looked up as the file's own `f` (it is now left as it is); a parameter named `signal_in`;
+and two other errors with the same advice became one. Second
+round, fixed: a `variable` parameter takes no expression either; a parameter's type on the
+next line; a call in a `/* … */` on the line.
+
+Known limits, all rare: a Quick Fix stays when the function is changed in *another* file
+after the run; a function declared inside another process goes before one from a package; an
+operator that a package in another file declares is counted as numeric_std's; of two failed
+values on one line, the argument is explained first; two arguments of one line with the
+same message are shown one at a time.
+
 ## 2. How the advice is found
 
 Three pure modules read what advice needs from the source, by pattern, and give up
@@ -749,8 +803,8 @@ Where it plugs in:
   holds for every Quick Fix in this document (`lacksUseClause` in `useClauseFix.ts`).
 - **A `signed` word of a memory that is too long** (`s3 <= ram(i);`) gets no Quick Fix:
   `ram(i)(2 downto 0)` is right, but the types of such a name are not read.
-- **An argument of the wrong length**, `l3 <= f(l10);`: GHDL's `actual constraints don't match
-  formal ones` is shown as it is.
+- **An argument of the wrong type**, `l3 <= f(u10);`: GHDL's `cannot match function "f" with
+  actuals` is shown as it is. So is the length of a port that a `generic map` sets.
 - **A concatenation or a literal of the wrong length** (`y <= a & b;`, `y <= "101";`) gets
   the numbers of bits and no Quick Fix: which part is wrong is not known.
 - **`division by 0`**: GHDL prints no place, so there is no line to mark.

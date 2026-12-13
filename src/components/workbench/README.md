@@ -1124,6 +1124,8 @@ frames; runtime `LOG` lines get none) the editor also:
   (`std_logic_vector(resize(unsigned(to_stdlogicvector(F)), 10))`). In a process, or
   for one of several values, both are done at once, as the next run may not get there.
   GHDL's warning `value constraints don't match target ones` gets the same advice.
+  So does an argument with other bits than its parameter or port (`l3 <= f(l10);`,
+  `argumentAdvice.ts`; `callArguments.ts` finds it, `formalLookup.ts` its parameter).
   `assignmentValue.ts` finds the value meant in `when … else` and `with … select`;
 - names both types when the two sides of an operator differ, wherever it is (a
   condition, an index, a port map): `if antall = "111" then` gets *"`antall` is an

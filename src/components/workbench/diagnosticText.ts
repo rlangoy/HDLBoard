@@ -8,6 +8,7 @@
  * docs/editor_diagnostics_improvement_plan.md § 4.9). Pure.
  */
 
+import type { Callee } from './callArguments';
 import {
   byDisplayOrder,
   countSeverities,
@@ -277,6 +278,15 @@ const FIT_CONSEQUENCES: Readonly<Record<FitKind, (fit: FittedBits) => string>> =
   zerosInFront: addedBitsAreZero,
 };
 
+/** An argument, and the parameter or port it goes to. */
+interface ArgumentLength {
+  readonly value: string;
+  readonly valueBits: number;
+  readonly formal: string;
+  readonly formalBits: number;
+  readonly callee: Callee;
+}
+
 const CHECK_THE_BITS = 'check that each bit goes where you want it.';
 
 export const rangeText = {
@@ -316,6 +326,11 @@ export const rangeText = {
     const mismatch = rangeText.lengthMismatch(fit.target, fit.targetBits, fit.value, fit.valueBits);
     return `${mismatch} For example, ${FIT_STEPS[fit.kind](fit)}: ${code(fit.code)} — ${FIT_CONSEQUENCES[fit.kind](fit)}; ${CHECK_THE_BITS}`;
   },
+  argumentLength: ({ value, valueBits, formal, formalBits, callee }: ArgumentLength): string =>
+    `${code(value)} has ${bitCount(valueBits)} but ${callee.kind === 'subprogram' ? 'parameter' : 'port'} ${code(formal)} of ${code(callee.name)} has ${bitCount(formalBits)} — both need the same number of bits.`,
+  /** As `argumentLength`, with one way to make the argument fit. */
+  fittedArgument: (argument: ArgumentLength, fit: FittedBits & { readonly text: string }): string =>
+    `${rangeText.argumentLength(argument)} For example, ${FIT_STEPS[fit.kind](fit)}: ${code(fit.text)} — ${FIT_CONSEQUENCES[fit.kind](fit)}; ${CHECK_THE_BITS}`,
   /** After a conversion that also makes the value fit `target`. */
   fittedToo: (fit: FittedBits, target: string): string =>
     `${code(fit.vector)} has ${bitCount(fit.valueBits)}, but ${code(target)} has ${fit.targetBits}, so ${FIT_CONSEQUENCES[fit.kind](fit)} — ${CHECK_THE_BITS}`,
@@ -503,10 +518,6 @@ export const typeText = {
   variableWithArrow: (name: string): string => `${code(name)} is a variable: assign it with ${code(':=')}, not ${code('<=')}.`,
   signalWithColon: (name: string): string =>
     `${code(name)} is a signal: assign it with ${code('<=')} — ${code(':=')} is only for variables.`,
-  portWidth: (actual: string, actualBits: number, port: string, entity: string, portBits: number, slice: string | undefined): string => {
-    const fix = slice === undefined ? `connect ${bitCount(portBits)}` : `connect ${bitCount(portBits)}, for example ${code(slice)}`;
-    return `${code(actual)} has ${bitCount(actualBits)}, but port ${code(port)} of ${code(entity)} has ${bitCount(portBits)} — ${fix}.`;
-  },
 };
 
 /** A port assigned that the design may only read (portModeAdvice.ts). */
@@ -628,6 +639,7 @@ export function quickFixTitle(fix: QuickFix): string {
     case 'replaceEntityName':
       return `Replace with ${code(fix.entity)}`;
     case 'convertValue':
+    case 'convertArgument':
     case 'convertOperand':
       // Both do not fit on the button; the message above it shows the conversion.
       return fix.pkg === undefined ? `Replace with ${code(fix.conversion)}` : `Convert it and add ${code(useClauseText(fix.pkg))}`;

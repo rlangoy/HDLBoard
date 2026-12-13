@@ -2,18 +2,19 @@
 // Copyright (C) 2026 Rune Langøy
 
 /**
- * The Quick Fix that writes a new value in place of an assigned one, with the
- * `use` clause it needs: shared by the advice on type errors (typeAdvice.ts) and
- * on failed range checks (rangeAdvice.ts). The `use` clause check is shared with
+ * The Quick Fix that writes a new value in place of an assigned one, or of an argument,
+ * with the `use` clause it needs: shared by the advice on type errors (typeAdvice.ts),
+ * on failed range checks (rangeAdvice.ts) and on arguments (argumentAdvice.ts). The `use` clause check is shared with
  * the Quick Fix that converts one side of an operator (operandAdvice.ts). Pure.
  */
 
+import type { ValueConversion } from './conversionFix';
 import type { QuickFix } from './diagnosticAdvice';
 import { canBe, mayHaveSameBits, typeOfValue } from './operationTypes';
 import type { Family } from './typeFamilies';
 import { lacksUseClause, mayUseName } from './useClauseFix';
 import type { VhdlDeclarations } from './vhdlDeclarations';
-import { namedParts, widthOf, type ValueAssignment } from './vhdlExpression';
+import { namedParts, widthOf, type Piece, type ValueAssignment } from './vhdlExpression';
 import { isSamePackage, packageDeclaring, type VhdlPackage } from './vhdlPackages';
 
 /** A line, in its file. */
@@ -28,6 +29,21 @@ export interface AssignmentPlace {
 export interface Rewritten {
   readonly text: string;
   readonly wanted: Family;
+}
+
+/** A value that can be written anew: an assigned one, or an argument. */
+export interface ValueSlot {
+  readonly value: Piece;
+  /** All of the value is on this line. */
+  readonly isComplete: boolean;
+  /** The number of bits that is needed, when known. */
+  readonly bits?: number;
+  readonly fixOf: (conversion: ValueConversion) => QuickFix;
+}
+
+export function assignedSlot({ target, value, isComplete }: ValueAssignment, { line, declarations }: AssignmentPlace): ValueSlot {
+  const bits = widthOf(target.text, line, declarations);
+  return { value, isComplete, bits, fixOf: (conversion) => ({ kind: 'convertValue', target: target.text, ...conversion }) };
 }
 
 /** The library functions `value` calls, each with its package. */
@@ -58,24 +74,32 @@ export function libraryUseOf(code: string, { lines, line }: AssignmentPlace): Li
 }
 
 /**
- * The Quick Fix that writes `rewritten.text` as the assigned value, with the `use` clause
- * it needs. Only when the new value has no other number of bits than the target when
- * both are known, and `retypeFix` can write it.
+ * The Quick Fix that writes `rewritten.text` in `slot`, with the `use` clause it needs.
+ * Only when the new value has no other number of bits than is needed when both are
+ * known, and `retypedSlotFix` can write it.
  */
-export function rewriteFix(rewritten: Rewritten, assignment: ValueAssignment, place: AssignmentPlace): QuickFix | undefined {
+export function slotFix(rewritten: Rewritten, slot: ValueSlot, place: AssignmentPlace): QuickFix | undefined {
   const bits = typeOfValue(rewritten.text, place)?.bits;
-  const targetBits = widthOf(assignment.target.text, place.line, place.declarations);
-  return mayHaveSameBits(bits, targetBits) ? retypeFix(rewritten, assignment, place) : undefined;
+  return mayHaveSameBits(bits, slot.bits) ? retypedSlotFix(rewritten, slot, place) : undefined;
 }
 
 /**
- * As `rewriteFix`, whatever the number of bits: the advice on the next run is about those
- * (vectorFit.ts). Only when all of the old value is on this line, and the new one
- * has the type `wanted` and calls no function the file's `use` clauses rule out.
+ * As `slotFix`, whatever the number of bits. Only when all of the old value is on this
+ * line, and the new one has the type `wanted` and calls no function the file's `use`
+ * clauses rule out.
  */
-export function retypeFix({ text: rewritten, wanted }: Rewritten, assignment: ValueAssignment, place: AssignmentPlace): QuickFix | undefined {
-  const { target, value, isComplete } = assignment;
-  const hasType = canBe(typeOfValue(rewritten, place), wanted);
-  const use = isComplete && hasType ? libraryUseOf(rewritten, place) : undefined;
-  return use && { kind: 'convertValue', target: target.text, written: value.text, start: value.start, conversion: rewritten, ...use };
+function retypedSlotFix({ text, wanted }: Rewritten, { value, isComplete, fixOf }: ValueSlot, place: AssignmentPlace): QuickFix | undefined {
+  const hasType = canBe(typeOfValue(text, place), wanted);
+  const use = isComplete && hasType ? libraryUseOf(text, place) : undefined;
+  return use && fixOf({ written: value.text, start: value.start, conversion: text, ...use });
+}
+
+/** `slotFix` for an assigned value. */
+export function rewriteFix(rewritten: Rewritten, assignment: ValueAssignment, place: AssignmentPlace): QuickFix | undefined {
+  return slotFix(rewritten, assignedSlot(assignment, place), place);
+}
+
+/** As `rewriteFix`, whatever the number of bits: the advice on the next run is about those (vectorFit.ts). */
+export function retypeFix(rewritten: Rewritten, assignment: ValueAssignment, place: AssignmentPlace): QuickFix | undefined {
+  return retypedSlotFix(rewritten, assignedSlot(assignment, place), place);
 }

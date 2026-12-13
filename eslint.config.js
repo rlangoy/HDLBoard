@@ -145,6 +145,12 @@ const NEW_CODE = [
   'src/components/workbench/assignmentValue.ts',
   'src/components/workbench/assignmentValue.test.ts',
   'src/components/workbench/statementText.ts',
+  // An argument with other bits than its parameter or port (§ 1.11).
+  'src/components/workbench/callArguments.ts',
+  'src/components/workbench/callArguments.test.ts',
+  'src/components/workbench/formalLookup.ts',
+  'src/components/workbench/argumentAdvice.ts',
+  'src/components/workbench/argumentAdvice.test.ts',
   'src/components/workbench/operationFix.test.ts',
   // One side of an operator of another type, wherever it is (operandAdvice.ts).
   'src/components/workbench/operandAdvice.ts',

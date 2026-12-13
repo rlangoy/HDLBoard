@@ -288,6 +288,8 @@ export function typeOfExpression(expression: Expression, text: string, place: Va
     const operand = withoutOuterParentheses(text.slice(expression.start, expression.end));
     return literalType(operand, place) ?? nameType(operand, place);
   }
+  // What an operator of the student's own gives, its declaration says.
+  if (place.declarations.declaresOperator(expression.operator)) return undefined;
   const [first, second] = expression.operands.map((operand) => typeOfExpression(operand, text, place));
   if (first === undefined) return undefined;
   if (expression.operands.length === 1) return unaryType(expression.operator, first);
