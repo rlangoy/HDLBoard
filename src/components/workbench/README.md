@@ -1114,14 +1114,17 @@ frames; runtime `LOG` lines get none) the editor also:
   A shorter `std_logic_vector` into a longer one stops the run with `bound check
   failure`; its advice offers the round trip through an `integer`
   (`std_logic_vector(to_unsigned(to_integer(unsigned(SW(9 downto 3))), 10))`,
-  `integerRoundTrip.ts`).
+  `vectorFit.ts`).
   Only for an assignment whose value ends on its line, and not when the new value
   still has another number of bits than the target (the message then says so).
-  Between `std_logic_vector` and `bit_vector` that goes in two steps: `ABC <= SW;` gets
+  Between vectors of other lengths that goes in two steps: `ABC <= SW;` gets
   `to_bitvector(SW)` whatever the widths, and when the run then stops,
-  `convertedBitsFix.ts` offers the low bits (`to_bitvector(SW(2 downto 0))`) or
+  `vectorFit.ts` offers the low bits (`to_bitvector(SW(2 downto 0))`) or
   the value made as long as the target
-  (`std_logic_vector(resize(unsigned(to_stdlogicvector(F)), 10))`);
+  (`std_logic_vector(resize(unsigned(to_stdlogicvector(F)), 10))`). In a process, or
+  for one of several values, both are done at once, as the next run may not get there.
+  GHDL's warning `value constraints don't match target ones` gets the same advice.
+  `assignmentValue.ts` finds the value meant in `when … else` and `with … select`;
 - names both types when the two sides of an operator differ, wherever it is (a
   condition, an index, a port map): `if antall = "111" then` gets *"`antall` is an
   `integer` but `"111"` is a bit string — `=` needs two values of the same type, so

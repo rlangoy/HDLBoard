@@ -27,20 +27,19 @@ import {
   assignmentOn,
   codeShape,
   isRangeText,
-  lowestBits,
   namedParts,
   namesIn,
   returnValueOn,
   widthOf,
   splitTopLevel,
   withoutOuterParentheses,
-  type Assignment,
   type NamedPart,
   type Piece,
+  type ValueAssignment,
 } from './vhdlExpression';
-import { fitConvertedBits } from './convertedBitsFix';
-import { integerRoundTrip } from './integerRoundTrip';
-import { resizedCalculation } from './valueRewrite';
+import { assignedValuesOn, type AssignedValue } from './assignmentValue';
+import { isFamily, typeOfValue } from './operationTypes';
+import { bitsOfValue, fitVector } from './vectorFit';
 
 /** The file a check failed in, read once for all its errors. */
 export interface CheckedFile {
@@ -68,6 +67,10 @@ const INITIAL_OUT_OF_RANGE = /^out of bound expression$/;
 /** Analysis of `word(0 to 3)` when `word` is `7 downto 0`. */
 const SLICE_DIRECTION = /^direction of the range mismatch$/;
 const STRING_LENGTH = /^string length does not match /;
+/** GHDL's warning at analysis, for `<=` and for `:=`: the run stops if it ever assigns the value. */
+const OTHER_LENGTH = /^(?:value|expression) constraints don't match target ones(?: \[-Wruntime-error\])?$/;
+/** The same, of a declaration's value: `signal a : bit_vector(2 downto 0) := LONGER;`. */
+const OTHER_INITIAL_LENGTH = /^default value constraints don't match object type ones(?: \[-Wruntime-error\])?$/;
 
 function spanOf(piece: Piece): Span {
   return { start: piece.start, end: piece.end };
@@ -269,42 +272,53 @@ const sliceOutOfRange: CheckRule = (check) => sliceVerdicts(check)[0]?.advice;
 
 // ------------------------------------------------------------ lengths
 
-const RESIZABLE_TYPES: ReadonlySet<string> = new Set(['unsigned', 'signed']);
-
-/** A statement that would fit, for the advice to show: the low bits of a wider vector, or `resize`. */
-function fittingStatement(assignment: Assignment, targetBits: number, valueBits: number, check: FailedCheck): string | undefined {
-  const { target, operator, value } = assignment;
-  const type = check.declarations.typeAt(assignment.targetName, check.line);
-  const isTooLongName = valueBits > targetBits && /^\w+$/.test(value.text);
-  const lowest = isTooLongName ? lowestBits(value.text, targetBits, check) : undefined;
-  if (lowest !== undefined) return `${target.text} ${operator} ${lowest};`;
-  const isResizable = type?.kind === 'vector' && RESIZABLE_TYPES.has(type.name.toLowerCase());
-  const resized = isResizable ? resizedCalculation({ ...check, value: value.text }, targetBits) : undefined;
-  return resized && `${target.text} ${operator} ${resized};`;
-}
-
 /** A whole vector or a slice of one: a target an assignment must fill bit for bit. */
-function vectorTargetRange(assignment: Assignment, check: FailedCheck): string | undefined {
+function vectorTargetRange(assignment: ValueAssignment, check: FailedCheck): string | undefined {
   const [part] = namedParts(assignment.target.text);
   if (part !== undefined && isRangeText(part.inside.text)) return part.inside.text;
   if (assignment.target.text !== assignment.targetName) return undefined;
   return vectorRange(check, assignment.targetName)?.text;
 }
 
-/** An assignment to a vector, with the bits its target has and its value has (when known). */
+/** A value assigned to a vector, with the bits its target has and its own (when known). */
 interface VectorAssignment {
-  readonly assignment: Assignment;
+  readonly assignment: ValueAssignment & Partial<AssignedValue>;
   readonly range: string;
   readonly targetBits: number;
   readonly valueBits?: number;
 }
 
+function isInside({ start, end }: Piece, caret: number): boolean {
+  return start <= caret && caret < end;
+}
+
+const ONLY_A_LABEL = /^(?:\w+\s*:\s*)?$/;
+
+/** GHDL's column is at the value for `<=`, and for `:=` at the target or its label. */
+function isPointedAt({ target, operator, value }: ValueAssignment, text: string, caret: number): boolean {
+  if (operator === '<=') return isInside(value, caret);
+  return caret <= target.start && ONLY_A_LABEL.test(text.slice(caret, target.start));
+}
+
+/** The value GHDL's column points at, if it is one; without a column, every value that starts on the line. */
+function valuesToCheck({ lines, line, caret, text }: FailedCheck): readonly ValueAssignment[] {
+  const written = assignedValuesOn(lines, line);
+  const unfinished = written.length === 0 ? assignmentOn(text) : undefined;
+  const values: readonly ValueAssignment[] = unfinished === undefined ? written : [unfinished];
+  return caret === undefined ? values : values.filter((value) => isPointedAt(value, text, caret));
+}
+
+function vectorAssignment(assignment: ValueAssignment, check: FailedCheck): VectorAssignment | undefined {
+  const range = vectorTargetRange(assignment, check);
+  const targetBits = widthOf(assignment.target.text, check.line, check.declarations);
+  if (range === undefined || targetBits === undefined) return undefined;
+  return { assignment, range, targetBits, valueBits: bitsOfValue(assignment.value.text, check) };
+}
+
+/** Of several values, one that is certain to have other bits than the target: that is a mistake, whichever check failed first. */
 function vectorAssignmentOn(check: FailedCheck): VectorAssignment | undefined {
-  const assignment = assignmentOn(check.text);
-  const range = assignment && vectorTargetRange(assignment, check);
-  const targetBits = assignment && widthOf(assignment.target.text, check.line, check.declarations);
-  if (assignment === undefined || range === undefined || targetBits === undefined) return undefined;
-  return { assignment, range, targetBits, valueBits: widthOf(assignment.value.text, check.line, check.declarations) };
+  const vectors = valuesToCheck(check).flatMap((value) => vectorAssignment(value, check) ?? []);
+  return vectors.find(({ valueBits, targetBits }) => valueBits !== undefined && valueBits !== targetBits) ?? vectors[0];
 }
 
 function lengthAdvice({ assignment }: VectorAssignment, check: FailedCheck, headline: string): Advice {
@@ -312,24 +326,15 @@ function lengthAdvice({ assignment }: VectorAssignment, check: FailedCheck, head
   return { headline, span: spanOf(assignment.value), ...hint };
 }
 
-/** A shorter `std_logic_vector` into a longer one: the Quick Fix reads it as a whole number and writes that in the target's bits. */
-function roundTripAdvice(vector: VectorAssignment, check: FailedCheck): Advice | undefined {
+/** A value that can be made as long as its target: the Quick Fix writes that. One of several values is shown without the statement. */
+function fittedAdvice(vector: VectorAssignment, check: FailedCheck): Advice | undefined {
   const { assignment } = vector;
-  const roundTrip = integerRoundTrip(assignment, check);
-  if (roundTrip === undefined) return undefined;
-  const { statement, fix, targetBits, valueBits } = roundTrip;
-  const headline = rangeText.lengthAsNumber({ target: assignment.target.text, targetBits, value: assignment.value.text, valueBits, statement });
-  return { ...lengthAdvice(vector, check, headline), fix };
-}
-
-/** A `to_bitvector` or `to_stdlogicvector` of other bits than its target: the Quick Fix takes the low ones, or fills with zeros. */
-function convertedBitsAdvice(vector: VectorAssignment, check: FailedCheck): Advice | undefined {
-  const { assignment, targetBits, valueBits } = vector;
-  if (valueBits === undefined) return undefined;
-  const fitted = fitConvertedBits(assignment, { targetBits, valueBits }, check);
+  const { target, operator, value } = assignment;
+  const wanted = typeOfValue(target.text, check)?.family;
+  const fitted = wanted !== undefined && isFamily(wanted) ? fitVector({ text: value.text, wanted }, assignment, check) : undefined;
   if (fitted === undefined) return undefined;
-  const headline = rangeText.convertedLength({ ...fitted, targetBits, valueBits, target: assignment.target.text, value: assignment.value.text });
-  return { ...lengthAdvice(vector, check, headline), fix: fitted.fix };
+  const code = assignment.endsStatement ? `${target.text} ${operator} ${fitted.text};` : fitted.text;
+  return { ...lengthAdvice(vector, check, rangeText.fittedLength({ ...fitted, target: target.text, code })), fix: fitted.fix };
 }
 
 /**
@@ -341,18 +346,16 @@ function convertedBitsAdvice(vector: VectorAssignment, check: FailedCheck): Advi
 const knownLengthMismatch: CheckRule = (check) => {
   const vector = vectorAssignmentOn(check);
   if (vector?.valueBits === undefined || vector.valueBits === vector.targetBits) return undefined;
-  const slices = sliceVerdicts(check);
-  if (slices.some((slice) => slice.kind === 'failed')) return undefined;
   const { assignment, targetBits, valueBits } = vector;
+  // GHDL's warning is about one value, and already knows its bits: another value's slices do not matter.
+  const slices = check.caret === undefined ? sliceVerdicts(check) : [];
+  if (slices.some((slice) => slice.kind === 'failed')) return undefined;
   const mayLeave = slices.find((slice) => slice.kind === 'mayLeave');
-  const mismatch = (fitting?: string) => rangeText.lengthMismatch(assignment.target.text, targetBits, assignment.value.text, valueBits, fitting);
-  if (mayLeave?.kind !== 'mayLeave') {
-    const withFix = roundTripAdvice(vector, check) ?? convertedBitsAdvice(vector, check);
-    return withFix ?? lengthAdvice(vector, check, mismatch(fittingStatement(assignment, targetBits, valueBits, check)));
-  }
+  const mismatch = rangeText.lengthMismatch(assignment.target.text, targetBits, assignment.value.text, valueBits);
+  if (mayLeave?.kind !== 'mayLeave') return fittedAdvice(vector, check) ?? lengthAdvice(vector, check, mismatch);
   const { part, range, names } = mayLeave;
   const alsoSlice = rangeText.sliceMustAlsoStayInside(part.whole.text, part.name.text, range, names);
-  return lengthAdvice(vector, check, `${mismatch()} ${alsoSlice}`);
+  return lengthAdvice(vector, check, `${mismatch} ${alsoSlice}`);
 };
 
 /** The value's width is not known: the target's is, and the student can count. */
@@ -429,14 +432,21 @@ const anyBound: CheckRule = () => ({ headline: rangeText.anyBound() });
 
 // ------------------------------------------------------------ initial values
 
-/** The object declared with a value on the failing line: `signal c : integer range 0 to 9 := 12;`. */
+/** The object declared with a value on the failing line: `signal c : integer range 0 to 9 := 12;`. GHDL points at its name or its value. */
 function initializedOn(check: FailedCheck): (DeclaredObject & { readonly initial: string }) | undefined {
-  const object = check.declarations.declaredOn(check.line).find((o) => o.initial !== undefined);
+  const { caret, text } = check;
+  const objects = check.declarations.declaredOn(check.line).filter((o) => o.initial !== undefined);
+  const before = caret === undefined ? [] : objects.filter((o) => nameStart(text, o.name) <= caret);
+  const object = before[before.length - 1] ?? objects[0];
   return object?.initial === undefined ? undefined : { ...object, initial: object.initial };
 }
 
-function initialSpan(check: FailedCheck, initial: string): Span | undefined {
-  const start = check.text.lastIndexOf(initial);
+function nameStart(text: string, name: string): number {
+  return text.search(new RegExp(`\\b${name}\\b`));
+}
+
+function initialSpan({ text }: FailedCheck, { name, initial }: { readonly name: string; readonly initial: string }): Span | undefined {
+  const start = text.indexOf(initial, text.indexOf(':=', nameStart(text, name)));
   return start < 0 ? undefined : { start, end: start + initial.length };
 }
 
@@ -444,7 +454,7 @@ const initialOutOfRange: CheckRule = (check) => {
   const object = initializedOn(check);
   const type = object && check.declarations.typeAt(object.name, check.line);
   if (object === undefined || type?.kind !== 'number' || type.range === undefined) return undefined;
-  return { headline: rangeText.initialOutside(object.initial, object.name, type.range.text), span: initialSpan(check, object.initial) };
+  return { headline: rangeText.initialOutside(object.initial, object.name, type.range.text), span: initialSpan(check, object) };
 };
 
 const initialLength: CheckRule = (check) => {
@@ -453,7 +463,7 @@ const initialLength: CheckRule = (check) => {
   const bits = lengthOf(range);
   const valueBits = object && widthOf(object.initial, check.line, check.declarations);
   if (object === undefined || range === undefined || bits === undefined || valueBits === undefined) return undefined;
-  return { headline: rangeText.initialLength(object.initial, valueBits, object.name, bits, range.text), span: initialSpan(check, object.initial) };
+  return { headline: rangeText.initialLength(object.initial, valueBits, object.name, bits, range.text), span: initialSpan(check, object) };
 };
 
 // ------------------------------------------------------------ public
@@ -468,10 +478,17 @@ const RULES_BY_MESSAGE: readonly (readonly [RegExp, readonly CheckRule[]])[] = [
   [INITIAL_OUT_OF_RANGE, [initialOutOfRange, numberOutOfRange]],
   [STRING_LENGTH, [initialLength, knownLengthMismatch, unknownValueLength]],
   [SLICE_DIRECTION, [sliceOutOfRange]],
+  [OTHER_LENGTH, [knownLengthMismatch, unknownValueLength]],
+  [OTHER_INITIAL_LENGTH, [initialLength]],
 ];
 
 function rulesFor(message: string): readonly CheckRule[] | undefined {
   return RULES_BY_MESSAGE.find(([pattern]) => pattern.test(message))?.[1];
+}
+
+/** Whether `message` is GHDL's warning that a value has other bits than its target. */
+export function isLengthWarning(message: string): boolean {
+  return OTHER_LENGTH.test(message) || OTHER_INITIAL_LENGTH.test(message);
 }
 
 /** Whether `message` is a range check this module explains. */

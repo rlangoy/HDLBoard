@@ -179,7 +179,7 @@ describe('a bound check failure when the run assigns a shorter calculation', () 
   }
 
   test('the example widens each number, not the sum', () => {
-    expect(runAdvice('total <= count + count;')).toContain('For example: `total <= resize(count, 10) + resize(count, 10);`');
+    expect(runAdvice('total <= count + count;')).toContain(': `total <= resize(count, 10) + resize(count, 10);`');
   });
 
   test('no example with a number that numeric_std cuts', () => {

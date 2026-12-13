@@ -27,8 +27,12 @@ export interface LineMessage {
   readonly details: readonly string[];
   /** What HDLBoard adds (docs/editor_diagnostics_improvement_plan.md § 4.1). */
   readonly advice?: Advice;
+  /** The compiler's column: GHDL may say the same of two places on a line. */
+  readonly column?: number;
   /** Shown only in the gutter and the tooltip (`Diagnostic.quiet`). */
   readonly quiet?: boolean;
+  /** A warning whose advice an error on the line gives too: kept for its console link, and not shown. */
+  readonly repeated?: true;
   /** The student clicked in the editor: shown only in the gutter and the tooltip, as a quiet one is. */
   readonly dismissed?: true;
 }
@@ -48,8 +52,9 @@ export const NO_DIAGNOSTICS: DiagnosticsByFile = {};
 /** Recover advice and streamed details when a console link names a recorded message. */
 export function withStoredMessage(byFile: DiagnosticsByFile, diagnostic: LocatedDiagnostic): AdvisedDiagnostic {
   const line = byFile[diagnostic.fileId]?.find((entry) => entry.line === diagnostic.line);
-  const message = line?.messages.find((entry) => isSameMessage(entry, diagnostic));
-  return message ? { ...diagnostic, ...message } : diagnostic;
+  const same = line?.messages.filter((entry) => isSameMessage(entry, diagnostic)) ?? [];
+  const message = same.find((entry) => entry.column === diagnostic.column) ?? same[0];
+  return message ? { ...diagnostic, ...message, column: diagnostic.column } : diagnostic;
 }
 
 /** A muted follow-on error (Rule F): shown only in the gutter and the tooltip. */
@@ -69,11 +74,11 @@ function isQuiet(message: Pick<LineMessage, 'quiet' | 'dismissed'>): boolean {
 
 /**
  * Shown only in the gutter and the tooltip: a muted follow-on error, a quiet
- * warning, or a dismissed message. None has inline text or an underline, counts on
+ * warning, or a dismissed message; or not at all, when an error says the same. None has inline text or an underline, counts on
  * the file's tab, or is where the editor jumps.
  */
-export function isMuted(message: Pick<LineMessage, 'advice' | 'quiet' | 'dismissed'>): boolean {
-  return isFollowOn(message) || isQuiet(message);
+export function isMuted(message: Pick<LineMessage, 'advice' | 'quiet' | 'dismissed' | 'repeated'>): boolean {
+  return message.repeated === true || isFollowOn(message) || isQuiet(message);
 }
 
 /** A line whose every message is muted. */
@@ -102,9 +107,10 @@ export function countSeverities(lines: readonly LineDiagnostic[]): { errors: num
   return { errors, warnings: messages.length - errors };
 }
 
-/** The Quick Fix offered on a line: that of its first message that has one and is not muted. */
+/** The Quick Fix offered on a line: that of the first message shown that has one. */
 export function quickFixOf(line: LineDiagnostic): QuickFix | undefined {
-  return line.messages.find((m) => m.advice?.fix && !isMuted(m))?.advice?.fix;
+  const shown = line.messages.filter((m) => !isMuted(m)).sort(byDisplayOrder);
+  return shown.find((m) => m.advice?.fix)?.advice?.fix;
 }
 
 /** The words to underline on a line: those of its messages that are not muted. */
@@ -140,14 +146,30 @@ function worstSeverity(messages: readonly LineMessage[]): DiagnosticSeverity {
   return messages.some((m) => m.severity === 'error') ? 'error' : 'warning';
 }
 
+/**
+ * GHDL warns about a vector of other bits at analysis, and the run then stops at the same
+ * line: the advice is the same, so the student reads it once, with the error.
+ */
+function withoutRepeats(messages: readonly LineMessage[]): readonly LineMessage[] {
+  const errors = messages.filter((m) => m.severity === 'error' && m.advice?.headline !== undefined);
+  const isRepeat = (m: LineMessage) => m.severity === 'warning' && errors.some((error) => error.advice?.headline === m.advice?.headline);
+  return messages.map(({ repeated: _before, ...message }) => (isRepeat(message) ? { ...message, repeated: true } : message));
+}
+
 function lineWith(line: number, messages: readonly LineMessage[]): LineDiagnostic {
-  return { line, severity: worstSeverity(messages), messages };
+  return { line, severity: worstSeverity(messages), messages: withoutRepeats(messages) };
 }
 
 type MessageKey = Pick<LineMessage, 'severity' | 'message'>;
 
 function isSameMessage(a: MessageKey, b: MessageKey): boolean {
   return a.severity === b.severity && a.message === b.message;
+}
+
+/** `y <= a when s = '1' else b;`, both too long: one sentence of GHDL's at two columns, with other advice on each, or none. */
+function isAboutAnotherPlace(a: LineMessage, b: LineMessage): boolean {
+  const havePlaces = a.column !== undefined && b.column !== undefined;
+  return havePlaces && a.column !== b.column && a.advice?.headline !== b.advice?.headline;
 }
 
 /** True when `longer` starts with every detail of `shorter`, in order, and adds more. */
@@ -168,12 +190,19 @@ function withDetailsOf(stored: LineMessage, repeat: LineMessage): LineMessage {
 
 /** Adds or merges one message on a line; returns `messages` itself when nothing changed. */
 function addToMessages(messages: readonly LineMessage[], message: LineMessage): readonly LineMessage[] {
-  const stored = messages.find((m) => isSameMessage(m, message));
+  const stored = messages.find((m) => isSameMessage(m, message) && !isAboutAnotherPlace(m, message));
   if (stored) {
     const merged = withDetailsOf(stored, message);
     return merged === stored ? messages : messages.map((m) => (m === stored ? merged : m));
   }
-  return withinMessageLimit(messages) ? [...messages, message] : messages;
+  if (withinMessageLimit(messages)) return [...messages, message];
+  return message.severity === 'error' ? withErrorForWarning(messages, message) : messages;
+}
+
+/** A full line takes an error in place of its last warning: the error is what stopped the run. */
+function withErrorForWarning(messages: readonly LineMessage[], error: LineMessage): readonly LineMessage[] {
+  const lastWarning = messages.map(({ severity }) => severity).lastIndexOf('warning');
+  return lastWarning < 0 ? messages : [...messages.filter((_, i) => i !== lastWarning), error];
 }
 
 /** Adds one message to a file's lines; returns the input array itself when nothing was added. */
@@ -183,6 +212,7 @@ function addToLines(lines: readonly LineDiagnostic[], diagnostic: AdvisedDiagnos
     message: diagnostic.message,
     details: diagnostic.details,
     ...(diagnostic.advice && { advice: diagnostic.advice }),
+    ...(diagnostic.column !== undefined && { column: diagnostic.column }),
     ...(diagnostic.quiet && { quiet: true }),
   };
   const existing = lines.find((l) => l.line === diagnostic.line);
@@ -281,14 +311,18 @@ export function withLineShown(byFile: DiagnosticsByFile, place: FilePlace): Diag
 
 /**
  * The message after an edit. One that points at another line is about that line's
- * code too (a `;` missing there): it goes when that line was edited.
+ * code too (a `;` missing there, the declaration of a vector to convert): it goes when
+ * that line was edited.
  */
 function messageAfterEdit(message: LineMessage, edit: LineEdit): LineMessage[] {
-  const related = message.advice?.relatedLine;
-  if (related === undefined) return [message];
-  const moved = lineAfterEdit(related, edit);
-  if (moved === undefined) return [];
-  return [moved === related ? message : { ...message, advice: { ...message.advice, relatedLine: moved } }];
+  const { relatedLine, declarationLines = [] } = message.advice ?? {};
+  const moved = declarationLines.flatMap((line) => lineAfterEdit(line, edit) ?? []);
+  const related = relatedLine === undefined ? undefined : lineAfterEdit(relatedLine, edit);
+  const isOutdated = moved.length < declarationLines.length || (relatedLine !== undefined && related === undefined);
+  if (isOutdated) return [];
+  if (related === relatedLine && moved.every((line, i) => line === declarationLines[i])) return [message];
+  const places = { ...(related !== undefined && { relatedLine: related }), ...(moved.length > 0 && { declarationLines: moved }) };
+  return [{ ...message, advice: { ...message.advice, ...places } }];
 }
 
 function lineAfterEditOf(marked: LineDiagnostic, edit: LineEdit): LineDiagnostic[] {

@@ -153,7 +153,8 @@ describe('a slice whose ends move', () => {
 
   test('a width mismatch with a slice that is certainly inside its vector is the cause alone', () => {
     expect(headline([TWO_INDEXES], 7)).toBe(
-      '`y` has 4 bits but `a(7 downto 3)` has 5 bits — both sides of an assignment need the same number of bits.',
+      '`y` has 4 bits but `a(7 downto 3)` has 5 bits — both sides of an assignment need the same number of bits. ' +
+        'For example, take the lowest 4 bits of `a(7 downto 3)`: `y <= a(6 downto 3);` — the other bit is left out; check that each bit goes where you want it.',
     );
   });
 });

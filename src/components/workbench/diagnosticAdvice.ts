@@ -9,8 +9,9 @@
  * GHDL's rules need its column, so they only take GHDL compile errors. Verilog
  * files get Icarus's line-level rules instead (icarusAdvice.ts,
  * docs/editor_diagnostics_verilog_research.md). `useDiagnostics` runs this on
- * ERROR frames; LOG lines get advice for known Icarus compiler messages and
- * GHDL's failed range checks (`adviseLogDiagnostics`).
+ * ERROR frames; LOG lines get advice for known Icarus compiler messages,
+ * GHDL's failed range checks and its warning about a value of other bits than its
+ * target (`adviseLogDiagnostics`).
  * A failed range check names a line but no column; its advice comes from
  * rangeAdvice.ts, and type errors get typeAdvice.ts's.
  */
@@ -38,11 +39,12 @@ import {
 import { nearestInGroups, uniqueNearest } from './nearestWord';
 import { adviseInputAssigned } from './portModeAdvice';
 import { adviseLengthCheck } from './operandLengthAdvice';
-import { adviseRangeCheck, isRangeCheck, type CheckedFile } from './rangeAdvice';
+import { adviseRangeCheck, isLengthWarning, isRangeCheck, type CheckedFile } from './rangeAdvice';
 import { adviseTypeError, type PortLookup } from './typeAdvice';
 import { splitLines } from './textLines';
 import { addUseClause, clashingPackageInUse, failedImportLine, ieeeLibraryLine } from './useClauseFix';
 import { GenericsSetByInstances, lengthOf, VhdlDeclarations } from './vhdlDeclarations';
+import { namesIn } from './vhdlExpression';
 import { tokenizeVhdlLine, type Token } from './vhdlHighlight';
 import { packageDeclaring, type VhdlPackage } from './vhdlPackages';
 import {
@@ -86,6 +88,8 @@ export interface Advice {
   readonly insertionIndex?: number;
   /** Another line the advice is about (Rule D: the previous code line; Rule E: the `endif`). */
   readonly relatedLine?: number;
+  /** The lines that declare what `fix` converts: it is right only while they stay as they are. */
+  readonly declarationLines?: readonly number[];
   /** Set on muted follow-on errors (Rule F): the line of the first error. */
   readonly followOnOf?: number;
   /** Who printed the message, as the tooltip names it (`Icarus`); absent for GHDL, whose advice came first. */
@@ -1043,14 +1047,14 @@ function adviseGhdlDiagnostics(located: readonly LocatedDiagnostic[], snapshot: 
   return withQuietInterpretations(withQuietRedefinitions(located)).map((diagnostic) => {
     const file = project.files.get(diagnostic.fileId);
     if (file === undefined) return diagnostic;
-    if (isFailedRunCheck(diagnostic)) return withAdvice(diagnostic, adviseRunCheck(diagnostic, file));
+    if (isRunCheck(diagnostic)) return withAdvice(diagnostic, withDeclarationLines(adviseRunCheck(diagnostic, file), diagnostic.line, file));
     if (!isAdvisable(diagnostic)) return diagnostic;
     const causeLine = muted.get(diagnostic);
     if (causeLine !== undefined) {
       const headline = causeLine === diagnostic.line ? adviceText.followOnSameLine() : adviceText.followOn(causeLine);
       return { ...diagnostic, advice: { headline, followOnOf: causeLine } };
     }
-    return withAdvice(diagnostic, adviceFor(placeOf(diagnostic, file), project));
+    return withAdvice(diagnostic, withDeclarationLines(adviceFor(placeOf(diagnostic, file), project), diagnostic.line, file));
   });
 }
 
@@ -1063,13 +1067,48 @@ function isFailedRunCheck(diagnostic: LocatedDiagnostic): boolean {
   return diagnostic.severity === 'error' && diagnostic.column === undefined && isRangeCheck(diagnostic.message);
 }
 
-function adviseRunCheck(diagnostic: LocatedDiagnostic, file: CheckedFile): Advice | undefined {
-  if (diagnostic.libraryCheck) return adviseLengthCheck(diagnostic.message, diagnostic.line, file, diagnostic.atStatement === true);
-  return adviseRangeCheck(diagnostic.message, diagnostic.line, file);
+/** A check that failed in the run, or one that will: GHDL's warning at analysis, with a column, about a value of other bits than its target. */
+function isRunCheck(diagnostic: LocatedDiagnostic): boolean {
+  const isWarned = diagnostic.severity === 'warning' && diagnostic.column !== undefined && isLengthWarning(diagnostic.message);
+  return isWarned || isFailedRunCheck(diagnostic);
+}
+
+function adviseRunCheck({ message, line, column, libraryCheck, atStatement }: LocatedDiagnostic, file: CheckedFile): Advice | undefined {
+  if (libraryCheck) return adviseLengthCheck(message, line, file, atStatement === true);
+  const caret = column === undefined ? undefined : ghdlColumnToIndex(file.lines[line - 1] ?? '', column);
+  return adviseRangeCheck(message, line, file, caret);
 }
 
 function withAdvice(diagnostic: LocatedDiagnostic, advice: Advice | undefined): AdvisedDiagnostic {
   return advice ? { ...diagnostic, advice } : diagnostic;
+}
+
+const TYPE_DECLARATION = /\b(?:sub)?type\s+(?<name>\w+)\s+is\b/i;
+
+/** The 1-based lines that declare `name`, as it is seen on `line`: an object or a type, from its first line to the one with its `;`. */
+function linesDeclaring(name: string, line: number, { lines, declarations }: CheckedFile): number[] {
+  const typeLine = lines.findIndex((text) => TYPE_DECLARATION.exec(text)?.groups?.name.toLowerCase() === name.toLowerCase()) + 1;
+  const first = declarations.objectAt(name, line)?.line ?? typeLine;
+  if (first === 0) return [];
+  const rest = lines.slice(first - 1).findIndex((text) => text.includes(';'));
+  return Array.from({ length: Math.max(rest, 0) + 1 }, (_, i) => first + i);
+}
+
+/** The advice, with the lines its Quick Fix was worked out from: those of the names it converts, and of the names in their types (`N - 1 downto 0`). */
+function withDeclarationLines(advice: Advice | undefined, line: number, file: CheckedFile): Advice | undefined {
+  const fix = advice?.fix;
+  if (fix?.kind !== 'convertValue' && fix?.kind !== 'convertOperand') return advice;
+  const names = new Set(namesIn(`${fix.target ?? ''} ${fix.written}`));
+  const declaring = new Set<number>();
+  // A Set goes on to the names added while it is read.
+  for (const name of names) {
+    const object = file.declarations.objectAt(name, line);
+    const declaredOn = linesDeclaring(name, line, file);
+    const typeText = declaredOn.map((declared) => file.lines[declared - 1]).join(' ');
+    declaredOn.forEach((declared) => declaring.add(declared));
+    namesIn(object === undefined ? typeText : `${object.typeText} ${object.initial ?? ''}`).forEach((used) => names.add(used));
+  }
+  return declaring.size === 0 ? advice : { ...advice, declarationLines: [...declaring] };
 }
 
 /** GHDL's `operator "=" is overloaded`, then a line that lists the library's operators it might be. */
@@ -1111,32 +1150,54 @@ type Advisor = (located: readonly LocatedDiagnostic[], snapshot: RunSnapshot) =>
 
 /**
  * A VHDL run's LOG lines: GHDL prints its failed checks there (to stdout, one line
- * a frame), and only those get advice — never the design's own reports.
+ * a frame), after its warning about a value of other bits than its target. Only those
+ * get advice — never the design's own reports.
  */
 function adviseGhdlRunChecks(
   located: readonly LocatedDiagnostic[],
   snapshot: RunSnapshot,
-  known: Map<string, Advice | undefined>,
+  { known, checkedFile }: RunChecks,
 ): AdvisedDiagnostic[] {
-  // Most LOG lines are the design's own output: read the project only for a failed check.
-  if (!located.some(isFailedRunCheck)) return [...located];
-  let genericsSet: GenericsSetByInstances | undefined;
+  // Most LOG lines are the design's own output: read the project only for a check.
+  if (!located.some(isRunCheck)) return [...located];
   return located.map((diagnostic) => {
     const file = snapshot.files.find((f) => f.id === diagnostic.fileId);
-    if (file === undefined || !isFailedRunCheck(diagnostic)) return diagnostic;
+    if (file === undefined || !isRunCheck(diagnostic)) return diagnostic;
     // A check that lets the run go on (`?=` on every clock edge) repeats: its advice is worked out once.
-    const key = `${file.id}\n${diagnostic.line}\n${diagnostic.message}`;
+    const key = [file.id, diagnostic.line, diagnostic.column, diagnostic.message].join('\n');
     if (!known.has(key)) {
-      const lines = splitLines(file.content);
-      genericsSet ??= genericsSetIn(snapshot);
-      known.set(key, adviseRunCheck(diagnostic, { lines, declarations: new VhdlDeclarations(lines, genericsSet) }));
+      const checked = checkedFile(file);
+      known.set(key, withDeclarationLines(adviseRunCheck(diagnostic, checked), diagnostic.line, checked));
     }
     return withAdvice(diagnostic, known.get(key));
   });
 }
 
-/** The advice already given on a run's failed checks, per run (the snapshot useDiagnostics keeps for it). */
-const runCheckAdvice = new WeakMap<RunSnapshot, Map<string, Advice | undefined>>();
+/** What is worked out once in a run, whose LOG lines come one by one. */
+interface RunChecks {
+  /** The advice already given, by place and message. */
+  readonly known: Map<string, Advice | undefined>;
+  readonly checkedFile: (file: RunSnapshot['files'][number]) => CheckedFile;
+}
+
+function runChecksOf(snapshot: RunSnapshot): RunChecks {
+  const files = new Map<string, CheckedFile>();
+  let genericsSet: GenericsSetByInstances | undefined;
+  const read = (content: string): CheckedFile => {
+    const lines = splitLines(content);
+    genericsSet ??= genericsSetIn(snapshot);
+    return { lines, declarations: new VhdlDeclarations(lines, genericsSet) };
+  };
+  const checkedFile: RunChecks['checkedFile'] = ({ id, content }) => {
+    const checked = files.get(id) ?? read(content);
+    files.set(id, checked);
+    return checked;
+  };
+  return { known: new Map(), checkedFile };
+}
+
+/** Per run: the snapshot useDiagnostics keeps for it. */
+const checksOfRun = new WeakMap<RunSnapshot, RunChecks>();
 
 /**
  * Each file's messages go to its language's advisor, picked by the file's name
@@ -1172,9 +1233,9 @@ export function adviseDiagnostics(located: readonly LocatedDiagnostic[], snapsho
  * range checks. Ordinary simulation output and assertion text stay unchanged.
  */
 export function adviseLogDiagnostics(located: readonly LocatedDiagnostic[], snapshot: RunSnapshot): AdvisedDiagnostic[] {
-  const known = runCheckAdvice.get(snapshot) ?? new Map<string, Advice | undefined>();
-  runCheckAdvice.set(snapshot, known);
-  return byLanguage(located, snapshot, { verilog: adviseIcarusLog, other: (own, files) => adviseGhdlRunChecks(own, files, known) });
+  const checks = checksOfRun.get(snapshot) ?? runChecksOf(snapshot);
+  checksOfRun.set(snapshot, checks);
+  return byLanguage(located, snapshot, { verilog: adviseIcarusLog, other: (own, files) => adviseGhdlRunChecks(own, files, checks) });
 }
 
 /**

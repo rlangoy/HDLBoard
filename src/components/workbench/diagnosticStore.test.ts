@@ -21,8 +21,10 @@ import {
   withFileShown,
   withLineShown,
   withoutFile,
+  withStoredMessage,
   type DiagnosticsByFile,
 } from './diagnosticStore';
+import { describeLine } from './diagnosticText';
 
 function at(line: number, message = 'm', severity: DiagnosticSeverity = 'error', fileId = 'a'): LocatedDiagnostic {
   return { fileId, line, severity, message, details: [] };
@@ -73,6 +75,72 @@ describe('addToFiles', () => {
   test('S-21: a full line returns the same object', () => {
     const stored = addToFiles(NO_DIAGNOSTICS, numbered(MAX_MESSAGES_PER_LINE));
     expect(addToFiles(stored, [at(1, 'one more')])).toBe(stored);
+  });
+});
+
+describe('a warning whose advice an error gives too', () => {
+  const advice: Advice = { headline: 'Both sides need the same number of bits.' };
+  const warning: AdvisedDiagnostic = { ...at(1, "value constraints don't match", 'warning'), advice };
+  const error: AdvisedDiagnostic = { ...at(1, 'bound check failure'), advice };
+  const both = addToFiles(NO_DIAGNOSTICS, [warning, error]).a;
+
+  test('is not counted', () => {
+    expect(countSeverities(both)).toEqual({ errors: 1, warnings: 0 });
+  });
+
+  test('is kept for its console link', () => {
+    expect(both[0].messages).toHaveLength(2);
+  });
+
+  test('is said once in the tooltip', () => {
+    expect(describeLine(both[0]).match(/Both sides/g)).toHaveLength(1);
+  });
+
+  test('is shown while there is no error', () => {
+    expect(countSeverities(addToFiles(NO_DIAGNOSTICS, [warning]).a)).toEqual({ errors: 0, warnings: 1 });
+  });
+
+  test('is shown next to an error that says something else', () => {
+    const other = { ...error, advice: { headline: 'Something else.' } };
+    expect(countSeverities(addToFiles(NO_DIAGNOSTICS, [warning, other]).a)).toEqual({ errors: 1, warnings: 1 });
+  });
+});
+
+describe('a line with as many messages as it can hold', () => {
+  const full = Array.from({ length: 5 }, (_, i) => at(1, `w${i}`, 'warning'));
+
+  test('takes an error in place of its last warning', () => {
+    const { a } = addToFiles(NO_DIAGNOSTICS, [...full, at(1, 'stopped', 'error')]);
+    expect(a[0].messages.map((m) => m.message)).toEqual(['w0', 'w1', 'w2', 'w3', 'stopped']);
+  });
+
+  test('takes no more warnings', () => {
+    expect(countSeverities(addToFiles(NO_DIAGNOSTICS, [...full, at(1, 'w5', 'warning')]).a)).toEqual({ errors: 0, warnings: 5 });
+  });
+});
+
+describe('one warning of GHDL at two columns of a line', () => {
+  const warningAt = (column: number, headline: string): AdvisedDiagnostic => ({ ...at(1, 'other bits', 'warning'), column, advice: { headline } });
+  const [first, second] = [warningAt(5, 'About the first.'), warningAt(20, 'About the second.')];
+  const stored = addToFiles(NO_DIAGNOSTICS, [first, second]);
+
+  test('is kept twice, when the advice differs', () => {
+    expect(countSeverities(stored.a)).toEqual({ errors: 0, warnings: 2 });
+  });
+
+  test('a console link finds the advice of its own column', () => {
+    expect(withStoredMessage(stored, { ...at(1, 'other bits', 'warning'), column: 20 }).advice?.headline).toBe('About the second.');
+  });
+
+  test('is kept twice, when only one has advice', () => {
+    const raw: AdvisedDiagnostic = { ...at(1, 'other bits', 'warning'), column: 20 };
+    const both = addToFiles(NO_DIAGNOSTICS, [first, raw]);
+    expect(withStoredMessage(both, raw)).toMatchObject({ column: 20 });
+    expect(withStoredMessage(both, raw).advice).toBeUndefined();
+  });
+
+  test('is kept once, when the advice is the same', () => {
+    expect(countSeverities(addToFiles(NO_DIAGNOSTICS, [first, { ...first, column: 20 }]).a)).toEqual({ errors: 0, warnings: 1 });
   });
 });
 

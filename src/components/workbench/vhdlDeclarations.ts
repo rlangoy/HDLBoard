@@ -34,7 +34,7 @@ export type ObjectType =
   | { readonly kind: 'enumeration'; readonly name: string; readonly literals: readonly string[] }
   | { readonly kind: 'scalar'; readonly name: string };
 
-export type ObjectClass = 'signal' | 'variable' | 'constant' | 'port' | 'generic' | 'parameter' | 'loop';
+export type ObjectClass = 'signal' | 'variable' | 'constant' | 'alias' | 'port' | 'generic' | 'parameter' | 'loop';
 
 /** Which way a port's values go: `in` is read by the design, `out` driven by it. */
 export type PortMode = 'in' | 'out' | 'inout' | 'buffer' | 'linkage';
@@ -142,9 +142,12 @@ const TYPE_BEFORE_RANGE = /^\w+\s+range\s+/i;
 const SUBTYPE_INDICATION = /^(?<base>\w+)\s*(?:\((?<constraint>.*)\))?\s*(?:range\s+(?<range>.*))?$/is;
 
 const OBJECT_DECLARATION = /\b(?<objectClass>signal|variable|constant)\s+(?<names>\w+(?:\s*,\s*\w+)*)\s*:(?!=)/gi;
+/** `alias low : std_logic_vector(3 downto 0) is SW(3 downto 0);`: its own type, when it has one, hides an outer name's. */
+const ALIAS = /\balias\s+(?<name>\w+)\s*(?::(?!=)(?<indication>[^;]*?))?\s+is\b/gi;
 const INTERFACE_LIST = /\b(?:(?<list>port|generic)\s*\(|(?:function|procedure)\s+\w+\s*\()/gi;
 const INTERFACE_ITEM = /^\s*(?:signal|variable|constant|file)?\s*(?<names>\w+(?:\s*,\s*\w+)*)\s*:(?!=)(?<rest>[\s\S]*)$/i;
 const FUNCTION = /\bfunction\s+(?<name>\w+)/gi;
+const SEQUENTIAL_KINDS: ReadonlySet<Region['kind']> = new Set(['process', 'subprogram']);
 const LOOP_PARAMETER = /\bfor\s+(?<name>\w+)\s+in\s+(?<range>[^;]+?)\s+(?<statement>loop|generate)\b/gi;
 const ARRAY_TYPE = /\btype\s+(?<name>\w+)\s+is\s+array\s*\((?<range>[^;]*?)\)\s*of\s+(?<element>[^;]+);/gi;
 const ENUMERATION_TYPE = /\btype\s+(?<name>\w+)\s+is\s+\((?<literals>[^;]*?)\)\s*;/gi;
@@ -263,6 +266,7 @@ export class VhdlDeclarations {
     this.lineStarts = lineStartsOf(lines);
     this.regions = regionsIn(lines);
     this.readObjects();
+    this.readAliases();
     this.readInterfaceLists();
     this.readLoopParameters();
     this.readTypes();
@@ -291,6 +295,15 @@ export class VhdlDeclarations {
   /** Whether the file declares a type or subtype by this name: `SW(low_bits)` is then a slice, not an index. */
   declaresType(name: string): boolean {
     return this.types.has(name.trim().toLowerCase());
+  }
+
+  /** Whether `line` is in a process or a subprogram, whose statements run one after the other, and maybe never. */
+  isSequential(line: number): boolean {
+    const isAround = (region: Region) => {
+      const { first, last } = this.scopeOf(region);
+      return first <= line && line <= last;
+    };
+    return this.regions.some((region) => SEQUENTIAL_KINDS.has(region.kind) && isAround(region));
   }
 
   /** The objects whose declaration starts on 1-based `line`. */
@@ -456,7 +469,7 @@ export class VhdlDeclarations {
     return { first: this.lineAt(region.start), last: this.lineAt(region.end) };
   }
 
-  /** The innermost process, subprogram or generate around `offset`: where a declaration there is seen. */
+  /** The innermost process, subprogram, generate or block around `offset`: where a declaration there is seen. */
   private scopeAround(offset: number): Scope | undefined {
     const around = this.regions.filter((r) => holdsDeclarations(r) && r.start <= offset && offset < r.end);
     const innermost = around.sort((a, b) => b.start - a.start)[0];
@@ -484,6 +497,10 @@ export class VhdlDeclarations {
       const initial = this.code.startsWith(':=', assignment) ? `:=${readUntilEnd(this.code, assignment + 2)}` : '';
       this.add(names, objectClass.toLowerCase() as ObjectClass, match.index, `${indication}${initial}`);
     }
+  }
+
+  private readAliases(): void {
+    for (const match of this.code.matchAll(ALIAS)) this.add(match.groups?.name ?? '', 'alias', match.index, match.groups?.indication ?? '');
   }
 
   private readInterfaceLists(): void {

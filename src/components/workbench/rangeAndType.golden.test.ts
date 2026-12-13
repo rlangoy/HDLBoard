@@ -78,7 +78,7 @@ const EXPECTED: Readonly<Record<string, Outcome | undefined>> = {
   },
   vector_length: {
     line: 12,
-    headline: "`destination` has 4 bits but `source` has 5 bits — both sides of an assignment need the same number of bits. For example: `destination := source(3 downto 0);`",
+    headline: "`destination` has 4 bits but `source` has 5 bits — both sides of an assignment need the same number of bits. For example, take the lowest 4 bits of `source`: `destination := source(3 downto 0);` — the other bit is left out; check that each bit goes where you want it.",
     underlined: "source",
     relatedLine: 9,
     relatedNote: "destination is declared here: bit_vector(3 downto 0)",
@@ -106,14 +106,14 @@ const EXPECTED: Readonly<Record<string, Outcome | undefined>> = {
   },
   signal_length: {
     line: 15,
-    headline: "`y` has 4 bits but `a` has 8 bits — both sides of an assignment need the same number of bits. For example: `y <= a(3 downto 0);`",
+    headline: "`y` has 4 bits but `a` has 8 bits — both sides of an assignment need the same number of bits. For example, take the lowest 4 bits of `a`: `y <= a(3 downto 0);` — the other 4 bits are left out; check that each bit goes where you want it.",
     underlined: "a",
     relatedLine: 10,
     relatedNote: "y is declared here: std_logic_vector(3 downto 0)",
   },
   concurrent_length: {
     line: 12,
-    headline: "`y` has 4 bits but `a` has 8 bits — both sides of an assignment need the same number of bits. For example: `y <= a(3 downto 0);`",
+    headline: "`y` has 4 bits but `a` has 8 bits — both sides of an assignment need the same number of bits. For example, take the lowest 4 bits of `a`: `y <= a(3 downto 0);` — the other 4 bits are left out; check that each bit goes where you want it.",
     underlined: "a",
     relatedLine: 10,
     relatedNote: "y is declared here: std_logic_vector(3 downto 0)",
@@ -179,14 +179,14 @@ const EXPECTED: Readonly<Record<string, Outcome | undefined>> = {
   },
   unsigned_sum_width: {
     line: 15,
-    headline: "`s` has 4 bits but `u + 1` has 8 bits — both sides of an assignment need the same number of bits. For example: `s := resize(u + 1, 4);`",
+    headline: "`s` has 4 bits but `u + 1` has 8 bits — both sides of an assignment need the same number of bits. For example, convert it from 8 to 4 bits with `resize`: `s := resize(u + 1, 4);` — a number that needs more than 4 bits is changed; check that each bit goes where you want it.",
     underlined: "u + 1",
     relatedLine: 12,
     relatedNote: "s is declared here: unsigned(3 downto 0)",
   },
   conversion_width: {
     line: 14,
-    headline: "`y` has 4 bits but `std_logic_vector(to_unsigned(5, 8))` has 8 bits — both sides of an assignment need the same number of bits.",
+    headline: "`y` has 4 bits but `std_logic_vector(to_unsigned(5, 8))` has 8 bits — both sides of an assignment need the same number of bits. For example, convert it from 8 to 4 bits with `resize`: `y <= std_logic_vector(resize(to_unsigned(5, 8), 4));` — a number that needs more than 4 bits is changed; check that each bit goes where you want it.",
     underlined: "std_logic_vector(to_unsigned(5, 8))",
     relatedLine: 9,
     relatedNote: "y is declared here: std_logic_vector(3 downto 0)",
@@ -198,7 +198,7 @@ const EXPECTED: Readonly<Record<string, Outcome | undefined>> = {
   },
   generic_width: {
     line: 16,
-    headline: "`y` has 6 bits but `a` has 8 bits — both sides of an assignment need the same number of bits. For example: `y <= a(5 downto 0);`",
+    headline: "`y` has 6 bits but `a` has 8 bits — both sides of an assignment need the same number of bits. For example, take the lowest 6 bits of `a`: `y <= a(5 downto 0);` — the other 2 bits are left out; check that each bit goes where you want it.",
     underlined: "a",
     relatedLine: 11,
     relatedNote: "y is declared here: std_logic_vector(WIDTH - 1 downto 0)",
@@ -213,7 +213,7 @@ const EXPECTED: Readonly<Record<string, Outcome | undefined>> = {
   },
   static_slice_length: {
     line: 12,
-    headline: "`y` has 4 bits but `a(7 downto 2)` has 6 bits — both sides of an assignment need the same number of bits.",
+    headline: "`y` has 4 bits but `a(7 downto 2)` has 6 bits — both sides of an assignment need the same number of bits. For example, take the lowest 4 bits of `a(7 downto 2)`: `y <= a(5 downto 2);` — the other 2 bits are left out; check that each bit goes where you want it.",
     underlined: "a(7 downto 2)",
     relatedLine: 10,
     relatedNote: "y is declared here: std_logic_vector(3 downto 0)",
