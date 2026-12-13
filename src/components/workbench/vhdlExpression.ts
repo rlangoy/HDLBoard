@@ -22,14 +22,20 @@ export interface Piece {
 
 export type AssignmentOperator = '<=' | ':=';
 
-/** `count <= count + 1;`: the target as written (`v(i)` too), its name, and the value up to `when`, `after` or `;`. */
-export interface Assignment {
-  readonly target: Piece;
+/** A value and the target it is assigned to, which may be on another line (assignmentValue.ts). */
+export interface ValueAssignment {
+  /** `start` is on the value's line, and negative when the target is on a line before it. */
+  readonly target: Pick<Piece, 'text' | 'start'>;
   readonly targetName: string;
   readonly operator: AssignmentOperator;
   readonly value: Piece;
   /** Where the value ends is on the line: none of it is on the next. */
   readonly isComplete: boolean;
+}
+
+/** `count <= count + 1;`: the target as written (`v(i)` too), its name, and the value up to `when`, `after` or `;`. */
+export interface Assignment extends ValueAssignment {
+  readonly target: Piece;
 }
 
 /** `bits(index_value)`, `to_unsigned(5, 8)`: the name and what is between its parentheses. */
@@ -89,7 +95,7 @@ export function closingParenthesis(shape: string, open: number): number | undefi
 }
 
 /** Offsets in `shape` where `pattern` matches outside parentheses. */
-function topLevelMatches(shape: string, pattern: RegExp): RegExpExecArray[] {
+export function topLevelMatches(shape: string, pattern: RegExp): RegExpExecArray[] {
   const depthAt: number[] = [];
   let depth = 0;
   for (const char of shape) {
@@ -203,14 +209,20 @@ interface ExpressionPlace {
   readonly declarations: VhdlDeclarations;
 }
 
-/** The `bits` lowest bits of a `downto` vector, or of a slice of one: `SW(2 downto 0)`; undefined when its ends are not known. */
+/**
+ * The `bits` lowest bits of a vector, or of a slice of one, which are its rightmost:
+ * `SW(2 downto 0)`, `up(3 to 5)`; undefined when its ends are not known.
+ */
 export function lowestBits(vector: string, bits: number, { line, declarations }: ExpressionPlace): string | undefined {
-  const { name = '', slice } = PLAIN_VECTOR.exec(vector)?.groups ?? {};
-  const type = declarations.typeAt(name, line);
+  const [part] = namedParts(vector);
+  const isSlice = part?.whole.text === vector && isRangeText(part.inside.text);
+  const name = isSlice ? part.name.text : vector;
+  const type = /^\w+$/.test(name) ? declarations.typeAt(name, line) : undefined;
   if (type?.kind !== 'vector') return undefined;
-  const range = slice === undefined ? type.range : declarations.rangeOf(slice, line);
-  if (range?.direction !== 'downto' || range.right === undefined) return undefined;
-  return `${name}(${range.right + bits - 1} downto ${range.right})`;
+  const range = isSlice ? declarations.rangeOf(part.inside.text, line) : type.range;
+  if (range?.right === undefined) return undefined;
+  const step = range.direction === 'downto' ? 1 : -1;
+  return `${name}(${range.right + step * (bits - 1)} ${range.direction} ${range.right})`;
 }
 
 const CASTS: ReadonlySet<string> = new Set(['std_logic_vector', 'std_ulogic_vector', 'unsigned', 'signed', 'bit_vector']);
@@ -260,7 +272,7 @@ function nameWidth(text: string, line: number, declarations: VhdlDeclarations): 
 }
 
 /** Whether a call of `name` gives as many bits as its argument has; a function of the student's own may not. */
-function keepsWidth(name: string, declarations: VhdlDeclarations): boolean {
+export function keepsWidth(name: string, declarations: VhdlDeclarations): boolean {
   return CASTS.has(name) || (BIT_VECTOR_CONVERSIONS.has(name) && !declarations.declaresFunction(name));
 }
 

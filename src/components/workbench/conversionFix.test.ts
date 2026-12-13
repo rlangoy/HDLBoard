@@ -33,6 +33,10 @@ const HEADER = [
   '  type ram_t is array (natural range <>) of bit_vector;',
   '  signal ram : ram_t(0 to 3)(7 downto 4);',
   '  signal empty : bit_vector(0 downto 1);',
+  '  signal low : bit_vector(2 downto 0);',
+  '  signal count : unsigned(3 downto 0);',
+  '  signal temp : signed(3 downto 0);',
+  '  signal sum : signed(9 downto 0);',
   "  signal circular : std_logic_vector(circle'range);",
   "  signal circle : std_logic_vector(circular'range);",
   'begin',
@@ -188,8 +192,51 @@ describe('the use clause and the conversion', () => {
   });
 });
 
+describe('type and bits at once', () => {
+  const TYPE = `can't match "SW" with type array type "bit_vector"`;
+  const inProcess = '  process (all) begin low <= SW; end process;';
+
+  test('in a process, where the next run may not get to the line', () => {
+    expect(adviceOn(inProcess, TYPE, 'SW').fixedLine).toBe('  process (all) begin low <= to_bitvector(SW(2 downto 0)); end process;');
+  });
+
+  test('the headline says why it takes fewer bits', () => {
+    expect(adviceOn(inProcess, TYPE, 'SW').advice?.headline).toBe(
+      '`SW` is a `std_logic_vector`, but `low` is a `bit_vector` — convert it: `to_bitvector(SW(2 downto 0))`. ' +
+        '`SW` has 10 bits, but `low` has 3, so the other 7 bits are left out — check that each bit goes where you want it.',
+    );
+  });
+
+  test('for one of several values', () => {
+    expect(adviceOn("  low <= low when b = '1' else SW;", TYPE, 'SW').fixedLine).toBe("  low <= low when b = '1' else to_bitvector(SW(2 downto 0));");
+  });
+
+  test('not for a single value with a delay', () => {
+    expect(adviceOn('  low <= SW after 5 ns;', TYPE, 'SW').fixedLine).toBe('  low <= to_bitvector(SW) after 5 ns;');
+  });
+});
+
+describe('between unsigned and signed', () => {
+  const NUMERIC = 'use ieee.std_logic_1164.all; use ieee.numeric_std.all;';
+  const toSigned = (statement: string) => adviceOn(statement, `can't match "count" with type array type "UNRESOLVED_SIGNED"`, 'count', { use: NUMERIC });
+
+  test('the same bits, with a warning that the number may change', () => {
+    expect(toSigned('  temp <= count;').advice?.headline).toContain('`signed(count)`. The same bits may then be another number:');
+  });
+
+  test('the Quick Fix converts it', () => {
+    expect(toSigned('  temp <= count;').fixedLine).toBe('  temp <= signed(count);');
+  });
+
+  test('into more bits every number fits, so there is no warning', () => {
+    expect(toSigned('  sum <= count;').advice?.headline).toBe(
+      '`count` is an `unsigned`, but `sum` is a `signed` — convert it, with `resize` to its 10 bits: `signed(resize(count, 10))`.',
+    );
+  });
+});
+
 describe('convertValue', () => {
-  const conversion = { written: 'sw', start: 11, conversion: 'to_bitvector(sw)' };
+  const conversion = { target: 'brytere', written: 'sw', start: 11, conversion: 'to_bitvector(sw)' };
 
   test('leaves the caret after the conversion', () => {
     const edit = convertValue('brytere <= sw;', 1, conversion);

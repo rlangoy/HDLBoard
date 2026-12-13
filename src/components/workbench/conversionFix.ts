@@ -8,10 +8,10 @@
  * for one side of an operator, such as `"111"` in `if antall = "111" then`. Pure.
  */
 
+import { assignedValuesOn } from './assignmentValue';
 import { offsetOfLine } from './diagnosticLocation';
 import { joinEdits, splitLines, type TextEdit } from './textLines';
 import { addUseClause } from './useClauseFix';
-import { assignmentOn } from './vhdlExpression';
 import type { VhdlPackage } from './vhdlPackages';
 
 /** The assigned value as it was written, where it starts on its line, and the conversion to write instead. */
@@ -20,17 +20,20 @@ export interface ValueConversion {
   /** 0-based. */
   readonly start: number;
   readonly conversion: string;
+  /** What the value is assigned to, maybe on an earlier line; absent for one side of an operator. */
+  readonly target?: string;
   /** The package the conversion needs, when the file does not use it yet. */
   readonly pkg?: VhdlPackage;
 }
 
 /**
- * `conversion` in place of the value assigned on `line`. `undefined` when that
- * is no longer the value `written`, at the same place.
+ * `conversion` in place of a value assigned on `line`. `undefined` when the value
+ * `written` is no longer at the same place, assigned to the same target.
  */
 export function convertValue(content: string, line: number, conversion: ValueConversion): TextEdit | undefined {
-  const value = assignmentOn(lineOf(content, line))?.value;
-  const isStillWritten = value?.start === conversion.start && value.text === conversion.written;
+  const isStillWritten = assignedValuesOn(splitLines(content), line).some(
+    ({ target, value }) => target.text === conversion.target && value.start === conversion.start && value.text === conversion.written,
+  );
   return isStillWritten ? replaced(content, line, conversion) : undefined;
 }
 

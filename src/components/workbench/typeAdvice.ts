@@ -11,8 +11,9 @@
  */
 
 import { retypeFix, rewriteFix } from './assignmentFix';
+import { assignedValueAt, type AssignedValue } from './assignmentValue';
 import type { Advice, QuickFix, Span } from './diagnosticAdvice';
-import { typeText } from './diagnosticText';
+import { rangeText, typeText } from './diagnosticText';
 import { adviseMismatchedSides } from './operandAdvice';
 import type { CheckedFile } from './rangeAdvice';
 import { isFamily, typeOfValue } from './operationTypes';
@@ -52,10 +53,11 @@ import {
   namedParts,
   widthOf,
   withoutOuterParentheses,
-  type Assignment,
+  type ValueAssignment,
   type NamedPart,
 } from './vhdlExpression';
 import { tokenizeVhdlLine, type Token } from './vhdlHighlight';
+import { bitsOfValue, fitVector, type FittedVector } from './vectorFit';
 import { ARITHMETIC_OPERATORS, RELATIONAL_OPERATORS } from './vhdlOperations';
 import { isReservedWord } from './vhdlWords';
 
@@ -101,7 +103,7 @@ function typeOfName(name: string, place: TypeErrorPlace): KnownType | undefined 
 const UNKNOWN_WIDTH = 'number_of_bits';
 
 /** The width a conversion to the target needs: its number of bits, else `target'length`, else a name to replace. */
-function widthText(assignment: Assignment | undefined, place: TypeErrorPlace): string {
+function widthText(assignment: ValueAssignment | undefined, place: TypeErrorPlace): string {
   if (assignment === undefined) return UNKNOWN_WIDTH;
   const bits = widthOf(assignment.target.text, place.line, place.declarations);
   return bits === undefined ? `${assignment.targetName}'length` : String(bits);
@@ -125,22 +127,25 @@ function bitsOf(value: number, bits: number | undefined): string | undefined {
   return value.toString(2).padStart(bits, '0');
 }
 
-/** The assignment on the line, when GHDL's caret is in its value: then its target is what needs the type. */
-function assignmentAround(place: TypeErrorPlace): Assignment | undefined {
-  const assignment = assignmentOn(place.text);
+/** A value and its target; without `isOnlyValue` when the statement is not finished. */
+type AssignmentAtCaret = ValueAssignment & Partial<AssignedValue>;
+
+/** The assigned value GHDL's caret is in: then its target, maybe on an earlier line, is what needs the type. */
+function assignmentAround(place: TypeErrorPlace): AssignmentAtCaret | undefined {
+  const assignment = assignedValueAt(place.lines, place.line, place.caret) ?? assignmentOn(place.text);
   const inValue = assignment !== undefined && assignment.value.start <= place.caret && place.caret < assignment.value.end;
   return inValue ? assignment : undefined;
 }
 
 /** That assignment, when its target is what needs a `wanted`: in `ABC <= (others => L);` one element of it does. */
-function assignmentNeeding(wanted: Family, place: TypeErrorPlace): Assignment | undefined {
+function assignmentNeeding(wanted: Family, place: TypeErrorPlace): AssignmentAtCaret | undefined {
   const assignment = assignmentAround(place);
   const needed = assignment && typeOfValue(assignment.target.text, place)?.family;
   return needed === undefined || needed === wanted ? assignment : undefined;
 }
 
 /** That assignment, when `written`, maybe in parentheses, is all of its value: part of a longer one (`a & b`) may need another change. */
-function assignmentOf(written: string, wanted: Family, place: TypeErrorPlace): Assignment | undefined {
+function assignmentOf(written: string, wanted: Family, place: TypeErrorPlace): AssignmentAtCaret | undefined {
   const assignment = assignmentNeeding(wanted, place);
   const value = withoutOuterParentheses(assignment?.value.text ?? '');
   return value.toLowerCase() === written.toLowerCase() ? assignment : undefined;
@@ -254,7 +259,7 @@ function bitFamilyOf(value: TypedValue, place: TypeErrorPlace): Family | undefin
 }
 
 /** A single bit assigned to a vector: one bit of it, or every bit. */
-function bitToVector(value: TypedValue, wanted: KnownType, place: TypeErrorPlace, { target, operator }: Assignment): Advice {
+function bitToVector(value: TypedValue, wanted: KnownType, place: TypeErrorPlace, { target, operator }: ValueAssignment): Advice {
   const targetValue = typedValue(target.text, place) ?? { text: target.text, type: wanted, vector: target.text };
   const bit = singleBitAs(value.text, value.type.family, bitFamilyOf(targetValue, place));
   const oneBit = `${lowestBit(targetValue)} ${operator} ${bit};`;
@@ -305,7 +310,15 @@ function vectorToNumber(written: string, from: KnownType, { family }: Conversion
 function widenedNumber(written: string, from: KnownType, { family, bits }: ConversionTarget, place: TypeErrorPlace): string | undefined {
   const isShorter = NUMERIC_FAMILIES.has(from.family) && bits !== undefined && (lengthOf(from.range) ?? bits) < bits;
   const widened = isShorter ? widenedCalculation({ ...place, value: written }, bits) : undefined;
-  return widened && sameBitsConversion(from.family, family)?.(widened, UNKNOWN_WIDTH);
+  // Every `unsigned` fits in a longer `signed`; a negative `signed` fits in no `unsigned`.
+  const isUnsignedToSigned = from.family === 'unsigned' && family === 'signed';
+  const conversion = isUnsignedToSigned ? callConversion(from.family, family) : sameBitsConversion(from.family, family);
+  return widened && conversion?.(widened, UNKNOWN_WIDTH);
+}
+
+/** Between `unsigned` and `signed`: the bits stay, but may be another number, which the advice says. */
+function readOtherwise(written: string, from: Family, to: Family): string | undefined {
+  return NUMERIC_FAMILIES.has(from) && NUMERIC_FAMILIES.has(to) ? callConversion(from, to)?.(written, UNKNOWN_WIDTH) : undefined;
 }
 
 /** A value that has to become a `to`. */
@@ -321,18 +334,36 @@ interface ValueFix {
   readonly fix: QuickFix;
   readonly conversion: string;
   readonly widenedTo?: number;
+  /** Set when the conversion is also made as long as the target. */
+  readonly fitted?: FittedVector;
+  /** The same bits may now be another number. */
+  readonly isOtherNumber?: boolean;
 }
 
 /** The vectors that are only bits, not numbers. */
 const LOGIC_VECTOR_FAMILIES: ReadonlySet<Family> = new Set(['logicVector', 'bitVector']);
 
 /**
- * Whether a conversion is offered before the number of bits is right: between a
- * `std_logic_vector` and a `bit_vector`, whose bits the next run's advice fits
- * (convertedBitsFix.ts), so that the student meets one thing at a time.
+ * Whether the next run is certain to assign the value, and so to stop when it has other
+ * bits than its target. The conversion is then offered on its own, and the next advice is
+ * about the bits (vectorFit.ts): the student meets one thing at a time. In a process, or
+ * as one of several values, it may run for long without a word about the bits.
  */
-function isConvertedBeforeFitted(from: Family, to: Family): boolean {
-  return LOGIC_VECTOR_FAMILIES.has(from) && LOGIC_VECTOR_FAMILIES.has(to);
+function isAssignedAtStart({ isOnlyValue }: AssignmentAtCaret, { declarations, line }: TypeErrorPlace): boolean {
+  return isOnlyValue === true && !declarations.isSequential(line);
+}
+
+/** A conversion to a `to` as the Quick Fix writes it: made as long as the target too, unless the next run is about that. */
+function writtenConversion(conversion: string, to: Family, assignment: AssignmentAtCaret, place: TypeErrorPlace): ValueFix | undefined {
+  const bits = bitsOfValue(conversion, place);
+  const targetBits = bitsOfValue(assignment.target.text, place);
+  const fits = bits === undefined || targetBits === undefined || bits === targetBits;
+  if (fits || isAssignedAtStart(assignment, place)) {
+    const fix = retypeFix({ text: conversion, wanted: to }, assignment, place);
+    return fix && { fix, conversion };
+  }
+  const fitted = fitVector({ text: conversion, wanted: to }, assignment, place);
+  return fitted && { fix: fitted.fix, conversion: fitted.text, fitted };
 }
 
 /** The Quick Fix for one value, when it is the whole assigned value. */
@@ -342,15 +373,23 @@ function valueFix({ value, written, to }: WantedConversion, place: TypeErrorPlac
   const { text, type: from } = value;
   const target = { family: to, bits: widthOf(assignment.target.text, place.line, place.declarations) };
   const widened = widenedNumber(text, from, target, place);
+  const otherNumber = widened === undefined ? readOtherwise(text, from.family, to) : undefined;
   const conversion =
     widened ??
+    otherNumber ??
     sameBitsConversion(from.family, to)?.(text, UNKNOWN_WIDTH) ??
     numberToVector(text, from, target) ??
     vectorToNumber(text, from, target);
-  if (conversion === undefined) return undefined;
-  const writeFix = isConvertedBeforeFitted(from.family, to) ? retypeFix : rewriteFix;
-  const fix = writeFix({ text: conversion, wanted: to }, assignment, place);
-  return fix && { fix, conversion, ...(widened && { widenedTo: target.bits }) };
+  const fixed = conversion === undefined ? undefined : writtenConversion(conversion, to, assignment, place);
+  return fixed && { ...fixed, ...(widened && { widenedTo: target.bits }), ...(otherNumber && { isOtherNumber: true }) };
+}
+
+/** What the student has to know about the bits of a converted value: their number, and what they mean now. */
+function conversionNotes(conversion: string, fixed: ValueFix | undefined, assignment: ValueAssignment | undefined, place: TypeErrorPlace): string[] {
+  return [
+    ...(fixed?.fitted && assignment ? [rangeText.fittedToo(fixed.fitted, assignment.target.text)] : otherBitsNotes(fixed?.conversion ?? conversion, assignment, place)),
+    ...(fixed?.isOtherNumber ? [typeText.sameBitsOtherNumber()] : []),
+  ];
 }
 
 /** The headline that shows the Quick Fix's conversion of a value, else `conversion`. */
@@ -376,7 +415,8 @@ function valueAdvice(value: TypedValue, wanted: KnownType, place: TypeErrorPlace
   if (conversion === undefined) return { headline: typeText.noConversion(text, from.name, target, shown.name) };
   const fixed = valueFix({ value, written: text, to: wanted.family }, place);
   const types = { value: text, valueType: from.name, targetType: shown.name };
-  const headline = withNotes(conversionText(types, target, conversion, fixed), otherBitsNotes(fixed?.conversion ?? conversion, assignmentOf(text, wanted.family, place), place));
+  const notes = conversionNotes(conversion, fixed, assignmentOf(text, wanted.family, place), place);
+  const headline = withNotes(conversionText(types, target, fixed?.conversion ?? conversion, fixed), notes);
   return { headline, ...(fixed && { fix: fixed.fix }) };
 }
 
@@ -486,7 +526,7 @@ function vectorArithmetic(operator: string, place: TypeErrorPlace): Advice | und
 
 /** An assigned value with an operator in it, and the type its target needs. */
 interface AssignedOperation {
-  readonly assignment: Assignment;
+  readonly assignment: ValueAssignment;
   readonly wanted: Family;
   readonly source: RewriteSource;
 }
@@ -510,7 +550,7 @@ function rewriteAdvice(headline: string, rewrite: Rewrite, { assignment, wanted 
 }
 
 /** What the rewritten value still needs: a number numeric_std takes as it is, the target's number of bits. */
-function rewriteNotes(rewrite: Rewrite, assignment: Assignment, place: TypeErrorPlace): string[] {
+function rewriteNotes(rewrite: Rewrite, assignment: ValueAssignment, place: TypeErrorPlace): string[] {
   return [
     ...(rewrite.riskyNumber === undefined ? [] : [riskyNumberNote(rewrite.riskyNumber)]),
     ...otherBitsNotes(rewrite.text, assignment, place),
@@ -518,7 +558,7 @@ function rewriteNotes(rewrite: Rewrite, assignment: Assignment, place: TypeError
 }
 
 /** Says that the converted value has another number of bits than the target, when both are known. */
-function otherBitsNotes(converted: string, assignment: Assignment | undefined, place: TypeErrorPlace): string[] {
+function otherBitsNotes(converted: string, assignment: ValueAssignment | undefined, place: TypeErrorPlace): string[] {
   const bits = typeOfValue(converted, place)?.bits;
   const target = assignment?.target.text;
   const targetBits = target === undefined ? undefined : widthOf(target, place.line, place.declarations);
@@ -686,7 +726,7 @@ const castNotAllowed: TypeRule = (place) => {
   const isTargetsType = assignment !== undefined && typeFamilyOf(assignment.target.text, place) === castFamily;
   const fixed = isTargetsType ? valueFix({ value, written: call.whole, to: castFamily }, place) : undefined;
   const shown = fixed?.conversion ?? conversion;
-  const headline = withNotes(typeText.castNotAllowed(value.type.name, call.name, shown), otherBitsNotes(shown, assignmentOf(call.whole, castFamily, place), place));
+  const headline = withNotes(typeText.castNotAllowed(value.type.name, call.name, shown), conversionNotes(shown, fixed, assignmentOf(call.whole, castFamily, place), place));
   return { headline, span: call.span, ...(fixed && { fix: fixed.fix }) };
 };
 
@@ -709,7 +749,7 @@ const wrongConversion: TypeRule = (place) => {
   const fixed = valueFix({ value, written: call.whole, to }, place);
   if (fixed === undefined) return undefined;
   const headline = typeText.wrongConversion({ fn: call.name, value: value.text, valueType: value.type.name, targetType: FAMILY_NAME[to], conversion: fixed.conversion });
-  const notes = otherBitsNotes(fixed.conversion, assignment, place);
+  const notes = conversionNotes(fixed.conversion, fixed, assignment, place);
   return { headline: withNotes(headline, notes), span: call.span, fix: fixed.fix };
 };
 

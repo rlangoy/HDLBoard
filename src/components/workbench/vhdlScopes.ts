@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Rune Langøy
 
 /**
- * Where a VHDL file's processes, loops, generates, subprograms and component declarations start and end, found
+ * Where a VHDL file's processes, loops, generates, blocks, subprograms and component declarations start and end, found
  * by pattern rather than by parsing: enough for vhdlDeclarations.ts to see that a
  * variable declared in one process is not the one another process uses. Comments and
  * the insides of strings are blanked first, so `report "end;"` ends nothing. Pure.
@@ -12,14 +12,14 @@ import { tokenizeVhdlLine } from './vhdlHighlight';
 
 /** Where a block starts and ends in the file's text; a block left open reaches its end. */
 export interface Region {
-  readonly kind: 'process' | 'loop' | 'generate' | 'subprogram' | 'component';
-  /** Where its first word is: `process`, `loop`, `generate`, `function`, `procedure` or `component`. */
+  readonly kind: 'process' | 'loop' | 'generate' | 'block' | 'subprogram' | 'component';
+  /** Where its first word is: `process`, `loop`, `generate`, `block`, `function`, `procedure` or `component`. */
   readonly start: number;
   readonly end: number;
 }
 
 /** The blocks whose declarations are seen only inside them; a loop declares only its parameter. */
-const DECLARATIVE_KINDS: ReadonlySet<Region['kind']> = new Set(['process', 'generate', 'subprogram', 'component']);
+const DECLARATIVE_KINDS: ReadonlySet<Region['kind']> = new Set(['process', 'generate', 'block', 'subprogram', 'component']);
 
 export function holdsDeclarations(region: Region): boolean {
   return DECLARATIVE_KINDS.has(region.kind);
@@ -48,12 +48,12 @@ function blankedInside(quoted: string): string {
   return `${quoted[0]}${' '.repeat(quoted.length - QUOTES)}${quoted[quoted.length - 1]}`;
 }
 
-// ------------------------------------------------------------ process, loop, generate
+// ------------------------------------------------------------ process, loop, generate, block
 
-/** Statements that end with their own kind: `end process`, `end loop`, `end generate`. */
-const BLOCK_KEYWORD = /\b(?<end>end\s+)?(?<kind>process|loop|generate)\b/gi;
+/** Statements that end with their own kind: `end process`, `end loop`, `end generate`, `end block`. */
+const BLOCK_KEYWORD = /\b(?<end>end\s+)?(?<kind>process|loop|generate|block)\b/gi;
 
-/** Each process, loop and generate, matched with the `end` of its kind; loops and generates nest. */
+/** Each process, loop, generate and block, matched with the `end` of its kind; all but a process nest. */
 function blockRegions(code: string): Region[] {
   const regions: Region[] = [];
   const open = new Map<Region['kind'], number[]>();

@@ -19,6 +19,7 @@ import {
 } from './diagnosticStore';
 import type { QuickFix } from './diagnosticAdvice';
 import type { IllegalNameProblem } from './illegalNames';
+import type { FitKind } from './vectorFit';
 import { packagePath, useClauseText, type VhdlPackage } from './vhdlPackages';
 import { code } from './codeMarkup';
 
@@ -220,28 +221,63 @@ function bitCount(n: number): string {
  * never the object, its limit or the value. Each says what went outside what, then
  * what to do.
  */
-/** A shorter vector assigned to a longer one, and the statement that fits. */
-interface LengthAsNumber {
+/** A value assigned to a target with another number of bits. */
+interface LengthMismatch {
   readonly target: string;
   readonly targetBits: number;
   readonly value: string;
   readonly valueBits: number;
-  readonly statement: string;
 }
 
-/** A converted vector of other bits than its target, and the statement that fits. */
-interface ConvertedLength extends LengthAsNumber {
-  /** What was converted: `SW` in `to_bitvector(SW)`. */
-  readonly argument: string;
+/** A value of other bits than its target, what is done to its bits, and the code that fits: a statement or only the value. */
+interface FittedLength extends LengthMismatch {
+  readonly kind: FitKind;
+  /** The vector whose bits are taken: `SW` in `to_bitvector(SW)`. */
+  readonly vector: string;
+  readonly code: string;
 }
+
+type FittedBits = Pick<FittedLength, 'kind' | 'vector' | 'valueBits' | 'targetBits'>;
 
 function leftBitsAreZero(bits: number): string {
   return bits === 1 ? 'the bit on the left becomes 0' : `the ${bits} bits on the left become 0`;
 }
 
-function lowestBitsOf(vector: string, bits: number): string {
-  return `the lowest ${bits === 1 ? 'bit' : `${bits} bits`} of ${code(vector)}`;
+function resizeStep({ valueBits, targetBits }: FittedBits): string {
+  return `convert it from ${valueBits} to ${bitCount(targetBits)} with ${code('resize')}`;
 }
+
+/** What the student does to the value, by the way it is made to fit (vectorFit.ts). */
+const FIT_STEPS: Readonly<Record<FitKind, (fit: FittedBits) => string>> = {
+  lowestBits: ({ vector, targetBits }) => `take the lowest ${targetBits === 1 ? 'bit' : `${targetBits} bits`} of ${code(vector)}`,
+  throughInteger: ({ vector, targetBits }) =>
+    `read ${code(vector)} as a whole number with ${code('to_integer')}, and write it in ${bitCount(targetBits)} with ${code('to_unsigned')}`,
+  resizedWithZeros: resizeStep,
+  resizedWithSign: resizeStep,
+  longerCalculation: ({ targetBits }) => `calculate with ${bitCount(targetBits)}`,
+  cut: resizeStep,
+  zerosInFront: ({ valueBits, targetBits }) => `put ${count(targetBits - valueBits, 'zero')} in front`,
+};
+
+function addedBitsAreZero({ valueBits, targetBits }: FittedBits): string {
+  return leftBitsAreZero(targetBits - valueBits);
+}
+
+/** What then happens to the bits that one side has and the other has not. */
+const FIT_CONSEQUENCES: Readonly<Record<FitKind, (fit: FittedBits) => string>> = {
+  lowestBits: ({ valueBits, targetBits }) => {
+    const left = valueBits - targetBits;
+    return left === 1 ? 'the other bit is left out' : `the other ${left} bits are left out`;
+  },
+  throughInteger: addedBitsAreZero,
+  resizedWithZeros: addedBitsAreZero,
+  resizedWithSign: () => 'the new bits on the left are copies of the sign bit, so the number stays the same',
+  longerCalculation: () => 'each number is made longer first, so that no carry is lost',
+  cut: ({ targetBits }) => `a number that needs more than ${bitCount(targetBits)} is changed`,
+  zerosInFront: addedBitsAreZero,
+};
+
+const CHECK_THE_BITS = 'check that each bit goes where you want it.';
 
 export const rangeText = {
   indexOutside: (index: number, array: string, range: string, low: number, high: number): string =>
@@ -273,21 +309,16 @@ export const rangeText = {
     const check = names.length === 0 ? '' : ` — check the value of ${names.map(code).join(' and ')} here`;
     return `The slice ${code(slice)} must also stay inside ${code(vector)} (${range})${check}.`;
   },
-  /** `fitting`: a statement that would fit, shown as the example. */
-  lengthMismatch: (target: string, targetBits: number, value: string, valueBits: number, fitting?: string): string => {
-    const mismatch = `${code(target)} has ${bitCount(targetBits)} but ${code(value)} has ${bitCount(valueBits)} — both sides of an assignment need the same number of bits.`;
-    return fitting === undefined ? mismatch : `${mismatch} For example: ${code(fitting)}`;
+  lengthMismatch: (target: string, targetBits: number, value: string, valueBits: number): string =>
+    `${code(target)} has ${bitCount(targetBits)} but ${code(value)} has ${bitCount(valueBits)} — both sides of an assignment need the same number of bits.`,
+  /** As `lengthMismatch`, with one way to make the value fit: which bits go where is the student's to decide. */
+  fittedLength: (fit: FittedLength): string => {
+    const mismatch = rangeText.lengthMismatch(fit.target, fit.targetBits, fit.value, fit.valueBits);
+    return `${mismatch} For example, ${FIT_STEPS[fit.kind](fit)}: ${code(fit.code)} — ${FIT_CONSEQUENCES[fit.kind](fit)}; ${CHECK_THE_BITS}`;
   },
-  /** As `lengthMismatch`, with the shorter `value` read as a whole number and written in the bits of `target`. */
-  lengthAsNumber: ({ target, targetBits, value, valueBits, statement }: LengthAsNumber): string =>
-    `${rangeText.lengthMismatch(target, targetBits, value, valueBits)} Read ${code(value)} as a whole number with ${code('to_integer')}, and write it in ${bitCount(targetBits)} with ${code('to_unsigned')}: ${code(statement)} — ${leftBitsAreZero(targetBits - valueBits)}.`,
-  /** As `lengthMismatch`, of a `to_bitvector(…)` or `to_stdlogicvector(…)`: which bits go where is the student's to decide. */
-  convertedLength: ({ target, targetBits, value, valueBits, argument, statement }: ConvertedLength): string => {
-    const isTooLong = valueBits > targetBits;
-    const step = isTooLong ? `take ${lowestBitsOf(argument, targetBits)}` : `convert it from ${valueBits} to ${bitCount(targetBits)} with ${code('resize')}`;
-    const added = isTooLong ? '' : `${leftBitsAreZero(targetBits - valueBits)}; `;
-    return `${rangeText.lengthMismatch(target, targetBits, value, valueBits)} For example, ${step}: ${code(statement)} — ${added}check that each bit goes where you want it.`;
-  },
+  /** After a conversion that also makes the value fit `target`. */
+  fittedToo: (fit: FittedBits, target: string): string =>
+    `${code(fit.vector)} has ${bitCount(fit.valueBits)}, but ${code(target)} has ${fit.targetBits}, so ${FIT_CONSEQUENCES[fit.kind](fit)} — ${CHECK_THE_BITS}`,
   lengthUnknown: (target: string, bits: number, range: string): string =>
     `${code(target)} has ${bitCount(bits)} (${range}), so the value assigned to it must have exactly ${bitCount(bits)} too.`,
   numberAbove: (value: string, target: string, low: number, high: number): string =>
@@ -447,6 +478,9 @@ export const typeText = {
   numberCut: (number: string, vector: string, bits: number | undefined): string =>
     `numeric_std first cuts ${code(number)} to the ${bits === undefined ? '' : `${bits} `}bits of ${code(vector)}, and it may not fit.`,
   /** Added after a rewrite that cannot be calculated in the bits of its target. */
+  /** `signed(u)`, `unsigned(s)`. */
+  sameBitsOtherNumber: (): string =>
+    `The same bits may then be another number: ${code('"101"')} is 5 as an ${code('unsigned')} and -3 as a ${code('signed')}.`,
   otherBits: (bits: number, target: string, targetBits: number): string => `It has ${bits} bits, but ${code(target)} has ${targetBits}.`,
   shiftCount: (count: string, type: string, operator: string, conversion: string): string =>
     `${code(operator)} needs an ${code('integer')} as the number of places, but ${code(count)} is ${typeWithArticle(type)} — convert it: ${code(conversion)}.`,
@@ -624,7 +658,7 @@ export function cardMessages(line: LineDiagnostic): CardMessage[] {
 }
 
 function inDisplayOrder(line: LineDiagnostic): LineMessage[] {
-  return [...line.messages].sort(byDisplayOrder);
+  return line.messages.filter((m) => !m.repeated).sort(byDisplayOrder);
 }
 
 function visibleInDisplayOrder(line: LineDiagnostic): LineMessage[] {

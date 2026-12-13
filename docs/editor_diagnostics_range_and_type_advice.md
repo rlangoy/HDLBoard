@@ -287,7 +287,7 @@ become 0."* The value is read as an `unsigned`: the bits on the left are zeros, 
 copies of a sign bit. The same Quick Fix adds `use ieee.numeric_std.all;` when the file
 lacks it.
 
-The rules (`integerRoundTrip.ts`; the gates are `rewriteFix` in `assignmentFix.ts`,
+The rules at the time (now `throughInteger` in `vectorFit.ts`, and fewer: § 1.10; the gates are `rewriteFix` in `assignmentFix.ts`,
 shared with the type errors' Quick Fixes):
 
 - both sides are `std_logic_vector` (or `std_ulogic_vector`) of known bits, the value
@@ -513,7 +513,7 @@ The rules:
   numbers of bits are known to differ, and the message then says so: *"It has 10 bits,
   but `ABC` has 3."* Every other conversion keeps the check (`rewriteFix`): it has no
   second step.
-- **Then the bits** (`convertedBitsFix.ts`), on a run's failed check. Only when the value
+- **Then the bits** (now `vectorFit.ts`, § 1.10), on a run's failed check. Only when the value
   is one call of `to_bitvector` or `to_stdlogicvector` around a name or a slice with
   numbers for its ends, is all the statement assigns, and both numbers of bits are
   known and differ (the same gates as § 1.6, for the same reasons).
@@ -546,8 +546,7 @@ The rules:
   the file declares a function of that name, and `SW(F'range)` has as many as `F`; it
   was read as one bit.
 
-Not changed: a longer `std_logic_vector` in a shorter one keeps its example without a
-Quick Fix (§ 1.6). Not covered: an aggregate by position, `ABC <= (SW(2), SW(1), SW(0));`
+A longer `std_logic_vector` in a shorter one got its Quick Fix in § 1.10. Not covered: an aggregate by position, `ABC <= (SW(2), SW(1), SW(0));`
 (`type of element not compatible with the expected type`).
 
 Checked in GHDL 6.0.0: more than 60 statements, each run for GHDL's real message and column, put
@@ -583,6 +582,79 @@ Fix (§ 3).
 Round 4: a word whose range is not read (`ram_t(0 to 3)(7 downto 4)`) was given the example
 `ram(0)(0)`, a bit it does not have. Without a known range the example is now
 `ram(0)(ram(0)'low)`, which always exists. Fixed in a commit of its own, after the feature.
+
+### 1.10 Every vector of the wrong length (2026-12-13)
+
+With `ABC : std_ulogic_vector(2 downto 0)`, `ABC <= SW;` is the right type (a
+`std_logic_vector` is a `std_ulogic_vector`) and only its length is wrong. When another
+line had an error, the student saw GHDL's own `value constraints don't match target ones
+[-Wruntime-error]` and nothing else. Two things were missing: GHDL's *warnings* got no
+advice, and only converted vectors had a Quick Fix for their bits. Of 71 statements, each
+type of vector into each other, shorter and longer, 20 could be fixed by Quick Fixes
+until the design ran. Now all 71 can.
+
+| The student's line | Quick Fix |
+|---|---|
+| `ABC <= SW;` (`std_ulogic_vector`) | `ABC <= SW(2 downto 0);` |
+| `total <= count;` (`unsigned`) | `total <= resize(count, 10);` |
+| `b10 <= b3;` (`bit_vector`) | `b10 <= "0000000" & b3;` |
+| `u3 <= l10;` | `unsigned(l10)`, then `unsigned(l10(2 downto 0))` |
+| `s10 <= u3;` | `signed(resize(u3, 10))` |
+| `l3 <= l3 when sel = '1' else l10;` | `… else l10(2 downto 0);` |
+
+- **GHDL's warning gets the advice of the run that will fail** (`OTHER_LENGTH` in
+  `rangeAdvice.ts`), in an ERROR frame and among the LOG lines. It has a column, so it also
+  says which of several values is meant: at the value for `<=`, at the target (or its
+  label) for `:=`. The warning on a start value (`default value constraints don't match
+  object type ones`) gets the numbers of bits. It matters most there: a design with `l10` after
+  `else` *runs*, and stops when `sel` changes. When the run stops at the same line, the
+  advice is shown once (`repeated` in `diagnosticStore.ts`).
+- **Which value** (`assignmentValue.ts`, `statementText.ts`): every value of `when … else`,
+  `with … select` and a waveform, also on a later line than the target. The advice on
+  types uses it too. A value that is itself on more than one line gets no Quick Fix. A
+  failed run check names no column: of the values on its line, one that is *certain* to
+  have other bits is a mistake whichever value failed, so it is the one fixed.
+- **How it is made to fit** (`vectorFit.ts`): a list of ways, the first that the file allows.
+  1. Too long: the lowest bits of the vector inside the conversions; `up(3 to 5)` of an
+     ascending one. `signed` too: `resize` would keep the sign bit and drop others.
+  2. A `bit_vector` on its own: zeros in front. It has no `resize`, and four calls to
+     get one would hide what happens.
+  3. A shorter `std_logic_vector` on its own: through an `integer` up to 31 bits (§ 1.6).
+  4. `resize` of the outermost `unsigned` or `signed`, so that the number as written keeps
+     its value. In a calculation each number is made longer first (§ 1.5).
+  5. `resize` by way of `unsigned`, for other vectors of bits.
+  6. Zeros in front, when the file uses `std_logic_arith`.
+- **The message says what happens to the bits**: *"the other 7 bits are left out"*, *"the 7
+  bits on the left become 0"*, *"copies of the sign bit, so the number stays the same"*.
+- **One step or two** (`isAssignedAtStart` in `typeAdvice.ts`). The type first and the bits
+  after the next run (§ 1.9) holds for all conversions now, but only for the one value of
+  a concurrent statement: the next run is then sure to stop there. In a process, or for
+  one of several values, `unsigned(l10)` would run for long without a word about the bits,
+  so the Quick Fix does both at once, and the message names both.
+- **Between `unsigned` and `signed`** there is a Quick Fix now, with the warning that
+  `"101"` is 5 as an `unsigned` and -3 as a `signed`. A shorter `unsigned` into a longer
+  `signed` needs no warning: every value fits.
+
+Checked in GHDL 6.0.0: the 71 statements and about 45 harder ones, each fixed until it ran,
+and the bits of the 50 type pairs compared with what the message promises.
+
+Design advice from Codex: one step where the next run may say nothing, what is lost has to
+be said, `resize` of the outermost number, `"0000000" & b3`, and comparing bits, not only
+that the design runs. All taken.
+
+Code review (Codex): `resize` of a `signed` slice with an attribute for its end kept the
+sign bit and dropped others; an old Quick Fix could still be made after its value got
+another target (`target` in `convertValue`); an `alias` that hides an outer name
+(`readAliases`); two of GHDL's warnings on one line became one (`column` in
+`diagnosticStore.ts`); a warning on a record's element offered a fix for the statement
+next to it; a comment after `else`; a value with `after` was done in one step; the slice
+of another value held back the Quick Fix; a message that said *"the bits stay the same"*
+when some were left out; and every LOG warning read the project again. In the second
+round: `resize` of a `signed` word in a memory; a Quick Fix that stayed after the
+declaration it was worked out from was changed (`declarationLines`); an `alias` in a
+`block` seen outside it; a Quick Fix for the second value next to a message about the
+first (`quickFixOf`); a warning without advice that got another's; and the start value of
+another declaration on the line.
 
 ## 2. How the advice is found
 
@@ -626,7 +698,8 @@ Three pure modules read what advice needs from the source, by pattern, and give 
   the target's number of bits when known, else `target'length`. Port widths come from
   the entity's declaration in any file of the project.
 - **`typeFamilies.ts`**: the families and the table of conversions, which says which of
-  them keep every bit and are the only choice. Only those become a Quick Fix.
+  them keep every bit and are the only choice. Only those become a Quick Fix, and
+  `unsigned` to `signed` and back, with a warning (§ 1.10).
 - **`vhdlOperations.ts`**: a value as a tree of operators, with VHDL's precedence,
   comparisons included (§ 1.8).
 - **`operationTypes.ts`**: the type and number of bits of each node, from § 1.3's rules.
@@ -668,15 +741,18 @@ Where it plugs in:
 - **Widths set by generics.** When a width is not known, the Quick Fix is offered: it
   never changes how many bits a value has, and fails at run time only where the same
   assignment between equal types would (`N - 1 downto 0` to `M - 1 downto 0`).
-- **A value on more than one line**, or after `else` in a conditional assignment, gets
-  no conversion for its operators.
+- **A value that is itself on more than one line** gets no Quick Fix.
 - **An architecture in a file of its own.** A Quick Fix that needs numeric_std adds its
   `use` clause only in a file with an entity or package above the line: an
   architecture alone takes its context from its entity's file, which the Quick Fix does
   not read. If that file lacks the clause too, the fixed line does not compile. This
   holds for every Quick Fix in this document (`lacksUseClause` in `useClauseFix.ts`).
-- **A shorter value that is more than a name or a slice** (a concatenation, a call), or in
-  a conditional assignment, gets no round trip through an `integer` (§ 1.6).
+- **A `signed` word of a memory that is too long** (`s3 <= ram(i);`) gets no Quick Fix:
+  `ram(i)(2 downto 0)` is right, but the types of such a name are not read.
+- **An argument of the wrong length**, `l3 <= f(l10);`: GHDL's `actual constraints don't match
+  formal ones` is shown as it is.
+- **A concatenation or a literal of the wrong length** (`y <= a & b;`, `y <= "101";`) gets
+  the numbers of bits and no Quick Fix: which part is wrong is not known.
 - **`division by 0`**: GHDL prints no place, so there is no line to mark.
 - **Other GHDL back ends.** Linux packages and the Docker image may use the LLVM or GCC
   back end; their run-time text was not measured. A message in another shape is shown
