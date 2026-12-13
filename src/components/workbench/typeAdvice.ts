@@ -109,10 +109,13 @@ function widthText(assignment: Assignment | undefined, place: TypeErrorPlace): s
 
 const RANGE_ENDS = /^(?<left>.+?)\s+(?:to|downto)\s+(?<right>.+)$/i;
 
-/** The lowest index of a vector, for advice that picks one bit of it: as written when it changes, `i` of `9 downto i`. */
-function lowIndex({ range }: KnownType): string {
+/**
+ * The lowest index of `vector`, for advice that picks one bit of it: as written when it
+ * changes, `i` of `9 downto i`, and `v'low` when its range is not known, as 0 may be outside it.
+ */
+function lowIndex(vector: string, { range }: KnownType): string {
   const end = range?.direction === 'to' ? 'left' : 'right';
-  const low = range?.[end] ?? RANGE_ENDS.exec(range?.text ?? '')?.groups?.[end] ?? 0;
+  const low = range?.[end] ?? RANGE_ENDS.exec(range?.text ?? '')?.groups?.[end] ?? `${vector}'low`;
   return String(low);
 }
 
@@ -242,12 +245,12 @@ function singleBitAs(bit: string, from: Family | undefined, to: Family | undefin
 
 /** The lowest bit of a vector, as an example: `SW(0)`, also of `SW(2 downto 0)`. */
 function lowestBit({ vector, type }: TypedValue): string {
-  return `${vector}(${lowIndex(type)})`;
+  return `${vector}(${lowIndex(vector, type)})`;
 }
 
 /** What a vector's bits are: read from one of them, as a type of the student's own may be of `bit`, else from its family (`mem(3)(0)`). */
 function bitFamilyOf(value: TypedValue, place: TypeErrorPlace): Family | undefined {
-  return typeFamilyOf(lowestBit(value), place) ?? elementOf(value.type.family);
+  return typeFamilyOf(`${value.vector}(0)`, place) ?? elementOf(value.type.family);
 }
 
 /** A single bit assigned to a vector: one bit of it, or every bit. */
@@ -729,7 +732,7 @@ const notACondition: TypeRule = (place) => {
   if (type.family === 'integer') return advice(`if ${condition} /= 0 then`);
   if (!VECTOR_FAMILIES.has(type.family)) return undefined;
   const zeros = bits === undefined ? `(others => '0')` : `"${'0'.repeat(bits)}"`;
-  return advice(`if ${condition} /= ${zeros} then`, `if ${condition}(${lowIndex(type)}) = '1' then`);
+  return advice(`if ${condition} /= ${zeros} then`, `if ${condition}(${lowIndex(condition, type)}) = '1' then`);
 };
 
 const VARIABLE_TARGET = /^target \(variable "(?<name>\w+)"\) is not a signal$/;

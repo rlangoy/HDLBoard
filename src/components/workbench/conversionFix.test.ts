@@ -30,6 +30,8 @@ const HEADER = [
   '  signal n : integer range 1 to 5;',
   '  type mem_t is array (0 to 3) of std_logic_vector(10 downto 1);',
   '  signal mem : mem_t;',
+  '  type ram_t is array (natural range <>) of bit_vector;',
+  '  signal ram : ram_t(0 to 3)(7 downto 4);',
   '  signal empty : bit_vector(0 downto 1);',
   "  signal circular : std_logic_vector(circle'range);",
   "  signal circle : std_logic_vector(circular'range);",
@@ -166,6 +168,7 @@ describe('examples of one bit have its conversion', () => {
     ['a slice with one end that changes', '  b <= SW(i downto 4);', 'slice with type bit', '(', '`to_bit(SW(4))`'],
     ['a slice whose low end changes', '  b <= SW(9 downto n);', 'slice with type bit', '(', '`to_bit(SW(n))`'],
     ['a word of a memory', '  b <= mem(0);', 'indexed name with type bit', '(', '`to_bit(mem(0)(1))`'],
+    ['a word whose range is not read', '  b <= ram(0);', 'indexed name with type bit', '(', "`ram(0)(ram(0)'low)`"],
     ['one element of an aggregate', '  brytere <= (others => bryter0);', '"bryter0" with type bit', 'bryter0', 'a `bit` is needed here — convert it: `to_bit(bryter0)`'],
   ])('%s', (_, statement, mismatch, at, expected) => {
     expect(adviceOn(statement, `can't match ${mismatch}`, at).advice?.headline).toContain(expected);

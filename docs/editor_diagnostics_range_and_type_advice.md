@@ -580,6 +580,10 @@ lowest index (`mem(0)(1)` of `8 downto 1`). Both taken, with tests. Not taken: a
 architecture in a file of its own gets no `use ieee.numeric_std.all;`, as for every Quick
 Fix (§ 3).
 
+Round 4: a word whose range is not read (`ram_t(0 to 3)(7 downto 4)`) was given the example
+`ram(0)(0)`, a bit it does not have. Without a known range the example is now
+`ram(0)(ram(0)'low)`, which always exists. Fixed in a commit of its own, after the feature.
+
 ## 2. How the advice is found
 
 Three pure modules read what advice needs from the source, by pattern, and give up
