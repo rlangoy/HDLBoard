@@ -154,6 +154,11 @@ describe('where the function is declared', () => {
     expect(errorAt('u1 : far port map (a => l10);', 'l10', { file, otherFile }).fixed).toBe('u1 : far port map (a => l10(1 downto 0));');
   });
 
+  test('a port that cannot be read: nothing is claimed about the ones after it', () => {
+    const otherFile = 'entity far is\n  port (/* in */ a : in std_logic_vector(9 downto 0); b : in std_logic_vector(2 downto 0));\nend entity;';
+    expect(errorAt('u1 : entity work.far port map (l2, l3);', 'l2', { otherFile }).headline).toBeUndefined();
+  });
+
   test("a package's function, named with its package, is not the file's own", () => {
     expect(errorAt('l3 <= work.tools.f(l10);', 'l10', { otherFile: inPackage(4).replace('h (', 'f (') }).headline).toBeUndefined();
   });

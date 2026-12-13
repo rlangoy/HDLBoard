@@ -546,14 +546,19 @@ export class VhdlDeclarations {
       const list = match.groups?.list?.toLowerCase();
       const objectClass: ObjectClass = list === 'port' ? 'port' : list === 'generic' ? 'generic' : 'parameter';
       const formals: DeclaredFormal[] = [];
+      let isRead = true;
       for (const item of listItems(this.code, match.index + match[0].length)) {
         const parts = INTERFACE_ITEM.exec(item.text)?.groups;
-        if (!parts) continue;
+        if (!parts) {
+          isRead = false;
+          continue;
+        }
         const start = item.start + item.text.indexOf(parts.names);
         this.add(parts.names, objectClass, start, parts.rest);
         formals.push(...this.formalsOf(parts, { start, end: item.start + item.text.trimEnd().length }));
       }
-      this.keepInterface(objectClass, match, formals);
+      // Without one item, such as `/* inputs */ a : in bit`, the others would be at another place in the list.
+      if (isRead) this.keepInterface(objectClass, match, formals);
     }
   }
 
