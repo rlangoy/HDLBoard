@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Rune Langøy
 
 /**
- * Where a VHDL file's processes, loops, generates and subprograms start and end, found
+ * Where a VHDL file's processes, loops, generates, subprograms and component declarations start and end, found
  * by pattern rather than by parsing: enough for vhdlDeclarations.ts to see that a
  * variable declared in one process is not the one another process uses. Comments and
  * the insides of strings are blanked first, so `report "end;"` ends nothing. Pure.
@@ -12,14 +12,14 @@ import { tokenizeVhdlLine } from './vhdlHighlight';
 
 /** Where a block starts and ends in the file's text; a block left open reaches its end. */
 export interface Region {
-  readonly kind: 'process' | 'loop' | 'generate' | 'subprogram';
-  /** Where its first word is: `process`, `loop`, `generate`, `function` or `procedure`. */
+  readonly kind: 'process' | 'loop' | 'generate' | 'subprogram' | 'component';
+  /** Where its first word is: `process`, `loop`, `generate`, `function`, `procedure` or `component`. */
   readonly start: number;
   readonly end: number;
 }
 
 /** The blocks whose declarations are seen only inside them; a loop declares only its parameter. */
-const DECLARATIVE_KINDS: ReadonlySet<Region['kind']> = new Set(['process', 'generate', 'subprogram']);
+const DECLARATIVE_KINDS: ReadonlySet<Region['kind']> = new Set(['process', 'generate', 'subprogram', 'component']);
 
 export function holdsDeclarations(region: Region): boolean {
   return DECLARATIVE_KINDS.has(region.kind);
@@ -28,7 +28,7 @@ export function holdsDeclarations(region: Region): boolean {
 /** Every block in the file `lines` make, joined by newlines; offsets are into that text. */
 export function regionsIn(lines: readonly string[]): Region[] {
   const structure = structureOf(lines);
-  return [...blockRegions(structure), ...subprogramRegions(structure)];
+  return [...blockRegions(structure), ...subprogramRegions(structure), ...componentRegions(structure)];
 }
 
 /** The file with comments and string contents blanked, every offset where it was. */
@@ -69,6 +69,16 @@ function blockRegions(code: string): Region[] {
   }
   for (const [kind, stack] of open) for (const start of stack) regions.push({ kind, start, end: code.length });
   return regions;
+}
+
+// ------------------------------------------------------------ component
+
+/** `component adder is … end component`: not `u1 : component adder`, an instance, nor the name after `end component`. */
+const COMPONENT = /(?<!:\s*|\bend\s+)\bcomponent\s+\w+[\s\S]*?\bend\s+component\b/gi;
+
+/** Each component declaration: its ports are names of its own, also when the entity has ports by the same names. */
+function componentRegions(code: string): Region[] {
+  return [...code.matchAll(COMPONENT)].map((match) => ({ kind: 'component', start: match.index, end: match.index + match[0].length }));
 }
 
 // ------------------------------------------------------------ function, procedure

@@ -207,3 +207,15 @@ describe('a name declared in another process', () => {
     expect(headline([TWO_PROCESSES], 10)).toMatch(/^`count \+ 1` went above 9/);
   });
 });
+
+describe('a slice written with an attribute', () => {
+  test("a reversed range is shown the other way round: SW(F'range)", () => {
+    const design = ["  signal F : bit_vector(7 downto 0);", "  signal SW : std_logic_vector(9 downto 0);", 'begin', "  F <= to_bitvector(SW(F'reverse_range));"].join('\n');
+    expect(headline([design], 4)).toContain("must use `downto` too: `SW(F'range)`");
+  });
+
+  test("and back: SW(up'reverse_range)", () => {
+    const design = ['  signal up : bit_vector(0 to 7);', '  signal SW : std_logic_vector(9 downto 0);', 'begin', "  up <= to_bitvector(SW(up'range));"].join('\n');
+    expect(headline([design], 4)).toContain("must use `downto` too: `SW(up'reverse_range)`");
+  });
+});

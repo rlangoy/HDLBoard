@@ -62,3 +62,20 @@ describe('holdsDeclarations', () => {
     expect(holdsDeclarations({ kind: 'loop', start: 0, end: 1 })).toBe(false);
   });
 });
+
+describe('a component declaration', () => {
+  const componentsIn = (lines: readonly string[]) => regionsIn(lines).filter((region) => region.kind === 'component');
+
+  test('is a region to its `end component`', () => {
+    const declaration = 'component adder is\n  port (SW : in bit);\nend component';
+    expect(componentsIn([...`${declaration} adder;`.split('\n'), 'begin'])).toEqual([{ kind: 'component', start: 0, end: declaration.length }]);
+  });
+
+  test('two in a row are two regions', () => {
+    expect(componentsIn(['component a is end component a;', 'component b is end component b;'])).toHaveLength(2);
+  });
+
+  test('an instance of a component is none', () => {
+    expect(componentsIn(['begin', 'u1 : component adder port map (SW => SW);', 'end architecture;'])).toHaveLength(0);
+  });
+});

@@ -13,7 +13,7 @@ import { canBe, mayHaveSameBits, typeOfValue } from './operationTypes';
 import type { Family } from './typeFamilies';
 import { lacksUseClause, mayUseName } from './useClauseFix';
 import type { VhdlDeclarations } from './vhdlDeclarations';
-import { namedParts, widthOf, type Assignment } from './vhdlExpression';
+import { codeShape, namedParts, widthOf, type Assignment } from './vhdlExpression';
 import { isSamePackage, packageDeclaring, type VhdlPackage } from './vhdlPackages';
 
 /** A line, in its file. */
@@ -57,16 +57,35 @@ export function libraryUseOf(code: string, { lines, line }: AssignmentPlace): Li
   return missing.every((other) => isSamePackage(other, pkg)) ? { pkg } : undefined;
 }
 
+const ENDS_STATEMENT = /^\s*;\s*$/;
+
+/**
+ * Whether the value is all the statement assigns: a run's failed check names only
+ * the line, so in `LEDR <= a when s = '1' else b;` it may have been `b` that failed.
+ */
+export function isOnlyValue({ value }: Assignment, { lines, line }: AssignmentPlace): boolean {
+  return ENDS_STATEMENT.test(codeShape(lines[line - 1] ?? '').slice(value.end));
+}
+
 /**
  * The Quick Fix that writes `rewritten.text` as the assigned value, with the `use` clause
- * it needs. Only when all of the old value is on this line, and the new one has
- * the type `wanted`, has no other number of bits than the target when both are
- * known, and calls no function the file's `use` clauses rule out.
+ * it needs. Only when the new value has no other number of bits than the target when
+ * both are known, and `retypeFix` can write it.
  */
-export function rewriteFix({ text: rewritten, wanted }: Rewritten, assignment: Assignment, place: AssignmentPlace): QuickFix | undefined {
-  const { target, value, isComplete } = assignment;
-  const type = typeOfValue(rewritten, place);
-  const fitsTarget = canBe(type, wanted) && mayHaveSameBits(type?.bits, widthOf(target.text, place.line, place.declarations));
-  const use = isComplete && fitsTarget ? libraryUseOf(rewritten, place) : undefined;
+export function rewriteFix(rewritten: Rewritten, assignment: Assignment, place: AssignmentPlace): QuickFix | undefined {
+  const bits = typeOfValue(rewritten.text, place)?.bits;
+  const targetBits = widthOf(assignment.target.text, place.line, place.declarations);
+  return mayHaveSameBits(bits, targetBits) ? retypeFix(rewritten, assignment, place) : undefined;
+}
+
+/**
+ * As `rewriteFix`, whatever the number of bits: the advice on the next run is about those
+ * (convertedBitsFix.ts). Only when all of the old value is on this line, and the new one
+ * has the type `wanted` and calls no function the file's `use` clauses rule out.
+ */
+export function retypeFix({ text: rewritten, wanted }: Rewritten, assignment: Assignment, place: AssignmentPlace): QuickFix | undefined {
+  const { value, isComplete } = assignment;
+  const hasType = canBe(typeOfValue(rewritten, place), wanted);
+  const use = isComplete && hasType ? libraryUseOf(rewritten, place) : undefined;
   return use && { kind: 'convertValue', written: value.text, start: value.start, conversion: rewritten, ...use };
 }

@@ -24,6 +24,15 @@ const HEADER = [
   '  signal b : bit;',
   '  type switches_t is array (9 downto 0) of std_logic;',
   '  signal own : switches_t;',
+  '  subtype tiny is integer range 2 downto 0;',
+  '  type flags_t is array (9 downto 0) of bit;',
+  '  signal flags : flags_t;',
+  '  signal n : integer range 1 to 5;',
+  '  type mem_t is array (0 to 3) of std_logic_vector(10 downto 1);',
+  '  signal mem : mem_t;',
+  '  signal empty : bit_vector(0 downto 1);',
+  "  signal circular : std_logic_vector(circle'range);",
+  "  signal circle : std_logic_vector(circular'range);",
   'begin',
 ];
 /** The line of the statement under test. */
@@ -70,9 +79,96 @@ describe('the conversion Quick Fix', () => {
     ['a port map', '  u1 : entity work.sub port map (a => brytere);', '"brytere" with type array type "STD_ULOGIC_VECTOR"', 'brytere'],
     ['one bit assigned to a vector', '  LEDR <= b;', '"b" with type array type "STD_ULOGIC_VECTOR"', 'b'],
     ["the student's own array type", '  brytere <= own;', '"own" with type array type "bit_vector"', 'own'],
-    ['another number of bits', '  brytere(4 downto 0) <= SW;', '"SW" with type array type "bit_vector"', 'SW'],
+    ['a slice in the wrong direction', '  brytere <= SW(0 to 9);', 'slice with type array type "bit_vector"', '('],
+    ['a slice outside its vector', '  brytere <= SW(12 downto 3);', 'slice with type array type "bit_vector"', '('],
+    ['a subtype as the slice, which looks like an index', '  b <= SW(tiny);', 'slice with type bit', '('],
   ])('is not offered for %s', (_, statement, mismatch, at) => {
     expect(adviceOn(statement, `can't match ${mismatch}`, at).advice?.fix).toBeUndefined();
+  });
+});
+
+describe('a conversion to another number of bits', () => {
+  const advised = () => adviceOn('  brytere(4 downto 0) <= SW;', `can't match "SW" with type array type "bit_vector"`, 'SW');
+
+  test('is offered: the next run is about the bits', () => {
+    expect(advised().fixedLine).toBe('  brytere(4 downto 0) <= to_bitvector(SW);');
+  });
+
+  test('says so in the headline', () => {
+    expect(advised().advice?.headline).toContain('It has 10 bits, but `brytere(4 downto 0)` has 5.');
+  });
+});
+
+describe('a slice or one element', () => {
+  test.each([
+    ['  brytere(2 downto 0) <= SW(2 downto 0);', 'slice with type array type "bit_vector"', '  brytere(2 downto 0) <= to_bitvector(SW(2 downto 0));'],
+    ["  brytere <= SW(brytere'range);", 'slice with type array type "bit_vector"', "  brytere <= to_bitvector(SW(brytere'range));"],
+    ['  brytere(0) <= SW(0);', 'indexed name with type bit', '  brytere(0) <= to_bit(SW(0));'],
+    ['  LEDR(0) <= (brytere(0));', 'indexed name with type STD_ULOGIC', '  LEDR(0) <= to_stdulogic(brytere(0));'],
+  ])('%s', (statement, mismatch, expected) => {
+    expect(adviceOn(statement, `can't match ${mismatch}`, '(').fixedLine).toBe(expected);
+  });
+
+  test('is underlined whole', () => {
+    const { advice } = adviceOn('  b <= SW(0);', `can't match indexed name with type bit`, '(');
+    expect(advice?.span).toEqual({ start: 7, end: 12 });
+  });
+});
+
+describe('a conversion function that does not fit', () => {
+  const NO_FUNCTION = (fn: string) => `cannot match function "${fn}" with actuals`;
+
+  test.each([
+    ['for one bit, of a vector', '  brytere <= to_bit(SW);', NO_FUNCTION('To_bit'), '(', '  brytere <= to_bitvector(SW);'],
+    ['for a vector, of one bit', '  b <= to_bitvector(bryter0);', NO_FUNCTION('To_bitvector'), '(', '  b <= to_bit(bryter0);'],
+    ['the other way', '  LEDR <= to_bitvector(brytere);', NO_FUNCTION('To_bitvector'), '(', '  LEDR <= to_stdlogicvector(brytere);'],
+    ['of the same type', '  brytere <= to_stdlogicvector(SW);', `can't match function call with type array type "bit_vector"`, 'to_', '  brytere <= to_bitvector(SW);'],
+    ['a cast', '  brytere <= bit_vector(SW);', 'conversion allowed only between closely related types', '(', '  brytere <= to_bitvector(SW);'],
+  ])('%s', (_, statement, message, at, expected) => {
+    expect(adviceOn(statement, message, at).fixedLine).toBe(expected);
+  });
+
+  test.each([
+    ['a cast to another type than the target', '  LEDR <= bit_vector(SW);', 'conversion allowed only between closely related types'],
+    ["a cast for a target of the student's own type", '  flags <= bit_vector(SW);', 'conversion allowed only between closely related types'],
+    ['a subtype as the slice', '  b <= to_bitvector(SW(tiny));', 'cannot match function "To_bit" with actuals'],
+  ])('%s gets no fix', (_, statement, message) => {
+    expect(adviceOn(statement, message, '(').fixed).toBeUndefined();
+  });
+
+  test('a cast that is part of a longer value is not compared with the target', () => {
+    const { advice } = adviceOn('  LEDR <= "00" & std_logic_vector(brytere(7 downto 0));', 'conversion allowed only between closely related types', '(brytere');
+    expect(advice?.headline).toBe('A `bit_vector` cannot be cast to `std_logic_vector` — convert it: `to_stdlogicvector(brytere(7 downto 0))`.');
+  });
+
+  test('a target without bits gets no number of them', () => {
+    const { advice } = adviceOn("  SW(empty'range) <= '1';", `can't match character literal '1' with type array type "STD_ULOGIC_VECTOR"`, "'1'");
+    expect(advice?.headline).toContain('write all of its bits');
+  });
+
+  test('two declarations that name the range of each other end the search', () => {
+    expect(adviceOn('  b <= to_bitvector(circular(0));', 'cannot match function "To_bitvector" with actuals', '(circular').fixed).toBeDefined();
+  });
+
+  test('names the function, the value and the one to use', () => {
+    expect(adviceOn('  brytere <= to_bit(SW);', NO_FUNCTION('To_bit'), '(').advice?.headline).toBe(
+      '`to_bit` does not make a `bit_vector` of `SW`, which is a `std_logic_vector` — use `to_bitvector(SW)`.',
+    );
+  });
+});
+
+describe('examples of one bit have its conversion', () => {
+  test.each([
+    ['a bit of a vector', '  brytere <= bryter0;', '"bryter0" with type array type "bit_vector"', 'bryter0', '`brytere(0) <= to_bit(bryter0);`'],
+    ['a bit of a slice', '  brytere(2 downto 1) <= bryter0;', '"bryter0" with type array type "bit_vector"', 'bryter0', '`brytere(1) <= to_bit(bryter0);`'],
+    ['a vector into one bit', '  b <= SW;', '"SW" with type bit', 'SW', '`to_bit(SW(0))`'],
+    ["a vector of the student's own, of bits", '  b <= flags;', '"flags" with type bit', 'flags', 'for example `flags(0)`'],
+    ['a slice with one end that changes', '  b <= SW(i downto 4);', 'slice with type bit', '(', '`to_bit(SW(4))`'],
+    ['a slice whose low end changes', '  b <= SW(9 downto n);', 'slice with type bit', '(', '`to_bit(SW(n))`'],
+    ['a word of a memory', '  b <= mem(0);', 'indexed name with type bit', '(', '`to_bit(mem(0)(1))`'],
+    ['one element of an aggregate', '  brytere <= (others => bryter0);', '"bryter0" with type bit', 'bryter0', 'a `bit` is needed here — convert it: `to_bit(bryter0)`'],
+  ])('%s', (_, statement, mismatch, at, expected) => {
+    expect(adviceOn(statement, `can't match ${mismatch}`, at).advice?.headline).toContain(expected);
   });
 });
 

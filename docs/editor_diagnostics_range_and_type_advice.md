@@ -481,6 +481,105 @@ call's are now followed out to the condition. A conversion needing two packages 
 file does not use (`to_integer(unsigned(to_stdlogicvector(bv)))` with no `use`
 clause) got a fix that adds one: such a fix is now not offered. Both taken, with tests.
 
+### 1.9 Between `std_logic` and `bit`, one step at a time (2026-12-13)
+
+A beginner with `ABC : bit_vector(2 downto 0)`, `F : bit_vector(7 downto 0)` and the
+board's 10-bit `SW` and `LEDR` meets two mistakes in one line: the type and the number of
+bits. GHDL tells them one at a time, the second only when the design runs. The advice
+showed the conversion but had no Quick Fix for it, since § 1.3 refuses a value with
+another number of bits than its target; after the student wrote the conversion, the run
+stopped with `bound check failure`, and the advice had no example. A slice or one bit
+(`ABC <= SW(2 downto 0);`) got no advice at all: GHDL names no name there.
+
+| The student's line | GHDL 6.0.0 | Quick Fix |
+|---|---|---|
+| `ABC <= SW;` | `can't match "SW" with type array type "bit_vector"` | `ABC <= to_bitvector(SW);` |
+| `ABC <= to_bitvector(SW);` | `bound check failure` (run) | `ABC <= to_bitvector(SW(2 downto 0));` |
+| `LEDR <= (F);` | `can't match "F" with type array type "STD_ULOGIC_VECTOR"` | `LEDR <= to_stdlogicvector(F);` |
+| `LEDR <= to_stdlogicvector(F);` | `bound check failure` (run) | `LEDR <= std_logic_vector(resize(unsigned(to_stdlogicvector(F)), 10));` |
+| `ABC <= SW(2 downto 0);` | `can't match slice with type array type "bit_vector"` | `ABC <= to_bitvector(SW(2 downto 0));` |
+| `ABC(0) <= SW(0);` | `can't match indexed name with type bit` | `ABC(0) <= to_bit(SW(0));` |
+| `LEDR(0) <= F(0);` | `can't match indexed name with type STD_ULOGIC` | `LEDR(0) <= to_stdulogic(F(0));` |
+
+**Two steps, on purpose**: the teacher asked for it. The student first learns that there is
+a function for the type, then that the bits have to be chosen. Which bits go where
+is the student's to decide: the Quick Fix takes the low ones, and the message asks the
+student to check.
+
+The rules:
+
+- **The type first** (`valueFix` in `typeAdvice.ts`, `retypeFix` in `assignmentFix.ts`).
+  Between a `std_logic_vector` and a `bit_vector` the conversion is offered also when the
+  numbers of bits are known to differ, and the message then says so: *"It has 10 bits,
+  but `ABC` has 3."* Every other conversion keeps the check (`rewriteFix`): it has no
+  second step.
+- **Then the bits** (`convertedBitsFix.ts`), on a run's failed check. Only when the value
+  is one call of `to_bitvector` or `to_stdlogicvector` around a name or a slice with
+  numbers for its ends, is all the statement assigns, and both numbers of bits are
+  known and differ (the same gates as § 1.6, for the same reasons).
+  - *Too many*: the low bits of the argument, `SW(2 downto 0)`; of a slice, its own low
+    bits (`SW(9 downto 4)` into 3 bits gives `SW(6 downto 4)`), when it is `downto`.
+  - *Too many, ascending* (`std_logic_vector(0 to 5)` into 3 bits): `resize`, which keeps
+    the rightmost bits.
+  - *Too few*: the value made as long as the target with `resize`, and back; into a
+    `bit_vector`, `to_bitvector(std_logic_vector(resize(unsigned(SW), 40)))`. The first
+    version put zeros in front (`"00" & to_stdlogicvector(F)`). The teacher asked for a
+    conversion from 8 to 10 bits instead: it says what it does and holds for any number
+    of bits. It adds `use ieee.numeric_std.all;` when the file lacks it, and is not
+    offered where that clashes with another package (`std_logic_arith`).
+  - The message ends with *"check that each bit goes where you want it."*
+- **A slice or one element** (`partAdvice`): the `name(…)` whose `(` GHDL's column is at
+  gets the same advice as a name. GHDL's word has to agree with how it is written:
+  `SW(tiny)` with a subtype is a slice that looks like an index, and gets none. Nor does
+  a slice GHDL refuses anyway, in the wrong direction or outside its vector.
+- **A function that does not fit** (`wrongConversion`): `ABC <= to_bit(SW);` and
+  `LEDR <= to_bitvector(F);` (`cannot match function "To_bit" with actuals`), and
+  `ABC <= to_stdlogicvector(SW);` (`can't match function call`), get the one that does.
+  The casts `bit_vector(SW)` and `std_logic_vector(F)`, which had the advice, get its
+  Quick Fix when the cast names the target's type.
+- **One bit into a vector, and a vector into one bit** keep their examples, now with the
+  conversion the bit needs, and an index the target has: `ABC(1) <= to_bit(L);` for
+  `ABC(2 downto 1) <= L;`. They get no Quick Fix: which bit is a choice.
+- **An element of an aggregate**: `ABC <= (others => L);` needs a `bit` *there*; the
+  message said that `ABC` is a `bit`.
+- **Numbers of bits** (`widthOf`): `to_bitvector` and `to_stdlogicvector` keep them, unless
+  the file declares a function of that name, and `SW(F'range)` has as many as `F`; it
+  was read as one bit.
+
+Not changed: a longer `std_logic_vector` in a shorter one keeps its example without a
+Quick Fix (§ 1.6). Not covered: an aggregate by position, `ABC <= (SW(2), SW(1), SW(0));`
+(`type of element not compatible with the expected type`).
+
+Checked in GHDL 6.0.0: more than 60 statements, each run for GHDL's real message and column, put
+through the advice, and the file with the Quick Fix made run again, until it ran or
+nothing was offered. Every Quick Fix compiled.
+
+Review of the plan (Codex): a subtype as a slice, a cast to another type than the
+target, a slice GHDL refuses, an example that indexed a slice outside its bits, an
+aggregate's element taken for the target, `F'range` read as one bit, and the wrong
+function: all taken, with tests. Aggregates by position are left out.
+
+Review of the code (Codex), round 1: two declarations that name the range of each other
+ended in endless recursion (`rangeOf` now counts its depth); a subtype in an index's
+place, inside a call (`to_bitvector(SW(tiny))`), is a slice of unknown bits; a cast gets
+a Quick Fix only when the target's type is known to be the cast's; the one-bit examples
+take the element's real type, also of an array type of the student's own, and the slice's
+own low end (`SW(i downto 4)` gives `SW(4)`); `SW(F'reverse_range)` is corrected to
+`SW(F'range)`. All taken, with tests.
+
+Round 2: a target of no bits (`SW(empty'range) <= '1';`) ended in an error; the example
+for a word of a memory had no conversion (`to_bit(mem(0)(0))`); a low end that changes is
+named as it is written (`SW(9 downto n)` gives `SW(n)`); `up'range` in the wrong
+direction is corrected to `up'reverse_range`; and a cast that is part of a longer value is
+not compared with the target's bits. All taken, with tests.
+
+Round 3: the ports of a component declaration hid the entity's ports by the same names, so
+`to_bitvector(SW)` took the component's bits: they are now seen only inside the component
+(`vhdlScopes.ts`), for every advice. The example for a word of a memory takes the word's own
+lowest index (`mem(0)(1)` of `8 downto 1`). Both taken, with tests. Not taken: an
+architecture in a file of its own gets no `use ieee.numeric_std.all;`, as for every Quick
+Fix (§ 3).
+
 ## 2. How the advice is found
 
 Three pure modules read what advice needs from the source, by pattern, and give up

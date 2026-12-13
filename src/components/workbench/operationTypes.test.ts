@@ -61,6 +61,7 @@ describe('the type and number of bits of a value', () => {
     ['l & a4', 'logicVector', 5],
     ['b & b', 'bitVector', 2],
     ['to_stdlogicvector(bv ror 1)', 'logicVector', 8],
+    ["a(bv'range)", 'logicVector', 8],
     ['to_unsigned(digit, 6)', 'unsigned', 6],
     ['shift_left(u4, 1)', 'unsigned', 4],
     ['to_integer(u)', 'integer', undefined],
@@ -77,7 +78,7 @@ describe('the type and number of bits of a value', () => {
     ['a negative number', ['-1', 'u + (-1)']],
     ['a cast the language does not allow', ['unsigned(bv)', 'std_logic_vector(digit)', 'to_bitvector(u)']],
     ['a cast that does not say what its operand is', ['unsigned(a & a4)', 'unsigned(l nand "0101")', 'unsigned(not (l & l))', 'unsigned("01")', 'unsigned(l & ("01" rol 1))']],
-    ['not known here', ['elsewhere', 'elsewhere(1)', 'f(a)', "a(bv'range)", 'own', 'memory']],
+    ['not known here', ['elsewhere', 'elsewhere(1)', 'f(a)', 'own', 'memory']],
     ['an object that hides a function', ['resize(u, 4)']],
   ])('%s', (_, values) => {
     for (const value of values) expect(typeOfValue(value, PLACE), value).toBeUndefined();
