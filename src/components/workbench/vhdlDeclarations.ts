@@ -52,6 +52,29 @@ export interface DeclaredObject {
   readonly initial?: string;
 }
 
+/** A parameter or port, in its list. */
+export interface DeclaredFormal {
+  readonly name: string;
+  readonly mode: PortMode;
+  /** The word in front of a `signal` or `variable` parameter: only a name of one fits it, no expression. */
+  readonly written?: 'signal' | 'variable';
+  /** 1-based. */
+  readonly line: number;
+  /** The line its declaration ends on. */
+  readonly lastLine: number;
+  readonly typeText: string;
+}
+
+/** What parameters or ports belong to: a function or procedure, or an entity or component. */
+export interface InterfaceOwner {
+  readonly kind: 'subprogram' | 'entity' | 'component';
+  readonly name: string;
+}
+
+interface InterfaceList extends InterfaceOwner {
+  readonly formals: readonly DeclaredFormal[];
+}
+
 export const INTEGER_HIGH = 2147483647;
 
 /** The ends of a range in ascending order, when both are known. */
@@ -144,9 +167,12 @@ const SUBTYPE_INDICATION = /^(?<base>\w+)\s*(?:\((?<constraint>.*)\))?\s*(?:rang
 const OBJECT_DECLARATION = /\b(?<objectClass>signal|variable|constant)\s+(?<names>\w+(?:\s*,\s*\w+)*)\s*:(?!=)/gi;
 /** `alias low : std_logic_vector(3 downto 0) is SW(3 downto 0);`: its own type, when it has one, hides an outer name's. */
 const ALIAS = /\balias\s+(?<name>\w+)\s*(?::(?!=)(?<indication>[^;]*?))?\s+is\b/gi;
-const INTERFACE_LIST = /\b(?:(?<list>port|generic)\s*\(|(?:function|procedure)\s+\w+\s*\()/gi;
-const INTERFACE_ITEM = /^\s*(?:signal|variable|constant|file)?\s*(?<names>\w+(?:\s*,\s*\w+)*)\s*:(?!=)(?<rest>[\s\S]*)$/i;
-const FUNCTION = /\bfunction\s+(?<name>\w+)/gi;
+const INTERFACE_LIST = /\b(?:(?<list>port|generic)\s*\(|(?:function|procedure)\s+(?<subprogram>\w+)\s*\()/gi;
+const INTERFACE_ITEM = /^\s*(?:(?:(?<named>signal|variable)|constant|file)\s+)?(?<names>\w+(?:\s*,\s*\w+)*)\s*:(?!=)(?<rest>[\s\S]*)$/i;
+/** The unit a `port (` belongs to is the last one declared before it. */
+const UNIT_WITH_PORTS = /\b(?<kind>entity|component)\s+(?<unit>\w+)\s+(?:is\b|(?=generic\b|port\b))/gi;
+/** An operator is declared as `function "+"`. */
+const FUNCTION = /\bfunction\s+(?<name>\w+|"[^"]+")/gi;
 const SEQUENTIAL_KINDS: ReadonlySet<Region['kind']> = new Set(['process', 'subprogram']);
 const LOOP_PARAMETER = /\bfor\s+(?<name>\w+)\s+in\s+(?<range>[^;]+?)\s+(?<statement>loop|generate)\b/gi;
 const ARRAY_TYPE = /\btype\s+(?<name>\w+)\s+is\s+array\s*\((?<range>[^;]*?)\)\s*of\s+(?<element>[^;]+);/gi;
@@ -251,6 +277,7 @@ export class VhdlDeclarations {
   private readonly lineStarts: readonly number[];
   private readonly objects: DeclaredObject[] = [];
   private readonly types = new Map<string, TypeDeclaration>();
+  private readonly interfaces: InterfaceList[] = [];
   /** Where a declaration inside a process, subprogram, loop or generate can be seen; the rest are seen everywhere. */
   private readonly scopes = new Map<DeclaredObject, Scope>();
   private readonly regions: readonly Region[];
@@ -278,18 +305,27 @@ export class VhdlDeclarations {
    * `line` is not in is not seen.
    */
   objectAt(name: string, line: number): DeclaredObject | undefined {
-    const seen = (object: DeclaredObject) => {
-      const scope = this.scopes.get(object);
-      return scope === undefined || (scope.first <= line && line <= scope.last);
-    };
-    const same = this.objects.filter((object) => object.name.toLowerCase() === name.toLowerCase() && seen(object));
+    const same = this.objectsSeenFrom(line).filter((object) => object.name.toLowerCase() === name.toLowerCase());
     const above = same.filter((object) => object.line <= line).sort((a, b) => b.line - a.line);
     return above[0] ?? same.sort((a, b) => a.line - b.line)[0];
+  }
+
+  /** Every declaration but those inside a process, subprogram, component, loop or generate that `line` is not in. */
+  objectsSeenFrom(line: number): DeclaredObject[] {
+    return this.objects.filter((object) => {
+      const scope = this.scopes.get(object);
+      return scope === undefined || (scope.first <= line && line <= scope.last);
+    });
   }
 
   /** Whether the file has a function of its own by this name: a call of it may not be the library's. */
   declaresFunction(name: string): boolean {
     return [...this.code.matchAll(FUNCTION)].some((match) => match.groups?.name.toLowerCase() === name.toLowerCase());
+  }
+
+  /** Whether the file gives `operator`, such as `+`, a meaning of its own, for some type. */
+  declaresOperator(operator: string): boolean {
+    return this.declaresFunction(`"${operator}"`);
   }
 
   /** Whether the file declares a type or subtype by this name: `SW(low_bits)` is then a slice, not an index. */
@@ -315,6 +351,12 @@ export class VhdlDeclarations {
   portAfter(entityLine: number, name: string): DeclaredObject | undefined {
     const ports = this.objects.filter((o) => o.objectClass === 'port' && o.line >= entityLine && o.name.toLowerCase() === name.toLowerCase());
     return ports.sort((a, b) => a.line - b.line)[0];
+  }
+
+  /** The parameters or ports of everything declared by this name, in order: a function has its declaration and its body. */
+  interfacesOf({ kind, name }: InterfaceOwner): (readonly DeclaredFormal[])[] {
+    const isOwner = (list: InterfaceList) => list.kind === kind && list.name.toLowerCase() === name.toLowerCase();
+    return this.interfaces.filter(isOwner).map((list) => list.formals);
   }
 
   /** The type of the object `name` that `line` sees. */
@@ -507,11 +549,34 @@ export class VhdlDeclarations {
     for (const match of this.code.matchAll(INTERFACE_LIST)) {
       const list = match.groups?.list?.toLowerCase();
       const objectClass: ObjectClass = list === 'port' ? 'port' : list === 'generic' ? 'generic' : 'parameter';
+      const formals: DeclaredFormal[] = [];
+      let isRead = true;
       for (const item of listItems(this.code, match.index + match[0].length)) {
         const parts = INTERFACE_ITEM.exec(item.text)?.groups;
-        if (parts) this.add(parts.names, objectClass, item.start + item.text.indexOf(parts.names), parts.rest);
+        if (!parts) {
+          isRead = false;
+          continue;
+        }
+        const start = item.start + item.text.indexOf(parts.names);
+        this.add(parts.names, objectClass, start, parts.rest);
+        formals.push(...this.formalsOf(parts, { start, end: item.start + item.text.trimEnd().length }));
       }
+      // Without one item, such as `/* inputs */ a : in bit`, the others would be at another place in the list.
+      if (isRead) this.keepInterface(objectClass, match, formals);
     }
+  }
+
+  private formalsOf({ names, rest, named }: Readonly<Record<string, string | undefined>>, { start, end }: { readonly start: number; readonly end: number }): DeclaredFormal[] {
+    const { typeText } = subtypeAndDefault(rest ?? '');
+    const formal = { mode: portModeOf(rest ?? ''), written: named?.toLowerCase() as DeclaredFormal['written'], line: this.lineAt(start), lastLine: this.lineAt(end), typeText };
+    return namesIn(names ?? '').map((name) => ({ name, ...formal }));
+  }
+
+  private keepInterface(objectClass: ObjectClass, { index, groups }: RegExpExecArray, formals: readonly DeclaredFormal[]): void {
+    if (groups?.subprogram !== undefined) this.interfaces.push({ kind: 'subprogram', name: groups.subprogram, formals });
+    if (objectClass !== 'port') return;
+    const unit = [...this.code.slice(0, index).matchAll(UNIT_WITH_PORTS)].pop()?.groups;
+    if (unit !== undefined) this.interfaces.push({ kind: unit.kind.toLowerCase() === 'entity' ? 'entity' : 'component', name: unit.unit, formals });
   }
 
   private readLoopParameters(): void {

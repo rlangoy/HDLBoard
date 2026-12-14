@@ -409,8 +409,10 @@ const EXPECTED: Readonly<Record<string, Outcome | undefined>> = {
   },
   port_map_width: {
     line: 21,
-    headline: "`big` has 8 bits, but port `a` of `sub` has 4 bits — connect 4 bits, for example `big(3 downto 0)`.",
+    headline: "`big` has 8 bits but port `a` of `sub` has 4 bits — both need the same number of bits. For example, take the lowest 4 bits of `big`: `big(3 downto 0)` — the other 4 bits are left out; check that each bit goes where you want it.",
     underlined: "big",
+    relatedLine: 6,
+    relatedNote: "a is declared here: std_logic_vector(3 downto 0)",
   },
   // § 1.7: GHDL places these in its std_logic_1164; the `instance:` line leads to the statement.
   operand_length: {

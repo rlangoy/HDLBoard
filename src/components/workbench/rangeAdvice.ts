@@ -39,12 +39,16 @@ import {
 } from './vhdlExpression';
 import { assignedValuesOn, type AssignedValue } from './assignmentValue';
 import { isFamily, typeOfValue } from './operationTypes';
+import { adviseArgumentLength, type ArgumentAdvice } from './argumentAdvice';
+import type { FormalLookup } from './formalLookup';
 import { bitsOfValue, fitVector } from './vectorFit';
 
 /** The file a check failed in, read once for all its errors. */
 export interface CheckedFile {
   readonly lines: readonly string[];
   readonly declarations: VhdlDeclarations;
+  /** The parameters and ports that its calls and instances have, in any file of the project. */
+  readonly formals: FormalLookup;
 }
 
 /** One failed check: GHDL's message and its 1-based line, in the file. */
@@ -71,6 +75,10 @@ const STRING_LENGTH = /^string length does not match /;
 const OTHER_LENGTH = /^(?:value|expression) constraints don't match target ones(?: \[-Wruntime-error\])?$/;
 /** The same, of a declaration's value: `signal a : bit_vector(2 downto 0) := LONGER;`. */
 const OTHER_INITIAL_LENGTH = /^default value constraints don't match object type ones(?: \[-Wruntime-error\])?$/;
+/** An argument that is a name, a slice or a literal, of a call or a port map. */
+const ARGUMENT_LENGTH = /^actual constraints don't match formal ones$/;
+/** A port map's argument with a conversion or an operator, when the design is put together. */
+const CONNECTED_LENGTH = /^mismatching vector length; got \d+, expect \d+$/;
 
 function spanOf(piece: Piece): Span {
   return { start: piece.start, end: piece.end };
@@ -338,24 +346,34 @@ function fittedAdvice(vector: VectorAssignment, check: FailedCheck): Advice | un
 }
 
 /**
- * Both widths are known and differ. GHDL evaluates a slice before it compares
+ * A certain mismatch on the line. GHDL evaluates a slice before it compares
  * widths, so the mismatch is the failed check only when every slice on the line
  * is certainly inside its vector. A slice that certainly failed is left to the
  * slice rule; one that may have left its vector is named next to the mismatch.
  */
+function besideSlices({ plain, fitted = plain }: ArgumentAdvice, check: FailedCheck): Advice | undefined {
+  // An error with a column is about one value, and GHDL already knows its bits: another value's slices do not matter.
+  const slices = check.caret === undefined ? sliceVerdicts(check) : [];
+  if (slices.some((slice) => slice.kind === 'failed')) return undefined;
+  const mayLeave = slices.find((slice) => slice.kind === 'mayLeave');
+  if (mayLeave?.kind !== 'mayLeave') return fitted;
+  const { part, range, names } = mayLeave;
+  return { ...plain, headline: `${plain.headline} ${rangeText.sliceMustAlsoStayInside(part.whole.text, part.name.text, range, names)}` };
+}
+
+/** An argument has other bits than its parameter or port. */
+const argumentLength: CheckRule = (check) => {
+  const advice = adviseArgumentLength(check, check.caret);
+  return advice && besideSlices(advice, check);
+};
+
+/** Both widths are known and differ. */
 const knownLengthMismatch: CheckRule = (check) => {
   const vector = vectorAssignmentOn(check);
   if (vector?.valueBits === undefined || vector.valueBits === vector.targetBits) return undefined;
   const { assignment, targetBits, valueBits } = vector;
-  // GHDL's warning is about one value, and already knows its bits: another value's slices do not matter.
-  const slices = check.caret === undefined ? sliceVerdicts(check) : [];
-  if (slices.some((slice) => slice.kind === 'failed')) return undefined;
-  const mayLeave = slices.find((slice) => slice.kind === 'mayLeave');
   const mismatch = rangeText.lengthMismatch(assignment.target.text, targetBits, assignment.value.text, valueBits);
-  if (mayLeave?.kind !== 'mayLeave') return fittedAdvice(vector, check) ?? lengthAdvice(vector, check, mismatch);
-  const { part, range, names } = mayLeave;
-  const alsoSlice = rangeText.sliceMustAlsoStayInside(part.whole.text, part.name.text, range, names);
-  return lengthAdvice(vector, check, `${mismatch} ${alsoSlice}`);
+  return besideSlices({ plain: lengthAdvice(vector, check, mismatch), fitted: fittedAdvice(vector, check) }, check);
 };
 
 /** The value's width is not known: the target's is, and the student can count. */
@@ -473,13 +491,15 @@ const RULES_BY_MESSAGE: readonly (readonly [RegExp, readonly CheckRule[]])[] = [
   [INDEX_OUT_OF_BOUNDS, [indexOutOfBounds]],
   [
     BOUND_CHECK,
-    [returnOutOfRange, enumerationStep, knownLengthMismatch, sliceOutOfRange, unknownValueLength, numberOutOfRange, integerOverflow, anyBound],
+    [returnOutOfRange, enumerationStep, argumentLength, knownLengthMismatch, sliceOutOfRange, unknownValueLength, numberOutOfRange, integerOverflow, anyBound],
   ],
   [INITIAL_OUT_OF_RANGE, [initialOutOfRange, numberOutOfRange]],
-  [STRING_LENGTH, [initialLength, knownLengthMismatch, unknownValueLength]],
+  [STRING_LENGTH, [argumentLength, initialLength, knownLengthMismatch, unknownValueLength]],
   [SLICE_DIRECTION, [sliceOutOfRange]],
   [OTHER_LENGTH, [knownLengthMismatch, unknownValueLength]],
   [OTHER_INITIAL_LENGTH, [initialLength]],
+  [ARGUMENT_LENGTH, [argumentLength]],
+  [CONNECTED_LENGTH, [argumentLength]],
 ];
 
 function rulesFor(message: string): readonly CheckRule[] | undefined {
@@ -489,6 +509,11 @@ function rulesFor(message: string): readonly CheckRule[] | undefined {
 /** Whether `message` is GHDL's warning that a value has other bits than its target. */
 export function isLengthWarning(message: string): boolean {
   return OTHER_LENGTH.test(message) || OTHER_INITIAL_LENGTH.test(message);
+}
+
+/** Whether `message` is the error on a port map's argument that the run starts with, at a column. */
+export function isConnectionError(message: string): boolean {
+  return CONNECTED_LENGTH.test(message);
 }
 
 /** Whether `message` is a range check this module explains. */

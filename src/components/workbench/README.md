@@ -767,6 +767,17 @@ run`), `REPO_URL` (`https://github.com/rlangoy/HDLBoard`), `ISSUES_URL`,
 dispatches it, such as `winInstaller/electron/main.js`, must use the same
 string). Change the repository address in this one place.
 
+### `codeCompletion/`, `componentCompletion/` and `portMapCompletion/`
+
+What the VHDL editor offers to write at the caret. `codeCompletion/` is the list itself
+(`useCodeCompletion.ts`, `CompletionPopup.tsx`); `offerAt.ts` asks what there is to offer.
+`componentCompletion/` writes a component declaration
+([`impl_component_completion.md`](../../../docs/impl_component_completion.md)).
+`portMapCompletion/` writes the maps of an instance with every value empty, lists what can be
+connected in a value, and gives Tab its way from one value to the next
+([`impl_portmap_completion.md`](../../../docs/impl_portmap_completion.md)). All but the two
+named files of the list is pure.
+
 ### `testbenchTemplate/`
 
 What *Create testbench* writes (docs/impl_split_screen.md § 4.6). It makes `<stem>_tb` at
@@ -1124,6 +1135,11 @@ frames; runtime `LOG` lines get none) the editor also:
   (`std_logic_vector(resize(unsigned(to_stdlogicvector(F)), 10))`). In a process, or
   for one of several values, both are done at once, as the next run may not get there.
   GHDL's warning `value constraints don't match target ones` gets the same advice.
+  So does an argument with other bits than its parameter or port (`l3 <= f(l10);`,
+  `argumentAdvice.ts`; `callArguments.ts` finds it, `formalLookup.ts` its parameter).
+  One of another type (`l3 <= f(u3);`) gets the conversion: `argumentTypeAdvice.ts`, with
+  `argumentErrors.ts` for GHDL's other lines about the same argument. `valueConversion.ts`
+  chooses the conversion, for an assigned value too.
   `assignmentValue.ts` finds the value meant in `when … else` and `with … select`;
 - names both types when the two sides of an operator differ, wherever it is (a
   condition, an index, a port map): `if antall = "111" then` gets *"`antall` is an

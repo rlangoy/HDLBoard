@@ -8,6 +8,20 @@ export function splitLines(content: string): string[] {
   return content.split('\n').map((line) => line.replace(/\r$/, ''));
 }
 
+/**
+ * The offset where 1-based `line` starts, the text's length past its last line; a `\r`
+ * before a newline counts, so offsets stay the text's own.
+ */
+export function startOfLine(text: string, line: number): number {
+  let start = 0;
+  for (let passed = 1; passed < line; passed++) {
+    const newline = text.indexOf('\n', start);
+    if (newline < 0) return text.length;
+    start = newline + 1;
+  }
+  return start;
+}
+
 /** The line ending the file uses, for text inserted into it. */
 export function lineEnding(content: string): '\r\n' | '\n' {
   return content.includes('\r\n') ? '\r\n' : '\n';
@@ -16,6 +30,11 @@ export function lineEnding(content: string): '\r\n' | '\n' {
 /** The spaces and tabs a line starts with. */
 export function indentOf(line: string): string {
   return /^[ \t]*/.exec(line)?.[0] ?? '';
+}
+
+/** The length of the longest of `texts`: how wide a column of them is. */
+export function widest(texts: readonly string[]): number {
+  return Math.max(...texts.map((text) => text.length));
 }
 
 /** A change to one place in the file: `removed` characters at `offset` become `text`. */

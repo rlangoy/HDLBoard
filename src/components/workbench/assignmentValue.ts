@@ -8,8 +8,8 @@
  * failed check names only their line. Read by pattern. Pure.
  */
 
-import { closedStatements, type StatementText } from './statementText';
-import { topLevelMatches, type AssignmentOperator, type Piece, type ValueAssignment } from './vhdlExpression';
+import { closedStatements, pieceOnLine, type Extent, type StatementText } from './statementText';
+import { topLevelMatches, type AssignmentOperator, type ValueAssignment } from './vhdlExpression';
 import { isReservedWord } from './vhdlWords';
 
 /** One value of an assignment, on one line. */
@@ -42,12 +42,6 @@ interface Target {
   readonly end: number;
 }
 
-/** Offsets in a statement, end exclusive. */
-interface Extent {
-  readonly start: number;
-  readonly end: number;
-}
-
 function targetOf({ text, shape }: StatementText): Target | undefined {
   const start = BEFORE_TARGET.exec(shape)?.[0].length ?? 0;
   const match = TARGET.exec(shape.slice(start));
@@ -67,19 +61,6 @@ function valueExtents(shape: string, start: number): Extent[] {
   }
   if (valueStart !== undefined) extents.push({ start: valueStart, end: shape.length });
   return extents;
-}
-
-/** A value without the blanks and comments around it, as a piece of its line; undefined when it starts on another line. */
-function pieceOnLine({ text, shape, lineStart }: StatementText, { start, end }: Extent): { readonly piece: Piece; readonly isWhole: boolean } | undefined {
-  const written = shape.slice(start, end);
-  const first = start + written.length - written.trimStart().length;
-  const last = start + written.trimEnd().length;
-  const isOnLine = first >= lineStart && first < last && !shape.slice(Math.max(lineStart, 0), first).includes('\n');
-  if (!isOnLine) return undefined;
-  const lineEnd = shape.indexOf('\n', first);
-  const isWhole = lineEnd < 0 || last <= lineEnd;
-  const stop = isWhole ? last : first + shape.slice(first, lineEnd).trimEnd().length;
-  return { piece: { text: text.slice(first, stop), start: first - lineStart, end: stop - lineStart }, isWhole };
 }
 
 function valuesOf(statement: StatementText): AssignedValue[] {

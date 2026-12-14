@@ -145,6 +145,18 @@ const NEW_CODE = [
   'src/components/workbench/assignmentValue.ts',
   'src/components/workbench/assignmentValue.test.ts',
   'src/components/workbench/statementText.ts',
+  // An argument with other bits than its parameter or port (§ 1.11).
+  'src/components/workbench/callArguments.ts',
+  'src/components/workbench/callArguments.test.ts',
+  'src/components/workbench/formalLookup.ts',
+  'src/components/workbench/argumentAdvice.ts',
+  'src/components/workbench/argumentAdvice.test.ts',
+  // And of another type (§ 1.12).
+  'src/components/workbench/argumentErrors.ts',
+  'src/components/workbench/argumentTypeAdvice.ts',
+  'src/components/workbench/argumentTypeAdvice.test.ts',
+  'src/components/workbench/knownArgument.ts',
+  'src/components/workbench/valueConversion.ts',
   'src/components/workbench/operationFix.test.ts',
   // One side of an operator of another type, wherever it is (operandAdvice.ts).
   'src/components/workbench/operandAdvice.ts',
@@ -168,7 +180,12 @@ const NEW_CODE = [
   'src/components/workbench/useStoredSwitch.ts',
   // Completing a component declaration from the project's entities (docs/impl_component_completion.md).
   'src/components/workbench/componentCompletion/**/*.ts',
-  'src/components/workbench/componentCompletion/**/*.tsx',
+  'src/components/workbench/codeCompletion/**/*.ts',
+  'src/components/workbench/codeCompletion/**/*.tsx',
+  'src/components/workbench/textCache.ts',
+  'src/components/workbench/textLines.ts',
+  // Completing a port map, and choosing what its ports are connected to (docs/impl_portmap_completion.md).
+  'src/components/workbench/portMapCompletion/**/*.ts',
   // Bracket matching in the code editor (docs/impl_bracket_matching.md).
   'src/components/workbench/brackets/**/*.ts',
   'src/components/workbench/brackets/**/*.tsx',

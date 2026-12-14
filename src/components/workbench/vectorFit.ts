@@ -9,7 +9,7 @@
  * (docs/editor_diagnostics_range_and_type_advice.md § 1.10). Pure.
  */
 
-import { rewriteFix, type AssignmentPlace, type Rewritten } from './assignmentFix';
+import { assignedSlot, slotFix, type AssignmentPlace, type Rewritten, type ValueSlot } from './assignmentFix';
 import type { QuickFix } from './diagnosticAdvice';
 import { isFamily, typeOfValue } from './operationTypes';
 import {
@@ -199,25 +199,29 @@ export function bitsOfValue(value: string, place: AssignmentPlace): number | und
   return widthOf(value, place.line, place.declarations) ?? typeOfValue(value, place)?.bits;
 }
 
-/** The numbers of bits of a value and its target, when both are known, not 0, and differ. */
-function mismatchOf(value: string, target: string, place: AssignmentPlace): BitMismatch | undefined {
+/** The numbers of bits of a value and of its place, when both are known, not 0, and differ. */
+function mismatchOf(value: string, targetBits: number | undefined, place: AssignmentPlace): BitMismatch | undefined {
   const valueBits = bitsOfValue(value, place);
-  const targetBits = bitsOfValue(target, place);
   return valueBits && targetBits && valueBits !== targetBits ? { value, valueBits, targetBits } : undefined;
 }
 
 /**
- * A value that has the type `wanted` but other bits than the target of `assignment`, made
- * as long as it, with the Quick Fix that writes it as the assigned value.
+ * A value that has the type `wanted` but other bits than `slot` needs, made to fit it, with
+ * the Quick Fix that writes it there.
  */
-export function fitVector({ text: value, wanted }: Rewritten, assignment: ValueAssignment, place: AssignmentPlace): FittedVector | undefined {
-  const mismatch = mismatchOf(value, assignment.target.text, place);
+export function fitSlot({ text: value, wanted }: Rewritten, slot: ValueSlot, place: AssignmentPlace): FittedVector | undefined {
+  const mismatch = mismatchOf(value, slot.bits, place);
   const parts = takenApart(value, place);
   if (mismatch === undefined || parts === undefined) return undefined;
   for (const rule of RULES) {
     const fitted = rule({ ...parts, ...mismatch, wanted, place });
-    const fix = fitted && rewriteFix({ text: fitted.text, wanted }, assignment, place);
+    const fix = fitted && slotFix({ text: fitted.text, wanted }, slot, place);
     if (fitted !== undefined && fix !== undefined) return { ...fitted, ...mismatch, vector: parts.vector, fix };
   }
   return undefined;
+}
+
+/** `fitSlot` for an assigned value, made as long as its target. */
+export function fitVector(value: Rewritten, assignment: ValueAssignment, place: AssignmentPlace): FittedVector | undefined {
+  return fitSlot(value, assignedSlot(assignment, place), place);
 }

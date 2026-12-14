@@ -18,8 +18,9 @@
 
 import { bracketLanguageOf } from './brackets/bracketLanguage';
 import { openerOf, pairBrackets, type BracketMap } from './brackets/bracketPairs';
-import type { ValueConversion } from './conversionFix';
+import type { ArgumentConversion, ValueConversion } from './conversionFix';
 import { declaredNames } from './declaredNames';
+import { withOneMessageAnArgument } from './argumentErrors';
 import { firstRevealTarget, type LocatedDiagnostic, type RunSnapshot } from './diagnosticLocation';
 import { isMuted } from './diagnosticStore';
 import { adviceText } from './diagnosticText';
@@ -37,13 +38,15 @@ import {
   statementRegionHome,
 } from './vhdlStructure';
 import { nearestInGroups, uniqueNearest } from './nearestWord';
-import { adviseInputAssigned } from './portModeAdvice';
+import { adviseInputAssigned, type PortLookup } from './portModeAdvice';
 import { adviseLengthCheck } from './operandLengthAdvice';
-import { adviseRangeCheck, isLengthWarning, isRangeCheck, type CheckedFile } from './rangeAdvice';
-import { adviseTypeError, type PortLookup } from './typeAdvice';
+import { adviseRangeCheck, isConnectionError, isLengthWarning, isRangeCheck, type CheckedFile } from './rangeAdvice';
+import { formalLookup } from './formalLookup';
+import { emptyValueBefore } from './portMapCompletion/emptyValue';
+import { adviseTypeError } from './typeAdvice';
 import { splitLines } from './textLines';
 import { addUseClause, clashingPackageInUse, failedImportLine, ieeeLibraryLine } from './useClauseFix';
-import { GenericsSetByInstances, lengthOf, VhdlDeclarations } from './vhdlDeclarations';
+import { GenericsSetByInstances, VhdlDeclarations } from './vhdlDeclarations';
 import { namesIn } from './vhdlExpression';
 import { tokenizeVhdlLine, type Token } from './vhdlHighlight';
 import { packageDeclaring, type VhdlPackage } from './vhdlPackages';
@@ -66,8 +69,8 @@ export interface Span {
  * A change HDLBoard can make for the student, like VS Code's Quick Fix: add the
  * missing `use` clause, or insert the `begin` an architecture's statements lack,
  * or put it in place of the misspelled word written there, or name the entity
- * an architecture meant, or convert an assigned value, or one side of an
- * operator, to the type it needs.
+ * an architecture meant, or convert an assigned value, an argument, or one side of
+ * an operator, to the type or the number of bits it needs.
  */
 export type QuickFix =
   | { readonly kind: 'addIeeeLibrary' }
@@ -76,6 +79,7 @@ export type QuickFix =
   | { readonly kind: 'replaceWithBegin' }
   | { readonly kind: 'replaceEntityName'; readonly written: string; readonly entity: string }
   | ({ readonly kind: 'convertValue' } & ValueConversion)
+  | ({ readonly kind: 'convertArgument' } & ArgumentConversion)
   | ({ readonly kind: 'convertOperand' } & ValueConversion);
 
 /** What HDLBoard adds to a compiler message. */
@@ -282,6 +286,7 @@ interface SourceFile {
   readonly declared: readonly string[];
   /** Its objects and types, for the advice on ranges and types. */
   readonly declarations: VhdlDeclarations;
+  readonly formals: CheckedFile['formals'];
   /** Lines with an error that is not muted. */
   readonly errorLines: ReadonlySet<number>;
 }
@@ -294,7 +299,7 @@ interface Project {
   readonly entities: readonly DeclaredEntity[];
   /** Mistakes found from the source before any error was muted (`ownMistakesOf`). */
   readonly own: OwnMistakes;
-  /** A port of any entity in the project, for the widths in a port map. */
+  /** Which way a port of any entity in the project goes. */
   readonly ports: PortLookup;
 }
 
@@ -324,6 +329,7 @@ function projectOf(
 ): Project {
   const files = new Map<string, SourceFile>();
   const genericsSet = genericsSetIn(snapshot);
+  const formals = formalLookup(() => [...files.values()].map((file) => file.declarations));
   for (const file of snapshot.files) {
     const errorLines = located.filter((d) => d.fileId === file.id && isAdvisable(d) && !muted.has(d));
     const lines = splitLines(file.content);
@@ -331,6 +337,7 @@ function projectOf(
       lines,
       failedIeeeUses: failedIeeeUses(lines, errorLines),
       declarations: new VhdlDeclarations(lines, genericsSet),
+      formals,
       declared: declaredNames(file.content),
       errorLines: new Set(errorLines.map((d) => d.line)),
     });
@@ -346,8 +353,7 @@ function portLookup(files: ReadonlyMap<string, SourceFile>, entities: readonly D
     const declarations = declaring && files.get(declaring.fileId)?.declarations;
     const object = declaring && declarations?.portAfter(declaring.line, port);
     if (object === undefined || declarations === undefined) return undefined;
-    const type = declarations.typeOf(object.typeText, object.line);
-    return { bits: type?.kind === 'vector' ? lengthOf(type.range) : undefined, mode: object.mode };
+    return object.mode;
   };
 }
 
@@ -603,6 +609,17 @@ const declarationInArchitectureBody: Rule = (place) => {
   if (written.toLowerCase() === 'variable') return { headline: adviceText.variableInArchitecture() };
   const begin = architectureBegin(place.file.lines, place.diagnostic.line);
   return pointingAt(adviceText.declarationAfterBegin(declarationKind(written), 'is', begin), begin);
+};
+
+const VALUE_EXPECTED = 'primary expression expected';
+
+/** `port map (A => , B => x)`: the port still has no value. GHDL points at what comes after it. */
+const emptyMapValue: Rule = ({ diagnostic, file, index }) => {
+  if (diagnostic.message !== VALUE_EXPECTED) return undefined;
+  const empty = emptyValueBefore(file.lines, { line: diagnostic.line, index });
+  if (empty === undefined) return undefined;
+  const headline = adviceText.emptyMapValue(empty.kind, empty.formal);
+  return { headline, insertionIndex: empty.index, ...(empty.line !== diagnostic.line && { relatedLine: empty.line }) };
 };
 
 const DECLARATION_IN_STATEMENTS = 'declaration not allowed within statements';
@@ -982,9 +999,9 @@ const illegalName: Rule = ({ diagnostic }, project) => {
 const rangeError: Rule = ({ diagnostic, file, index }) => adviseRangeCheck(diagnostic.message, diagnostic.line, file, index);
 
 /** A value of one type where another is needed. */
-const typeError: Rule = ({ diagnostic, file, index }, project) => {
+const typeError: Rule = ({ diagnostic, file, index }) => {
   const text = file.lines[diagnostic.line - 1] ?? '';
-  return adviseTypeError({ ...file, message: diagnostic.message, line: diagnostic.line, text, caret: index, ports: project.ports });
+  return adviseTypeError({ ...file, message: diagnostic.message, line: diagnostic.line, text, caret: index, details: diagnostic.details });
 };
 
 /** An input port assigned: which way it goes, and the assignment the other way round. */
@@ -1000,6 +1017,7 @@ const inputAssigned: Rule = ({ diagnostic, file }, project) =>
 const RULES: readonly Rule[] = [
   illegalName,
   missingLibrary,
+  emptyMapValue,
   squareIndex,
   sequentialIf,
   rangeError,
@@ -1044,7 +1062,7 @@ function adviseGhdlDiagnostics(located: readonly LocatedDiagnostic[], snapshot: 
   const own = ownMistakesOf(located, snapshot, entities);
   const muted = followOns(located, own);
   const project = projectOf(located, snapshot, muted, entities, own);
-  return withQuietInterpretations(withQuietRedefinitions(located)).map((diagnostic) => {
+  const advised = withQuietInterpretations(withQuietRedefinitions(located)).map((diagnostic) => {
     const file = project.files.get(diagnostic.fileId);
     if (file === undefined) return diagnostic;
     if (isRunCheck(diagnostic)) return withAdvice(diagnostic, withDeclarationLines(adviseRunCheck(diagnostic, file), diagnostic.line, file));
@@ -1056,6 +1074,7 @@ function adviseGhdlDiagnostics(located: readonly LocatedDiagnostic[], snapshot: 
     }
     return withAdvice(diagnostic, withDeclarationLines(adviceFor(placeOf(diagnostic, file), project), diagnostic.line, file));
   });
+  return withOneMessageAnArgument(advised);
 }
 
 /**
@@ -1067,10 +1086,11 @@ function isFailedRunCheck(diagnostic: LocatedDiagnostic): boolean {
   return diagnostic.severity === 'error' && diagnostic.column === undefined && isRangeCheck(diagnostic.message);
 }
 
-/** A check that failed in the run, or one that will: GHDL's warning at analysis, with a column, about a value of other bits than its target. */
+/** A check that failed in the run, or as it started, or one that will: GHDL's warning at analysis, with a column, about a value of other bits than its target. */
 function isRunCheck(diagnostic: LocatedDiagnostic): boolean {
   const isWarned = diagnostic.severity === 'warning' && diagnostic.column !== undefined && isLengthWarning(diagnostic.message);
-  return isWarned || isFailedRunCheck(diagnostic);
+  const isConnection = diagnostic.severity === 'error' && isConnectionError(diagnostic.message);
+  return isWarned || isConnection || isFailedRunCheck(diagnostic);
 }
 
 function adviseRunCheck({ message, line, column, libraryCheck, atStatement }: LocatedDiagnostic, file: CheckedFile): Advice | undefined {
@@ -1094,12 +1114,13 @@ function linesDeclaring(name: string, line: number, { lines, declarations }: Che
   return Array.from({ length: Math.max(rest, 0) + 1 }, (_, i) => first + i);
 }
 
-/** The advice, with the lines its Quick Fix was worked out from: those of the names it converts, and of the names in their types (`N - 1 downto 0`). */
+/** The advice, with the lines its Quick Fix was worked out from: those of the names it converts, and of the names in their types and in the parameter's (`N - 1 downto 0`). */
 function withDeclarationLines(advice: Advice | undefined, line: number, file: CheckedFile): Advice | undefined {
   const fix = advice?.fix;
-  if (fix?.kind !== 'convertValue' && fix?.kind !== 'convertOperand') return advice;
-  const names = new Set(namesIn(`${fix.target ?? ''} ${fix.written}`));
-  const declaring = new Set<number>();
+  if (fix === undefined || !('conversion' in fix)) return advice;
+  const formal = fix.kind === 'convertArgument' ? file.formals(fix.callee, fix.formal, file.declarations)?.declaration : undefined;
+  const names = new Set(namesIn(`${fix.target ?? ''} ${fix.written} ${formal?.typeText ?? ''}`));
+  const declaring = new Set(formal && Array.from({ length: formal.lastLine - formal.line + 1 }, (_, i) => formal.line + i));
   // A Set goes on to the names added while it is read.
   for (const name of names) {
     const object = file.declarations.objectAt(name, line);
@@ -1186,13 +1207,14 @@ function runChecksOf(snapshot: RunSnapshot): RunChecks {
   const read = (content: string): CheckedFile => {
     const lines = splitLines(content);
     genericsSet ??= genericsSetIn(snapshot);
-    return { lines, declarations: new VhdlDeclarations(lines, genericsSet) };
+    return { lines, declarations: new VhdlDeclarations(lines, genericsSet), formals };
   };
   const checkedFile: RunChecks['checkedFile'] = ({ id, content }) => {
     const checked = files.get(id) ?? read(content);
     files.set(id, checked);
     return checked;
   };
+  const formals = formalLookup(() => snapshot.files.map((file) => checkedFile(file).declarations));
   return { known: new Map(), checkedFile };
 }
 

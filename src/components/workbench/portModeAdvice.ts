@@ -10,7 +10,6 @@
 
 import type { Advice } from './diagnosticAdvice';
 import { portText } from './diagnosticText';
-import type { PortLookup } from './typeAdvice';
 import type { PortMode } from './vhdlDeclarations';
 import { assignmentOn, oneNameOf, type Assignment } from './vhdlExpression';
 import { architectureAbove } from './vhdlStructure';
@@ -19,6 +18,9 @@ import { architectureHeaders, sameName } from './vhdlUnits';
 const CANT_BE_ASSIGNED = /^port "(?<port>[^"]+)" can't be assigned$/;
 /** The modes of the ports the design drives: what can be swapped onto the left. */
 const DRIVEN_BY_THE_DESIGN: ReadonlySet<PortMode> = new Set(['out', 'inout', 'buffer']);
+
+/** Which way a port of an entity in the project goes; undefined when the project has no such port. */
+export type PortLookup = (entity: string, port: string) => PortMode | undefined;
 
 /** A GHDL error on a line of a file of the project. */
 export interface PortErrorPlace {
@@ -57,6 +59,6 @@ function swapped(assignment: Assignment, text: string, entity: string | undefine
   if (assignment.operator !== '<=' || entity === undefined || !endsTheStatement) return undefined;
   const value = assignment.value.text.trim();
   const name = oneNameOf(value);
-  const mode = name === undefined ? undefined : ports(entity, name)?.mode;
+  const mode = name === undefined ? undefined : ports(entity, name);
   return mode !== undefined && DRIVEN_BY_THE_DESIGN.has(mode) ? `${value} <= ${assignment.target.text.trim()};` : undefined;
 }

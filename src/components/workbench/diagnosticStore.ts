@@ -146,14 +146,22 @@ function worstSeverity(messages: readonly LineMessage[]): DiagnosticSeverity {
   return messages.some((m) => m.severity === 'error') ? 'error' : 'warning';
 }
 
+/** GHDL's second error about a literal of other bits than its parameter, at the same column as `string length does not match`. */
+const LITERAL_ARGUMENT_AGAIN = /^actual constraints don't match formal ones$/;
+
 /**
  * GHDL warns about a vector of other bits at analysis, and the run then stops at the same
- * line: the advice is the same, so the student reads it once, with the error.
+ * line: the advice is the same, so the student reads it once, with the first error.
  */
 function withoutRepeats(messages: readonly LineMessage[]): readonly LineMessage[] {
-  const errors = messages.filter((m) => m.severity === 'error' && m.advice?.headline !== undefined);
-  const isRepeat = (m: LineMessage) => m.severity === 'warning' && errors.some((error) => error.advice?.headline === m.advice?.headline);
-  return messages.map(({ repeated: _before, ...message }) => (isRepeat(message) ? { ...message, repeated: true } : message));
+  const unmarked = messages.map(({ repeated: _before, ...message }): LineMessage => message);
+  const errors = unmarked.filter((m) => m.severity === 'error' && m.advice?.headline !== undefined);
+  const isRepeat = (m: LineMessage) => {
+    const said = errors.find((error) => error.advice?.headline === m.advice?.headline);
+    if (said === undefined || said === m) return false;
+    return m.severity === 'warning' || (LITERAL_ARGUMENT_AGAIN.test(m.message) && m.column === said.column);
+  };
+  return unmarked.map((message) => (isRepeat(message) ? { ...message, repeated: true } : message));
 }
 
 function lineWith(line: number, messages: readonly LineMessage[]): LineDiagnostic {

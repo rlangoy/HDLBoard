@@ -16,10 +16,10 @@ export interface Range {
   readonly to: number;
 }
 
-/** A string is matched first, so a comment marker inside one stays. */
+/** A string is matched first, so a comment marker inside one stays. A block comment without its end goes on to the last line. */
 const STRING_OR_COMMENT: Readonly<Record<Language, RegExp>> = {
-  vhdl: /"[^"\n]*"|--[^\n]*|\/\*[\s\S]*?\*\//g,
-  verilog: /"(?:\\.|[^"\\\n])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+  vhdl: /"[^"\n]*"|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g,
+  verilog: /"(?:\\.|[^"\\\n])*"|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g,
 };
 
 const OPENING = '([{';
@@ -30,11 +30,13 @@ export interface SourceText {
   readonly code: string;
   /** The source with only its comments blanked: what to copy a default value from. */
   readonly text: string;
+  /** As written, comments too. */
+  readonly source: string;
 }
 
 export function sourceText(language: Language, source: string): SourceText {
   const blankComment = (match: string) => (match.startsWith('"') ? match : match.replace(/[^\n]/g, ' '));
-  return { code: blankSource(language, source).code, text: source.replace(STRING_OR_COMMENT[language], blankComment) };
+  return { code: blankSource(language, source).code, text: source.replace(STRING_OR_COMMENT[language], blankComment), source };
 }
 
 /** The words of `range` as written, comments left out and each run of white space one space. */
@@ -69,6 +71,21 @@ export function splitTopLevel(code: string, range: Range, separator: string): Ra
   }
   parts.push({ from, to: range.to });
   return parts;
+}
+
+/** Whether any of a comment is in `range`. */
+export function hasComment({ text, source }: SourceText, { from, to }: Range): boolean {
+  return text.slice(from, to) !== source.slice(from, to);
+}
+
+const BLOCK_COMMENT_MARK_LENGTH = 2;
+
+/** Whether `offset` is after a `/*` and before its end, or it has no end. */
+export function isInBlockComment({ text, source }: SourceText, offset: number): boolean {
+  const opened = source.lastIndexOf('/*', offset - 1);
+  if (opened < 0 || text[opened] === source[opened]) return false;
+  const closed = source.indexOf('*/', opened + BLOCK_COMMENT_MARK_LENGTH);
+  return closed < 0 || offset < closed + BLOCK_COMMENT_MARK_LENGTH;
 }
 
 /** Whether `range` holds nothing but white space. */

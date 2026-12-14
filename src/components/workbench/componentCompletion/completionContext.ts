@@ -10,9 +10,9 @@
 
 import { cellAtCaret } from '../symbols/caretPosition';
 import { blankSource } from '../tbDetect/blank';
-import { splitLines } from '../textLines';
+import { splitLines, startOfLine } from '../textLines';
 import { architectureDeclarativePart } from '../vhdlStructure';
-import { architectureLastLine } from '../vhdlUnits';
+import { architectureEntity, architectureLastLine } from '../vhdlUnits';
 
 export interface CompletionContext {
   /** Where `component` starts: the declaration replaces the text from here to the caret. */
@@ -34,8 +34,6 @@ const TYPED = /^(?<indent>[ \t]*)component(?:[ \t]+(?<filter>\w*))?$/i;
 const DECLARATION_GOES_ON = /^\s*(?:is|generic|port|end\s+component)\b/i;
 /** `component x`, but not the instance `u : component x` of the statements. */
 const DECLARED_COMPONENT = /(?<!:\s*)\bcomponent\s+(\w+)/gi;
-/** The header the declarative part starts with, perhaps spread over lines. */
-const ARCHITECTURE_HEADER = /\barchitecture\s+\w+\s+of\s+(\w+)\s+is\b/i;
 const COMPONENT_KEYWORD = 'component';
 
 export function componentCompletionAt(text: string, caret: number): CompletionContext | undefined {
@@ -55,7 +53,7 @@ export function componentCompletionAt(text: string, caret: number): CompletionCo
   return {
     ...typedText,
     end: caret,
-    ownEntity: ARCHITECTURE_HEADER.exec(above)?.[1],
+    ownEntity: architectureEntity(above),
     declared: [...declaredIn(above), ...declaredIn(below)],
   };
 }
@@ -79,19 +77,4 @@ function declaredIn(code: string): string[] {
 function isRestOfLineBlank(text: string, caret: number): boolean {
   const newline = text.indexOf('\n', caret);
   return text.slice(caret, newline < 0 ? text.length : newline).trim() === '';
-}
-
-
-/**
- * The offset where 1-based `line` starts, the text's length past its last line; a `\r`
- * before a newline counts, so offsets stay the text's own.
- */
-function startOfLine(text: string, line: number): number {
-  let start = 0;
-  for (let passed = 1; passed < line; passed++) {
-    const newline = text.indexOf('\n', start);
-    if (newline < 0) return text.length;
-    start = newline + 1;
-  }
-  return start;
 }

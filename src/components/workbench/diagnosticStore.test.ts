@@ -100,6 +100,11 @@ describe('a warning whose advice an error gives too', () => {
     expect(countSeverities(addToFiles(NO_DIAGNOSTICS, [warning]).a)).toEqual({ errors: 0, warnings: 1 });
   });
 
+  test('does not hide another error with the same advice', () => {
+    const second = { ...at(1, 'missing ";" at end of object declaration'), advice };
+    expect(countSeverities(addToFiles(NO_DIAGNOSTICS, [error, second]).a)).toEqual({ errors: 2, warnings: 0 });
+  });
+
   test('is shown next to an error that says something else', () => {
     const other = { ...error, advice: { headline: 'Something else.' } };
     expect(countSeverities(addToFiles(NO_DIAGNOSTICS, [warning, other]).a)).toEqual({ errors: 1, warnings: 1 });

@@ -8,6 +8,7 @@
  * docs/editor_diagnostics_improvement_plan.md § 4.9). Pure.
  */
 
+import type { Callee } from './callArguments';
 import {
   byDisplayOrder,
   countSeverities,
@@ -70,6 +71,11 @@ export const adviceText = {
     `Unexpected ${code(closer)}: no ${code(opener)} is open for it to close. Delete it, or add the missing ${code(opener)} before it.`,
   /** Rule D, when GHDL names what it expected. */
   missingAtEnd: (symbol: string, line: number): string => `Probably a missing ${code(symbol)} at the end of line ${line}.`,
+  /** A port map or generic map with nothing after a `=>`. */
+  emptyMapValue: (kind: 'port' | 'generic', name: string): string =>
+    kind === 'port'
+      ? `Port ${code(name)} is not connected yet: write a signal after ${code('=>')}.`
+      : `Generic ${code(name)} has no value yet: write one after ${code('=>')}.`,
   /** Rule D otherwise. */
   checkEndOfLine: (line: number): string =>
     `GHDL noticed this at the start of the line — check the end of line ${line}.`,
@@ -277,6 +283,29 @@ const FIT_CONSEQUENCES: Readonly<Record<FitKind, (fit: FittedBits) => string>> =
   zerosInFront: addedBitsAreZero,
 };
 
+/** An argument, and the parameter or port it goes to. */
+interface ArgumentLength {
+  readonly value: string;
+  readonly valueBits: number;
+  readonly formal: string;
+  readonly formalBits: number;
+  readonly callee: Callee;
+}
+
+/** An argument of another type than its parameter or port. */
+interface ArgumentType {
+  readonly value: string;
+  readonly valueType: string;
+  readonly formal: string;
+  readonly formalType: string;
+  readonly callee: Callee;
+}
+
+/** `parameter `a` of `f``, `port `a` of `sub``. */
+function formalOfCallee(formal: string, callee: Callee): string {
+  return `${callee.kind === 'subprogram' ? 'parameter' : 'port'} ${code(formal)} of ${code(callee.name)}`;
+}
+
 const CHECK_THE_BITS = 'check that each bit goes where you want it.';
 
 export const rangeText = {
@@ -316,6 +345,11 @@ export const rangeText = {
     const mismatch = rangeText.lengthMismatch(fit.target, fit.targetBits, fit.value, fit.valueBits);
     return `${mismatch} For example, ${FIT_STEPS[fit.kind](fit)}: ${code(fit.code)} — ${FIT_CONSEQUENCES[fit.kind](fit)}; ${CHECK_THE_BITS}`;
   },
+  argumentLength: ({ value, valueBits, formal, formalBits, callee }: ArgumentLength): string =>
+    `${code(value)} has ${bitCount(valueBits)} but ${formalOfCallee(formal, callee)} has ${bitCount(formalBits)} — both need the same number of bits.`,
+  /** As `argumentLength`, with one way to make the argument fit. */
+  fittedArgument: (argument: ArgumentLength, fit: FittedBits & { readonly text: string }): string =>
+    `${rangeText.argumentLength(argument)} For example, ${FIT_STEPS[fit.kind](fit)}: ${code(fit.text)} — ${FIT_CONSEQUENCES[fit.kind](fit)}; ${CHECK_THE_BITS}`,
   /** After a conversion that also makes the value fit `target`. */
   fittedToo: (fit: FittedBits, target: string): string =>
     `${code(fit.vector)} has ${bitCount(fit.valueBits)}, but ${code(target)} has ${fit.targetBits}, so ${FIT_CONSEQUENCES[fit.kind](fit)} — ${CHECK_THE_BITS}`,
@@ -345,6 +379,26 @@ export const rangeText = {
   /** On the declaration the advice points at: plain words, drawn without code font. */
   declaredHere: (name: string, typeText: string): string => `${name} is declared here: ${typeText}`,
   loopHere: (variable: string, range: string): string => `This loop runs ${variable} through ${range}`,
+};
+
+/** The advice on an argument of another type than its parameter or port (argumentTypeAdvice.ts): the types, then one of the remedies. */
+export const argumentText = {
+  otherType: ({ value, valueType, formal, formalType, callee }: ArgumentType, remedy: string): string =>
+    `${code(value)} is ${typeWithArticle(valueType)}, but ${formalOfCallee(formal, callee)} is ${typeWithArticle(formalType)} — ${remedy}`,
+  convert: (conversion: string, widenedTo: number | undefined): string =>
+    `convert it${widenedTo === undefined ? '' : `, with ${code('resize')} to ${bitCount(widenedTo)}`}: ${code(conversion)}.`,
+  unquoted: ({ value, formal, formalType, callee }: Omit<ArgumentType, 'valueType'>, written: string): string =>
+    `${capitalized(formalOfCallee(formal, callee))} is ${typeWithArticle(formalType)}, so write ${code(written)}, not ${code(value)}.`,
+  conditionAsBit: (choice: string, type: string): string => `first give a ${code(type)} signal the value ${code(choice)}, and use that signal here.`,
+  compare: (condition: string): string => `compare it: ${code(condition)}.`,
+  noConversion: (): string => 'VHDL never converts between types by itself.',
+  bitForVector: (example: string | undefined): string =>
+    example === undefined ? 'one bit is not a whole vector.' : `one bit is not a whole vector. For example, put zeros in front of it: ${code(example)}.`,
+  vectorForBit: (example: string | undefined): string => `pick one bit of it${example === undefined ? '' : `, for example ${code(example)}`}.`,
+  castOutput: (port: string, association: string): string => `${code(port)} is an output, so convert it on the port's side: ${code(association)}.`,
+  takesOnly: (kind: string, type: string): string => `only a ${kind} that is ${typeWithArticle(type)} fits here, and no conversion.`,
+  writeNumber: (bits: string | undefined, conversion: string): string => (bits === undefined ? '' : `write its bits, ${code(bits)}, or `) + `convert it: ${code(conversion)}.`,
+  writeBits: (bits: string | undefined): string => `write every bit${bits === undefined ? '' : `: ${code(bits)}`}.`,
 };
 
 /** Who needs the value: the target's name (`leds`), or `undefined` when it is not an assignment. */
@@ -503,10 +557,6 @@ export const typeText = {
   variableWithArrow: (name: string): string => `${code(name)} is a variable: assign it with ${code(':=')}, not ${code('<=')}.`,
   signalWithColon: (name: string): string =>
     `${code(name)} is a signal: assign it with ${code('<=')} — ${code(':=')} is only for variables.`,
-  portWidth: (actual: string, actualBits: number, port: string, entity: string, portBits: number, slice: string | undefined): string => {
-    const fix = slice === undefined ? `connect ${bitCount(portBits)}` : `connect ${bitCount(portBits)}, for example ${code(slice)}`;
-    return `${code(actual)} has ${bitCount(actualBits)}, but port ${code(port)} of ${code(entity)} has ${bitCount(portBits)} — ${fix}.`;
-  },
 };
 
 /** A port assigned that the design may only read (portModeAdvice.ts). */
@@ -628,6 +678,7 @@ export function quickFixTitle(fix: QuickFix): string {
     case 'replaceEntityName':
       return `Replace with ${code(fix.entity)}`;
     case 'convertValue':
+    case 'convertArgument':
     case 'convertOperand':
       // Both do not fit on the button; the message above it shows the conversion.
       return fix.pkg === undefined ? `Replace with ${code(fix.conversion)}` : `Convert it and add ${code(useClauseText(fix.pkg))}`;

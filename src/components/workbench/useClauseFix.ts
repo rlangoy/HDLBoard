@@ -32,8 +32,10 @@ interface ContextClause {
 
 const CLAUSE = /^(?<keyword>library|use)\s+(?<names>.+)$/i;
 /** The words that start a primary design unit: each gets the context clauses written just before it. */
-const PRIMARY_UNIT_KEYWORDS: ReadonlySet<string> = new Set(['entity', 'package', 'configuration']);
-const ARCHITECTURE_KEYWORDS: ReadonlySet<string> = new Set(['architecture']);
+const PRIMARY_UNIT = /^\s*(?:entity|package|configuration)\b/i;
+const ARCHITECTURE = /^\s*architecture\b/i;
+/** `entity work.sub` on a line of its own, after its label: an instance, and no unit. */
+const INSTANCE_OF_UNIT = /^\s*\w+\s+\w+\s*\./;
 
 function codeOf(line: string): string {
   return tokenizeVhdlLine(line)
@@ -55,10 +57,10 @@ function clausesOnLine(text: string, line: number): ContextClause[] {
     });
 }
 
-/** The 1-based lines that start with one of `keywords`, up to `last`. */
-function unitStarts(lines: readonly string[], last: number, keywords: ReadonlySet<string>): number[] {
-  const firstWord = (text: string) => codeOf(text).trim().split(/\s+/)[0]?.toLowerCase() ?? '';
-  return lines.slice(0, last).flatMap((text, i) => (keywords.has(firstWord(text)) ? [i + 1] : []));
+/** The 1-based lines that start a design unit, one that begins as `start`, up to `last`. */
+function unitStarts(lines: readonly string[], last: number, start: RegExp): number[] {
+  const startsUnit = (text: string) => start.test(text) && !INSTANCE_OF_UNIT.test(codeOf(text));
+  return lines.slice(0, last).flatMap((text, i) => (startsUnit(text) ? [i + 1] : []));
 }
 
 /** The clauses right above the unit that starts on line `start`, with only empty lines and comments between them. */
@@ -86,12 +88,12 @@ interface Context {
  * line, every clause above it counts.
  */
 function contextOf(lines: readonly string[], line: number): Context {
-  const starts = unitStarts(lines, line, PRIMARY_UNIT_KEYWORDS);
+  const starts = unitStarts(lines, line, PRIMARY_UNIT);
   const unitStart = starts[starts.length - 1];
   const after = starts[starts.length - 2] ?? 0;
   const end = unitStart ?? line;
   const clauses = lines.slice(after, end - 1).flatMap((text, i) => clausesOnLine(text, after + i + 1));
-  const architecture = unitStarts(lines, line, ARCHITECTURE_KEYWORDS).at(-1);
+  const architecture = unitStarts(lines, line, ARCHITECTURE).at(-1);
   const hasOwnClauses = unitStart !== undefined && architecture !== undefined && architecture > unitStart;
   return { clauses: hasOwnClauses ? [...clauses, ...clausesAbove(lines, architecture)] : clauses, unitStart };
 }
@@ -105,6 +107,11 @@ function usesPackage(clauses: readonly ContextClause[], pkg: VhdlPackage): boole
         return isSamePackage({ library, name: packageName }, pkg);
       }),
   );
+}
+
+/** What the `use` clauses that apply to `line` name, in lower case: `work.parts.all`. */
+export function usedNames(lines: readonly string[], line: number): string[] {
+  return contextOf(lines, line).clauses.flatMap(({ keyword, names }) => (keyword === 'use' ? names : []));
 }
 
 /**
