@@ -53,6 +53,26 @@ describe('the whole port map', () => {
   });
 });
 
+describe('after the name of an entity', () => {
+  test.each(['', ';'])('the whole map, also in front of "%s"', (after) => {
+    expect(written(`    u1 : entity work.half_adder|${after}`)).toBe(WHOLE.replace('half_adder', 'entity work.half_adder'));
+  });
+
+  test('with its generics', () => {
+    expect(labels('u1 : entity work.counter|')).toEqual(['Generic map and port map of counter']);
+  });
+
+  test.each([
+    ['with a map below', 'u1 : entity work.half_adder|\n port map (A => go);'],
+    ['with its architecture below', 'u1 : entity work.half_adder|\n (rtl)\n port map (A => go);'],
+    ['of another library', 'u1 : entity other.half_adder|'],
+    ['not known', 'u1 : entity work.half|'],
+    ['in a comment', '-- u1 : entity work.half_adder|'],
+  ])('nothing for one %s', (_which, statements) => {
+    expect(offered(statements)).toBeUndefined();
+  });
+});
+
 describe('the generic map', () => {
   const GENERIC = '    u1 : entity work.counter\n        generic map (\n            WIDTH => |,\n            STEP  => \n        )\n        port map (';
 
@@ -108,6 +128,10 @@ describe('the associations still missing', () => {
     expect(labels('u1 : half_adder port map (A => go, B => go,\n|\n);')).toEqual(['The 2 ports left: Sum, Cout']);
   });
 
+  test('leaves out those after a missing comma too', () => {
+    expect(labels('u1 : half_adder port map (A => go\n B => go,\n|\n);')).toEqual(['The 2 ports left: Sum, Cout']);
+  });
+
   test('after ports given by position', () => {
     expect(labels('u1 : half_adder port map (go, go, done,\n|\n);')).toEqual(['The port left: Cout']);
   });
@@ -118,7 +142,7 @@ describe('the associations still missing', () => {
     ['a port given twice', 'A => go, a => go,\n|'],
     ['a position after a name', 'A => go, go,\n|'],
     ['no comma', 'A => go\n|'],
-    ['no comma earlier in the map', 'A => go\n B => go,\n|'],
+    ['no comma earlier on a line', 'A => go B => go,\n|'],
     ['the caret on the same line', 'A => go,|'],
     ['nothing missing', 'go, go, done, done,\n|'],
   ])('are not offered with %s', (_why, inside) => {

@@ -45,11 +45,14 @@ export function projectSources(files: readonly VhdlFile[], fileId: string, text:
 
 const entitiesIn = cachedByText((text) => entityInterfaces(sourceText('vhdl', text)));
 
+/** What decides which entities are offered. */
+type CandidateContext = Pick<CompletionContext, 'filter' | 'ownEntity' | 'declared'>;
+
 /**
  * The entities to offer at `context`, by name: not the architecture's own, none it
  * declares already, and none without ports (a testbench has nothing to connect).
  */
-export function candidatesAt(entities: readonly ComponentCandidate[], context: CompletionContext): ComponentCandidate[] {
+export function candidatesAt(entities: readonly ComponentCandidate[], context: CandidateContext): ComponentCandidate[] {
   const isOffered = ({ entity }: ComponentCandidate) =>
     entity.ports.length > 0 &&
     entity.name.toLowerCase().startsWith(context.filter.toLowerCase()) &&
@@ -58,7 +61,7 @@ export function candidatesAt(entities: readonly ComponentCandidate[], context: C
   return entities.filter(isOffered).sort(byNameThenFile);
 }
 
-function isOwnEntity(name: string, context: CompletionContext): boolean {
+function isOwnEntity(name: string, context: CandidateContext): boolean {
   return context.ownEntity !== undefined && sameName(name, context.ownEntity);
 }
 

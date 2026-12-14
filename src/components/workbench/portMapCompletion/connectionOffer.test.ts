@@ -176,6 +176,12 @@ describe('the popup', () => {
     expect(statementsAfter(place, connectionOffer(place))).toBe(halfAdder('A => go, B => |, Sum => '));
   });
 
+  test('in front of an association without its comma, the comma is written too', () => {
+    const place = placeIn(inArchitecture('u1 : entity work.half_adder port map (\n A => |\n B => go,\n Sum => done);'));
+    expect(connectionOffer(place)?.title).toBe('`A : in bit`');
+    expect(statementsAfter(place, connectionOffer(place))).toBe('u1 : entity work.half_adder port map (\n A => go,\n B => go,\n Sum => done);|');
+  });
+
   test('after the last one the caret goes past the instance', () => {
     const place = placeIn(inArchitecture(halfAdder('A =>|')));
     expect(statementsAfter(place, connectionOffer(place))).toBe(`${halfAdder('A => go')}|`);

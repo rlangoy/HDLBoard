@@ -31,5 +31,8 @@ textarea's key handling in `EditorSurface.tsx` (docs/impl_portmap_completion.md)
 9. Empty two values and press Start: *Port `A` is not connected yet: write a signal after `=>`.*
 10. In a map begun by hand, on an empty line after a comma: `The 2 ports left: …` adds only those.
 11. A unit with a generic gets its `generic map (…)` first, without a `;`.
-12. Tab in other code, also in front of `=>`, still inserts a tab.
-13. Both panes of a split, the dark appearance, and a value at the bottom of the window (list above).
+12. Type `    uut : entity`: the project's entities are listed as `work.x`, in `half_adder_tb` `work.half_adder` first.
+    Enter writes the name and the port map is offered; Enter writes it.
+13. Delete `a,` in `a => a,` and click there: the list opens, and Enter writes `a,` back.
+14. Tab in other code, also in front of `=>`, still inserts a tab.
+15. Both panes of a split, the dark appearance, and a value at the bottom of the window (list above).

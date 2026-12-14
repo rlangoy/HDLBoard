@@ -74,6 +74,7 @@ function offerOf(formal: Formal, connections: readonly Connection[], { place, va
   const start = value.written.from;
   const end = Math.max(place.caret, start);
   const space = place.text[start - 1] === '>' ? ' ' : '';
+  const comma = value.lacksComma ? ',' : '';
   const about = `${formal.name} : ${formal.kind === 'generic' ? '' : `${formal.kind} `}${formal.type.text}`;
   const toDeclare = formal.kind === 'generic' ? 'constant' : 'signal';
   const note = `Nothing here fits ${formal.name}. Type a value, or declare a ${toDeclare} of type \`${formal.type.text}\` first.`;
@@ -84,7 +85,7 @@ function offerOf(formal: Formal, connections: readonly Connection[], { place, va
     keys: keysAt(place, connections.length),
     listLabel: `What ${formal.name} can be connected to`,
     announcement: connections.length === 0 ? `${about}. ${note}` : announcementOf(about, connections.length),
-    options: connections.map(({ text, detail }) => ({ key: text, label: text, detail, edit: { start, end, text: `${space}${text}` } })),
+    options: connections.map(({ text, detail }) => ({ key: text, label: text, detail, edit: { start, end, text: `${space}${text}${comma}` } })),
     ...(connections.length === 0 && { note }),
     acceptsOnTab: false,
     caretAfter: (text, edit) => caretAfterWriting(text, endOfEdit(edit)),

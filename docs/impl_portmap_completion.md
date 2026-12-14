@@ -34,7 +34,8 @@ list for the right side was seen in their documentation.
 - **`portMapCompletion/instanceAt.ts`**: the instance at the caret with its maps, associations and values.
   Writing, Tab, the list and the advice all read it. Structure comes from the blanked `code`; whether a
   value is empty from `text`, since `code` blanks `'0'` and `"1010"` too. A map without its `)` ends at
-  the `;` or where the next statement starts. `SW(, b => c)` is a value with a bracket still open.
+  the `;` or where the next statement starts. A value without its comma ends where the next association starts on a
+  line below; choosing a connection writes the comma too. `SW(, b => c)` is a value with a bracket still open.
 - **No snippet session.** The values are found in the text on each key, so Tab works in a map written by
   hand, after an undo and after a reload.
 
@@ -43,7 +44,9 @@ list for the right side was seen in their documentation.
 `instantiatedUnit.ts`. `u1 : entity work.x` reads the entity. `u1 : x` reads the component declaration:
 the architecture's own, else one in a package that a `use` clause of the design unit names (`usedNames` in
 `useClauseFix.ts`; a `use` inside the architecture is not read). Without a declaration the
-entity is offered, marked *component not declared yet*. Another library than `work` is not known. An
+entity is offered, marked *component not declared yet*. After `u1 : entity` the entities of the project are
+listed (`entityNameOffer.ts`), the one a testbench is named after first, and written as `work.x`; the port map is
+offered right after the name. Another library than `work` is not known. An
 entity in two files is offered twice; when their ports differ, no list opens in the values, since the
 text does not say which was meant.
 
@@ -87,7 +90,8 @@ and `open` for a generic with a default; it refuses `open` for an input without 
 
 ## 8. Not done, and why
 
-- **Completing the unit's name after `u1 :`.** A label is also typed for a process or a generate.
+- **Completing a component's name after `u1 :`.** A label is also typed for a process or a generate. (After
+  `u1 : entity` there is no doubt, and the names are listed.)
 - **Offering single ports on the left side.** One row that writes all that are left is simpler.
 - **Declaring signals, or converting types, for the student.** The existing Quick Fixes convert.
 - **The design's own `out` ports for an input.** VHDL-2008 allows it; it is rarely meant.
@@ -143,3 +147,8 @@ and `open` for a generic with a default; it refuses `open` for an input without 
   the ports left are added and what is written stays (§ 4).
 - **Browser check (Chrome).** A full adder of two half adders, written with the list, Enter and Tab only, ran
   on the board: 1 + 1 + 1 lit `LEDR(1 downto 0)`.
+- **Rune's test (a testbench of three inverters).** Accepted: the list did not open after `a1 => ` with the comma gone, since
+  `a2 => a2` below was read as its value; `uut : entity` listed no entities.
+- **Round 18 (Codex, those two additions).** Two findings, both accepted: a name in quotes was replaced; a port map was
+  offered in front of `(rtl)` on the next line.
+- **Round 19 (Codex).** Nothing that needs changing.

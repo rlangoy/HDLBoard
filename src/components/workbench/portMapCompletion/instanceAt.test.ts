@@ -73,11 +73,16 @@ describe('the associations', () => {
     expect(written('u1 : a port map (|\n  x => y,\n  z =>\n u2 : b port map (p => q);')).toEqual(['y', '']);
   });
 
+  test('an association on the next line ends a value without its comma', () => {
+    const values = associations('u : x port map (a => |\n b(0) => c -- note\n d => e and\n f, g => h);').map(({ formal, value }) => [formal, value?.text, value?.lacksComma]);
+    expect(values).toEqual([['a', '', true], ['b(0)', 'c', true], ['d', 'e and\n f', false], ['g', 'h', false]]);
+  });
+
   test.each([
     ['a bracket is open', 'a => SW(|, b => c', false],
     ['an index is open', 'a => SW(0|, b => c', false],
-    ['the comma is missing', 'a => c|\n b => d', false],
-    ['the comma after a comparison is missing', "a => (c) = '1'|\n b => d", false],
+    ['the comma is missing', 'a => c| b => d', false],
+    ['the comma after a comparison is missing', "a => (c) = '1'| b => d", false],
     ['it is a comparison', "a => (c) = '1'|, b => d", true],
     ['a string is open', 'a => "10|, b => c', false],
     ['it is a string', 'a => "10"|, b => c', true],

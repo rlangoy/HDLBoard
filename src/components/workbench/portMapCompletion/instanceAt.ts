@@ -24,8 +24,10 @@ export interface AssociationValue {
   readonly written: Range;
   readonly text: string;
   readonly isEmpty: boolean;
-  /** False while its end cannot be told: a bracket or a string in it is open, `SW(` or `"10`, or the comma after it is missing. */
+  /** False while its end cannot be told: a bracket or a string in it is open, `SW(` or `"10`, or the next association is on its line without a comma. */
   readonly isFinished: boolean;
+  /** The next association is on a line below, without the comma in between. */
+  readonly lacksComma: boolean;
 }
 
 /** One place between the commas of a map. */
@@ -88,6 +90,8 @@ const NEXT_START = /=>|:/;
 const EMPTY_FIRST_ITEM = /\(\s*[,)]/g;
 /** Every kind that hides a `,` from `splitTopLevel`: `SW[0` is a mistake, but easily typed. */
 const BRACKET_PAIRS = ['()', '[]', '{}'];
+/** The name in front of a `=>`, the first on its line. */
+const NAME_ON_NEW_LINE = /\n[ \t]*\w+(?:[ \t]*\([^()\n]*\))?\s*$/;
 const ARROW_LENGTH = '=>'.length;
 const SIMPLE_NAME = /^[A-Za-z]\w*$/;
 
@@ -138,9 +142,24 @@ function endOfList({ open, close, associations }: AssociationList): number {
 function listAt(read: SourceText, open: number): AssociationList {
   const close = closingBracket(read.code, open);
   const inside = { from: open + 1, to: close ?? unfinishedEnd(read.code, open) };
-  const places = splitTopLevel(read.code, inside, ',');
+  const places = splitTopLevel(read.code, inside, ',').flatMap((place) => associationPlaces(read.code, place));
   const hasEnd = (index: number) => close !== undefined || index < places.length - 1;
   return { open, close, associations: places.map((place, index) => associationAt(read, place, hasEnd(index))) };
+}
+
+interface AssociationPlace extends Range {
+  readonly lacksComma: boolean;
+}
+
+/** The associations between two commas: more than one when those on the lines below lack theirs. */
+function associationPlaces(code: string, { from, to }: Range): AssociationPlace[] {
+  const arrow = topLevelArrow(code, { from, to });
+  const valueStart = arrow === undefined ? to : arrow + ARROW_LENGTH;
+  const nextArrow = topLevelArrow(code, { from: valueStart, to });
+  const nextName = nextArrow === undefined ? null : NAME_ON_NEW_LINE.exec(code.slice(valueStart, nextArrow));
+  if (nextName === null) return [{ from, to, lacksComma: false }];
+  const end = valueStart + nextName.index;
+  return [{ from, to: end, lacksComma: true }, ...associationPlaces(code, { from: end, to })];
 }
 
 /** Where the map of the `(` at `open` has ended, with its `)` or not. */
@@ -167,14 +186,14 @@ function unfinishedEnd(code: string, open: number): number {
   return open + (next?.index ?? rest.length);
 }
 
-function associationAt(read: SourceText, range: Range, hasEnd: boolean): Association {
+function associationAt(read: SourceText, { lacksComma, ...range }: AssociationPlace, hasEnd: boolean): Association {
   const arrow = topLevelArrow(read.code, range);
   const text = read.text.slice(range.from, range.to).trim();
   if (arrow === undefined) return { range, text, isBlank: text === '' };
   const formal = read.code.slice(range.from, arrow).trim();
   const region = { from: arrow + ARROW_LENGTH, to: range.to };
   const isFinished = isBalanced(read, region) && !holdsAssociation(read.code, region, hasEnd);
-  return { range, text, isBlank: false, formal, value: { ...valueAt(read, region), isFinished } };
+  return { range, text, isBlank: false, formal, value: { ...valueAt(read, region), isFinished, lacksComma } };
 }
 
 /** Where the first `=>` outside any brackets is; a comparison's `=` is none. */
@@ -182,7 +201,7 @@ function topLevelArrow(code: string, range: Range): number | undefined {
   return splitTopLevel(code, range, '=').find(({ to }) => to < range.to && code[to + 1] === '>')?.to;
 }
 
-function valueAt(read: SourceText, region: Range): Omit<AssociationValue, 'isFinished'> {
+function valueAt(read: SourceText, region: Range): Omit<AssociationValue, 'isFinished' | 'lacksComma'> {
   const raw = read.text.slice(region.from, region.to);
   const isEmpty = raw.trim() === '';
   const from = region.from + (isEmpty ? emptyValueIndent(read.source.slice(region.from)) : raw.length - raw.trimStart().length);
