@@ -6,6 +6,7 @@
  * connected to what (docs/impl_portmap_completion.md § 6). Pure.
  */
 
+import { partStarts } from '../codeCompletion/vectorParts';
 import { cellAtCaret } from '../symbols/caretPosition';
 import { sourceText } from '../testbenchTemplate/sourceText';
 import { cachedByText } from '../textCache';
@@ -66,9 +67,6 @@ function isSameLength(a: number | undefined, b: number | undefined): boolean {
   return a === undefined || b === undefined || a === b;
 }
 
-/** More parts of one vector would make the list too long to choose from. */
-const MOST_PARTS = 64;
-
 /**
  * The parts of a vector that fit `formal`: each bit, `(0)`, for a one-bit port, and for a
  * shorter vector each group of its length, `(3 downto 0)`, `(7 downto 4)`; from the lowest
@@ -88,12 +86,6 @@ export function fittingParts(vector: ConnectionType, formal: ConnectionType): st
 /** A std_logic is an element of a std_logic_vector, a bit of a bit_vector. */
 function isElementOf(vector: ConnectionType, { family }: ConnectionType): boolean {
   return vector.family !== undefined && family !== undefined && elementOf(vector.family) === family;
-}
-
-/** The lowest index of each part of `length` that is all in a vector of `total` from `lowest`. */
-function partStarts(lowest: number, total: number, length: number): number[] {
-  const count = Math.min(Math.floor(total / length), MOST_PARTS);
-  return Array.from({ length: count }, (_, part) => lowest + part * length);
 }
 
 function sliceText(low: number, high: number, direction: DeclaredRange['direction']): string {

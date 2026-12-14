@@ -9,7 +9,7 @@
 import { hasComment, type SourceText } from '../testbenchTemplate/sourceText';
 import { enclosingArchitecture } from './enclosingArchitecture';
 import type { Instance } from './instanceAt';
-import { lineEndOf, lineStartOf } from './linePlace';
+import { lineEndOf, lineStartOf } from '../linePlace';
 
 export interface TypedEntityName {
   /** Where the label is. */

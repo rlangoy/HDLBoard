@@ -15,7 +15,7 @@ import { applyEdit } from './find/applyEdit';
 import { unwrapCodeFence } from './pasteFence';
 import { PasteArchitectureDialog } from './PasteArchitectureDialog';
 import { usePastedArchitecture } from './usePastedArchitecture';
-import { isVhdlFile } from './fileKinds';
+import { languageOfName } from './fileKinds';
 import type { VhdlFile } from './files';
 import { tabEdit } from './tabIndent';
 import { showCaret, useRevealLine, type RevealRequest } from './useRevealLine';
@@ -41,7 +41,7 @@ import type { BracketMarkKind, BracketRange } from './brackets/bracketMarks';
 import type { Bracket } from './brackets/bracketPairs';
 import { moveCaretTo, useBracketMatch } from './brackets/useBracketMatch';
 import { useCodeCompletion } from './codeCompletion/useCodeCompletion';
-import { neighbourValue } from './portMapCompletion/mapValues';
+import { neighbourValueIn } from './codeCompletion/neighbourValueIn';
 
 /** The file a surface edits. */
 export interface EditorTab {
@@ -331,12 +331,13 @@ export function EditorSurface({
     }
     return true;
   };
-  // In a port map, Tab goes to the next port's value and Shift+Tab back. Below extra rows the drawn
+  // In a port map or a module instance, Tab goes to the next port's value and Shift+Tab back. Below extra rows the drawn
   // text is not where the textarea's caret is, so they go first, as for a key that moves the caret.
   const goToNeighbourValue = (textarea: HTMLTextAreaElement, backwards: boolean): boolean => {
-    if (!isVhdlFile(file)) return false;
+    const language = languageOfName(file.name);
+    if (language === undefined) return false;
     const selection = { from: textarea.selectionStart, to: textarea.selectionEnd };
-    const value = neighbourValue(textarea.value, selection, backwards ? 'previous' : 'next');
+    const value = neighbourValueIn(language)(textarea.value, selection, backwards ? 'previous' : 'next');
     if (value === undefined) return false;
     if (extraRowCount > 0) onDismissDiagnostics?.(file.id);
     textarea.setSelectionRange(value.from, value.to);
@@ -383,8 +384,8 @@ export function EditorSurface({
   useRevealLine(textareaRef, { ...file, extraRowsAbove: (line) => extraRowsAbove(line, extraRows) }, reveal);
   const quickFix = useQuickFix(textareaRef, diagnostics, () => onDismissDiagnostics?.(file.id));
   const pastedArchitecture = usePastedArchitecture(textareaRef, file.id, { files: projectFiles, onChange });
-  // A component declaration, a port map, and what its ports can be connected to
-  // (docs/impl_component_completion.md, docs/impl_portmap_completion.md).
+  // A component declaration, a port map or a module instance, and what its ports can be connected to
+  // (docs/impl_component_completion.md, docs/impl_portmap_completion.md, docs/impl_verilog_instance_completion.md).
   const completion = useCodeCompletion(textareaRef, { file, projectFiles, extraRowsAbove: (line) => extraRowsAbove(line, extraRows) });
   const completionListId = useId();
   // The brackets at the caret, as the symbol highlight only in the focused pane (docs/impl_bracket_matching.md).

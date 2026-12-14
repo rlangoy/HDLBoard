@@ -190,7 +190,7 @@ A design without a testbench offers **Create testbench**. In one click it makes 
 
 ### A small, focused editor
 - Rest the mouse on a signal or port, or click it, to highlight its declaration and every use.
-- **Connect a component without the typing.** After `u1 : half_adder port map` the VHDL editor writes every port on the left side for you. You choose what each one is connected to from a list of what fits, or type it yourself, and go from port to port with Tab. `component` is completed the same way.
+- **Connect a component without the typing.** After `u1 : half_adder port map` the VHDL editor writes every port on the left side for you. You choose what each one is connected to from a list of what fits, or type it yourself, and go from port to port with Tab. `component` is completed the same way. In Verilog the same works after the name of a module, and the list also tells when an input is left empty, a name is misspelled or a width is wrong, which Verilog runs without stopping.
 - Syntax highlighting for VHDL and Verilog, one file list with upload and drag-and-drop, and resizable panes.
 - Download a single file, or the whole project as a ZIP.
 - **Update notice:** when a newer HDLBoard release is out on GitHub, a bell with a red badge appears in the top bar; click it for the release page. **Settings › Updates › Check for updates** turns the check at start-up on or off (on in the Windows app, off in a browser, until you choose), and **About** shows whether you have the latest version.

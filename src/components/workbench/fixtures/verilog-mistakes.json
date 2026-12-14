@@ -1275,9 +1275,169 @@
     "runs": false,
     "output": "demo.v:7: error: Variable 'LEDR' cannot be driven by a continuous assignment/module.\ndemo.v:7:      : This is allowed when SystemVerilog is enabled.\ndemo.v:7: error: Output port expression must support a continuous assignment.\ndemo.v:7:      : Port 2 (b) of half is connected to demo.LEDR['sd0]\n2 error(s) during elaboration.",
     "expected": [
-      "7: `LEDR` is a `reg`: drive it inside an `always` block, or declare it as `wire`."
+      "7: `LEDR` is a `reg`, but it gets its value from `b` of `half`. Declare it as a `wire` instead."
     ],
     "caret": "7:21"
+  },
+  {
+    "name": "i_outreg_lines",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nreg r;\nhalf u1 (\n    .a (SW[0]),\n    .b (r)\n);\nassign LEDR[0] = r;\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:10: error: Variable 'r' cannot be driven by a continuous assignment/module.\ndemo.v:10:      : This is allowed when SystemVerilog is enabled.\ndemo.v:10: error: Output port expression must support a continuous assignment.\ndemo.v:10:      : Port 2 (b) of half is connected to demo.r\n2 error(s) during elaboration.",
+    "expected": [
+      "10: `r` is a `reg`, but it gets its value from `b` of `half`. Declare it as a `wire` instead."
+    ],
+    "caret": "10:8"
+  },
+  {
+    "name": "i_outreg_and_assign",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nreg r, s;\nhalf u1 (.a(SW[0]), .b(r));\nassign s = r;\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: Variable 'r' cannot be driven by a continuous assignment/module.\ndemo.v:8:      : This is allowed when SystemVerilog is enabled.\ndemo.v:8: error: Output port expression must support a continuous assignment.\ndemo.v:8:      : Port 2 (b) of half is connected to demo.r\ndemo.v:9: error: Variable 's' cannot be driven by a continuous assignment/module.\ndemo.v:9:      : This is allowed when SystemVerilog is enabled.\n3 error(s) during elaboration.",
+    "expected": [
+      "8: `r` is a `reg`, but it gets its value from `b` of `half`. Declare it as a `wire` instead.",
+      "9: `s` is a `reg`: drive it inside an `always` block, or declare it as `wire`."
+    ],
+    "caret": "8:23"
+  },
+  {
+    "name": "i_inoutreg",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nreg r;\npin u1 (.b(r));\nendmodule\nmodule pin(inout b);\nassign b = 1'bz;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: Variable 'r' cannot be driven by a primitive.\ndemo.v:8: error: Inout port expression must support continuous assignment.\ndemo.v:8:      : Port 1 (b) of pin is connected to r\n2 error(s) during elaboration.",
+    "expected": [
+      "8: `r` is a `reg`, but it gets its value from `b` of `pin`. Declare it as a `wire` instead."
+    ],
+    "caret": "8:11"
+  },
+  {
+    "name": "i_empty_input",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf u1 (\n    .a (),\n    .b (LEDR[0])\n);\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:7: warning: Instantiating module half with dangling input port 1 (a) floating.",
+    "expected": [
+      "7: Input `a` of `half` is not connected, so its value is unknown. Write a signal between the parentheses of `.a()`."
+    ]
+  },
+  {
+    "name": "i_empty_position",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nmix #(2) u1 (SW[0], , LEDR[0]);\nendmodule\nmodule mix #(parameter N = 1) (input a, b, output y);\nassign y = a & b;\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:7: warning: Instantiating module mix with dangling input port 2 (b) floating.",
+    "expected": [
+      "7: Input `b` of `mix` is not connected, so its value is unknown. Write a signal as number 2 in the list."
+    ]
+  },
+  {
+    "name": "i_empty_beside_position",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire x;\nhalf u1 (SW[0], x); half u2 (.a(), .b(LEDR[0]));\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:8: warning: Instantiating module half with dangling input port 1 (a) floating.",
+    "expected": [
+      "8: Input `a` of `half` is not connected, so its value is unknown. Write a signal between the parentheses of `.a()`."
+    ]
+  },
+  {
+    "name": "i_empty_position_parameter",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nlocalparam N = 8;\nmix #(.W($clog2(N))) u1 (SW[0], , LEDR[0]);\nendmodule\nmodule mix #(parameter W = 1) (input a, b, output y);\nassign y = a & b;\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:8: warning: Instantiating module mix with dangling input port 2 (b) floating.",
+    "expected": [
+      "8: Input `b` of `mix` is not connected, so its value is unknown. Write a signal as number 2 in the list."
+    ]
+  },
+  {
+    "name": "i_left_out_beside_position",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire x;\nmix u1 (SW[0], SW[1], x); mix u2 (.a(x), .y(LEDR[0]));\nendmodule\nmodule mix (input a, b, output y);\nassign y = a & b;\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:8: warning: Instantiating module mix with dangling input port 2 (b) floating.",
+    "expected": [
+      "8: Input `b` of `mix` is not connected, so its value is unknown. Add `.b(...)` to the instance."
+    ]
+  },
+  {
+    "name": "i_parameters_empty_input",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\ncnt #(\n    .WIDTH (4)\n) u1 (\n    .clk (),\n    .en  (SW[0]),\n    .q   (LEDR[3:0])\n);\nendmodule\nmodule cnt #(parameter WIDTH = 8) (input clk, en, output [WIDTH-1:0] q);\nassign q = {WIDTH{clk & en}};\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:9: warning: Instantiating module cnt with dangling input port 1 (clk) floating.",
+    "expected": [
+      "9: Input `clk` of `cnt` is not connected, so its value is unknown. Write a signal between the parentheses of `.clk()`."
+    ]
+  },
+  {
+    "name": "i_parameters_left_out",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\ncnt #(\n    .WIDTH (4)\n) u1 (\n    .en  (SW[0]),\n    .q   (LEDR[3:0])\n);\nendmodule\nmodule cnt #(parameter WIDTH = 8) (input clk, en, output [WIDTH-1:0] q);\nassign q = {WIDTH{clk & en}};\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:9: warning: Instantiating module cnt with dangling input port 1 (clk) floating.",
+    "expected": [
+      "9: Input `clk` of `cnt` is not connected, so its value is unknown. Add `.clk(...)` to the instance."
+    ]
+  },
+  {
+    "name": "i_parameters_position",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\ncnt #(\n    .WIDTH (4)\n) u1 (\n    ,\n    SW[0],\n    LEDR[3:0]\n);\nendmodule\nmodule cnt #(parameter WIDTH = 8) (input clk, en, output [WIDTH-1:0] q);\nassign q = {WIDTH{clk & en}};\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:9: warning: Instantiating module cnt with dangling input port 1 (clk) floating.",
+    "expected": [
+      "9: Input `clk` of `cnt` is not connected, so its value is unknown. Write a signal as number 1 in the list."
+    ]
+  },
+  {
+    "name": "i_parameters_outreg",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nreg [3:0] r;\ncnt #(\n    .WIDTH (4)\n) u1 (\n    .clk (CLOCK_50),\n    .en  (SW[0]),\n    .q   (r)\n);\nassign LEDR[3:0] = r;\nendmodule\nmodule cnt #(parameter WIDTH = 8) (input clk, en, output [WIDTH-1:0] q);\nassign q = {WIDTH{clk & en}};\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:13: error: Variable 'r' cannot be driven by a continuous assignment/module.\ndemo.v:13:      : This is allowed when SystemVerilog is enabled.\ndemo.v:13: error: Output port expression must support a continuous assignment.\ndemo.v:13:      : Port 3 (q) of cnt is connected to demo.r\n2 error(s) during elaboration.",
+    "expected": [
+      "13: `r` is a `reg`, but it gets its value from `q` of `cnt`. Declare it as a `wire` instead."
+    ],
+    "caret": "13:10"
+  },
+  {
+    "name": "i_parameters_width",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire [7:0] w;\ncnt #(\n    .WIDTH (4)\n) u1 (\n    .clk (CLOCK_50),\n    .en  (SW[0]),\n    .q   (w)\n);\nassign LEDR[7:0] = w;\nendmodule\nmodule cnt #(parameter WIDTH = 8) (input clk, en, output [WIDTH-1:0] q);\nassign q = {WIDTH{clk & en}};\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:10: warning: Port 3 (q) of module cnt expects 4 bit(s), given 8.\ndemo.v:10:        : Padding 4 high bits of the expression.",
+    "expected": [
+      "10: Port `q` of `cnt` expects 4 bits; the connection has 8 — check both widths. Icarus adds 4 high bits to the expression."
+    ]
+  },
+  {
+    "name": "i_gate_reg",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nreg y;\nand g1 (y, SW[0], SW[1]);\nassign LEDR[0] = y;\nendmodule\n",
+    "runs": false,
+    "output": "demo.v:8: error: Variable 'y' cannot be driven by a primitive.\ndemo.v:8: error: Failed to elaborate primitive output expression demo.y.\n2 error(s) during elaboration.",
+    "expected": [
+      "8: `y` is a `reg`, but a gate drives it. Declare it as a `wire` instead."
+    ],
+    "caret": "8:8"
+  },
+  {
+    "name": "i_empty_second",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire x;\nhalf u1 (.a(SW[0]), .b(x)); half u2 (.a(), .b(LEDR[0]));\nassign LEDR[1] = x;\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:8: warning: Instantiating module half with dangling input port 1 (a) floating.",
+    "expected": [
+      "8: Input `a` of `half` is not connected, so its value is unknown. Write a signal between the parentheses of `.a()`."
+    ]
+  },
+  {
+    "name": "i_empty_input_on_line",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nwire s; half u1 (.a (), .b (s));\nassign LEDR[0] = s;\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:7: warning: Instantiating module half with dangling input port 1 (a) floating.",
+    "expected": [
+      "7: Input `a` of `half` is not connected, so its value is unknown. Write a signal between the parentheses of `.a()`."
+    ]
+  },
+  {
+    "name": "i_missing_input_twice",
+    "source": "module demo (\n    input  wire [9:0] SW,\n    input  wire [3:0] KEY_N,\n    input  wire CLOCK_50,\n    output wire [9:0] LEDR\n);\nhalf u1 (.b (LEDR[0]));\nhalf u2 (.a (), .b (LEDR[1]));\nendmodule\nmodule half(input a, output b);\nassign b = a;\nendmodule\n",
+    "runs": true,
+    "output": "demo.v:7: warning: Instantiating module half with dangling input port 1 (a) floating.\ndemo.v:8: warning: Instantiating module half with dangling input port 1 (a) floating.",
+    "expected": [
+      "7: Input `a` of `half` is not connected, so its value is unknown. Add `.a(...)` to the instance.",
+      "8: Input `a` of `half` is not connected, so its value is unknown. Write a signal between the parentheses of `.a()`."
+    ]
   },
   {
     "name": "i_width",

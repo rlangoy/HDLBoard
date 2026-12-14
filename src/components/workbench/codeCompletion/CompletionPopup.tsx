@@ -42,7 +42,9 @@ export function CompletionPopup({ listId, completion }: { listId: string; comple
         <div className="wb-completion" style={open.placement} onMouseDown={keepFocusInCode}>
           {open.offer.title && (
             <p className="wb-completion__title">
-              <CodeText text={open.offer.title} />
+              <span>
+                <CodeText text={open.offer.title} />
+              </span>
               {open.offer.keys && <span className="wb-completion__detail">{open.offer.keys}</span>}
             </p>
           )}

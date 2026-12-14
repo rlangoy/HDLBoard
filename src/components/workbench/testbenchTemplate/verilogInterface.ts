@@ -5,9 +5,10 @@
  * A Verilog module's interface, read for a testbench template: its parameters and its
  * ports, from an ANSI header (`module m (input [3:0] a, …);`) or a Verilog-1995 one
  * (`module m (a, …); input [3:0] a;`). Read by pattern from the blanked source.
- * Anything the template could not declare as it stands (a macro, an unpacked array,
- * a port whose range names something other than a parameter) gives `undefined`,
- * never a partial interface. Pure.
+ * A header that cannot be read (an unpacked array, say) gives `undefined`, never a
+ * partial interface; for the template, so does anything it could not declare as it
+ * stands (a macro, a port whose range names something other than a parameter). The
+ * completion of an instance reads the same interface. Pure.
  */
 
 import { skipBalanced } from '../tbDetect/designUnits';
@@ -36,14 +37,20 @@ interface ModuleHeader {
   readonly body: Range;
 }
 
+/** The interface, when a testbench can declare signals for it on its own (`isSelfContained`). */
 export function readVerilogInterface(source: string, moduleName: string): DesignInterface | undefined {
+  const design = readVerilogModule(sourceText('verilog', source), moduleName);
+  return design !== undefined && isSelfContained(design.ports, design.parameters) ? design : undefined;
+}
+
+/** The parameters an instance may set, and the ports, as declared; `undefined` when either cannot be read. */
+export function readVerilogModule(read: SourceText, moduleName: string): DesignInterface | undefined {
   if (!/^[A-Za-z_]\w*$/.test(moduleName)) return undefined;
-  const read = sourceText('verilog', source);
   const header = moduleHeader(read.code, moduleName);
   if (header === undefined) return undefined;
   const parameters = header.parameters ? headerParameters(read, header.parameters) : bodyParameters(read, header.body);
   const ports = header.ports ? readPorts(read.code, header.ports, header.body) : [];
-  if (parameters === undefined || ports === undefined || !isSelfContained(ports, parameters)) return undefined;
+  if (parameters === undefined || ports === undefined) return undefined;
   return { name: moduleName, parameters, ports, context: [] };
 }
 

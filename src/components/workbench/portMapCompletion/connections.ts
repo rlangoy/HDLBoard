@@ -7,18 +7,12 @@
  * (docs/impl_portmap_completion.md § 6). Nothing is chosen for the student. Pure.
  */
 
+import type { Connection } from '../codeCompletion/valueOffer';
 import { ONE_BIT_FAMILIES } from '../typeFamilies';
 import { sameName } from '../vhdlUnits';
 import { fitsWhole, fittingParts } from './connectionType';
 import type { ConnectionSource, SourceKind } from './connectionScope';
 import { mayBeOpen, type Formal } from './formal';
-
-export interface Connection {
-  /** What is written as the value. */
-  readonly text: string;
-  /** A few words on what it is. */
-  readonly detail: string;
-}
 
 const READABLE: readonly SourceKind[] = ['signal', 'in', 'inout', 'buffer', 'constant', 'generic'];
 const DRIVABLE: readonly SourceKind[] = ['signal', 'out', 'inout', 'buffer'];

@@ -184,6 +184,12 @@ export const verilogAdviceText = {
     `${code(select)} extends outside ${code(`${name}${range}`)} — out-of-range bits become ${code('x')}.`,
   reversedSelect: (name: string, select: string): string =>
     `${code(`${name}${select}`)} selects bits in the opposite direction to the declaration — check the order of its bounds.`,
+  /** Rule H: the same words as for `assign`, about an instance's output. */
+  regDrivenByPort: (name: string, { port, module }: { readonly port: string; readonly module: string }): string =>
+    `${code(name)} is a ${code('reg')}, but it gets its value from ${code(port)} of ${code(module)}. Declare it as a ${code('wire')} instead.`,
+  /** Rule H: `and g1 (y, a, b);`. */
+  regDrivenByGate: (name: string): string =>
+    `${code(name)} is a ${code('reg')}, but a gate drives it. Declare it as a ${code('wire')} instead.`,
   unknownModule: (name: string, suggestion?: string): string => suggestion
     ? `Module ${code(name)} was not found — did you mean ${code(suggestion)}?`
     : `Module ${code(name)} was not found — check its spelling and include its source file in the project.`,

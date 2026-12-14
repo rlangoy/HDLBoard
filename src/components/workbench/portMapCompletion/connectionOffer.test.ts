@@ -187,3 +187,7 @@ describe('the popup', () => {
     expect(statementsAfter(place, connectionOffer(place))).toBe(`${halfAdder('A => go')}|`);
   });
 });
+
+test('a space in the value leaves the popup the same one, with the choice made in it', () => {
+  expect(offerAt(counter('clk => |'))?.name).toBe(offerAt(counter('clk =>|'))?.name);
+});

@@ -184,6 +184,9 @@ const NEW_CODE = [
   'src/components/workbench/codeCompletion/**/*.tsx',
   'src/components/workbench/textCache.ts',
   'src/components/workbench/textLines.ts',
+  // Completing a Verilog instance (docs/impl_verilog_instance_completion.md).
+  'src/components/workbench/instanceCompletion/**/*.ts',
+  'src/components/workbench/linePlace.ts',
   // Completing a port map, and choosing what its ports are connected to (docs/impl_portmap_completion.md).
   'src/components/workbench/portMapCompletion/**/*.ts',
   // Bracket matching in the code editor (docs/impl_bracket_matching.md).

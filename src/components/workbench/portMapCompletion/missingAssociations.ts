@@ -11,7 +11,7 @@ import { indentStep } from '../tabIndent';
 import { indentOf, widest } from '../textLines';
 import type { EntityInterface } from '../vhdlEntityInterface';
 import type { AssociationList, MapKind } from './instanceAt';
-import { lineEndOf, lineStartOf } from './linePlace';
+import { lineEndOf, lineStartOf } from '../linePlace';
 import { isEndedAfter, type MapPlace } from './mapPlace';
 import { associationLines } from './portMapText';
 import { formalNames, unconnectedFormals } from './unconnected';

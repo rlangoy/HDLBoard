@@ -7,9 +7,8 @@
  * with the one being edited, its own unsaved text included. Pure.
  */
 
+import { projectSources } from '../codeCompletion/projectSources';
 import type { VhdlFile } from '../files';
-import { isVhdlFile } from '../fileKinds';
-import { filesForRun } from '../hdlClient';
 import { sourceText } from '../testbenchTemplate/sourceText';
 import { cachedByText } from '../textCache';
 import { entityInterfaces, type EntityInterface } from '../vhdlEntityInterface';
@@ -34,13 +33,6 @@ export function projectEntities(files: readonly VhdlFile[], fileId: string, text
   return projectSources(files, fileId, text).flatMap(({ name, content }) =>
     entitiesIn(content).map((entity) => ({ entity, fileName: name, source: content })),
   );
-}
-
-/** The VHDL files compiled with `fileId`, that file as `text`. */
-export function projectSources(files: readonly VhdlFile[], fileId: string, text: string): VhdlFile[] {
-  const edited = files.find((file) => file.id === fileId);
-  const project = files.map((file) => (file === edited ? { ...file, content: text } : file));
-  return filesForRun(project, edited?.name).filter(isVhdlFile);
 }
 
 const entitiesIn = cachedByText((text) => entityInterfaces(sourceText('vhdl', text)));

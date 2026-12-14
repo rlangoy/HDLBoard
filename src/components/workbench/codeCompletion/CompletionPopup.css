@@ -46,6 +46,11 @@
   color: var(--wb-text-muted);
 }
 
+/* Above a list the note is read whole; the list is what scrolls. */
+.wb-completion__note:not(:last-child) {
+  flex: none;
+}
+
 .wb-completion__list {
   min-height: 0;
   margin: 0;

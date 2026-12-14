@@ -13,7 +13,7 @@ import { hasComment } from '../testbenchTemplate/sourceText';
 import { indentOf } from '../textLines';
 import type { EntityInterface } from '../vhdlEntityInterface';
 import type { AssociationList, MapKind } from './instanceAt';
-import { lineStartOf } from './linePlace';
+import { lineStartOf } from '../linePlace';
 import { isEndedAfter, type MapPlace } from './mapPlace';
 import { mapText } from './portMapText';
 import { formalNames } from './unconnected';
