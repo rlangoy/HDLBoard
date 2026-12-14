@@ -8,7 +8,8 @@
  */
 
 import type { CodePlace } from '../codeCompletion/completionOffer';
-import { projectEntities, projectSources, type ComponentCandidate } from '../componentCompletion/componentCandidates';
+import { projectSources } from '../codeCompletion/projectSources';
+import { projectEntities, type ComponentCandidate } from '../componentCompletion/componentCandidates';
 import { cellAtCaret } from '../symbols/caretPosition';
 import { sourceText } from '../testbenchTemplate/sourceText';
 import { cachedByText } from '../textCache';

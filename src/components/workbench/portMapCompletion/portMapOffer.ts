@@ -10,7 +10,7 @@
 import type { CodePlace, CompletionOffer, CompletionOption } from '../codeCompletion/completionOffer';
 import { candidateKey } from '../componentCompletion/componentCandidates';
 import { agreedUnit, instantiatedUnits, type InstantiatedUnit } from './instantiatedUnit';
-import { lineStartOf } from './linePlace';
+import { lineStartOf } from '../linePlace';
 import { mapPlace, type MapPlace } from './mapPlace';
 import { caretAfterWriting } from './mapValues';
 import { missingAssociations } from './missingAssociations';

@@ -767,16 +767,22 @@ run`), `REPO_URL` (`https://github.com/rlangoy/HDLBoard`), `ISSUES_URL`,
 dispatches it, such as `winInstaller/electron/main.js`, must use the same
 string). Change the repository address in this one place.
 
-### `codeCompletion/`, `componentCompletion/` and `portMapCompletion/`
+### `codeCompletion/`, `componentCompletion/`, `portMapCompletion/` and `instanceCompletion/`
 
-What the VHDL editor offers to write at the caret. `codeCompletion/` is the list itself
-(`useCodeCompletion.ts`, `CompletionPopup.tsx`); `offerAt.ts` asks what there is to offer.
-`componentCompletion/` writes a component declaration
-([`impl_component_completion.md`](../../../docs/impl_component_completion.md)).
-`portMapCompletion/` writes the maps of an instance with every value empty, lists what can be
-connected in a value, and gives Tab its way from one value to the next
-([`impl_portmap_completion.md`](../../../docs/impl_portmap_completion.md)). All but the two
-named files of the list is pure.
+What the editor offers to write at the caret. `codeCompletion/` is the list itself
+(`useCodeCompletion.ts`, `CompletionPopup.tsx`) and what the two languages share of a list of
+connections (`valueForm.ts`, `valueOffer.ts`); `offerAt.ts` asks what there is to offer, and
+`neighbourValueIn.ts` where Tab goes.
+
+- `componentCompletion/` writes a VHDL component declaration
+  ([`impl_component_completion.md`](../../../docs/impl_component_completion.md)).
+- `portMapCompletion/` writes the maps of a VHDL instance with every value empty, lists what can be
+  connected in a value, and gives Tab its way from one value to the next
+  ([`impl_portmap_completion.md`](../../../docs/impl_portmap_completion.md)).
+- `instanceCompletion/` does the same for a Verilog module instance, and tells what is wrong with a value
+  that Icarus would run with ([`impl_verilog_instance_completion.md`](../../../docs/impl_verilog_instance_completion.md)).
+
+All but the two named files of the list is pure.
 
 ### `testbenchTemplate/`
 

@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Rune Langøy
 
 import { describe, expect, test } from 'vitest';
-import { caretAfterWriting, neighbourValue, type Direction } from './mapValues';
+import type { Direction } from '../codeCompletion/valueForm';
+import { caretAfterWriting, neighbourValue } from './mapValues';
 
 /** What is selected after the key, between `[` and `]`; the selection before it is `|` or `<…>`. */
 function after(marked: string, direction: Direction): string | undefined {

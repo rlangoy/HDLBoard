@@ -27,6 +27,7 @@ import {
   shapeMistakeAdvice, codeOf, insidePortList, isConsequence, messageAdvice, openCommentLine,
   portListMessageAdvice, writtenMistakeAdvice, WRONG_SEPARATOR, type MistakePlace, type SourceView,
 } from './verilogMistakes';
+import { drivingPort } from './verilogMistakes/instanceOutput';
 import { adviseInputAssignedInAlways } from './verilogPortAdvice';
 import { modulePorts, type ModulePorts } from './verilogPorts';
 import type { Token } from './vhdlHighlight';
@@ -115,6 +116,8 @@ interface SourceFile {
 }
 
 interface Project {
+  /** Every message of the run. */
+  readonly located: readonly LocatedDiagnostic[];
   /** Built on first use: only an unknown module, port or parameter needs it. */
   readonly modules: () => VerilogModuleLookup;
   /** Every name declared anywhere in the project, lower case (Rule B's exclusions). */
@@ -306,7 +309,7 @@ function projectOf(
     errorLines.set(fileId, new Set(shown.map((d) => d.line)));
   }
   const declared = [...files.values()].flatMap((file) => file.declared.map((name) => name.toLowerCase()));
-  return { declared: new Set(declared), errorLines, modules: lazy(() => moduleLookupOf(files)) };
+  return { located, declared: new Set(declared), errorLines, modules: lazy(() => moduleLookupOf(files)) };
 }
 
 function lazy<T>(build: () => T): () => T {
@@ -503,9 +506,10 @@ const unknownMember: Rule = ({ diagnostic, tokens }, { modules }) => {
 
 /** 13.0: `Variable 'x' cannot be driven by a continuous assignment/module.`; 12.0: `reg x; cannot be driven by …` (§ 2.3). */
 const REG_DRIVEN_BY_ASSIGN: readonly RegExp[] = [
-  /^Variable '(?<name>[^']+)' cannot be driven by a continuous assignment/,
+  /^Variable '(?<name>[^']+)' cannot be driven by a (?:continuous assignment|primitive)/,
   /^reg (?<name>[^;\s]+); cannot be driven by primitives or continuous assignment/,
 ];
+const DRIVEN_BY_GATE = / cannot be driven by a primitive\.$/;
 /** 13.0: `'x' is not a valid l-value …`; 12.0: `x is not a valid l-value …`. */
 const NOT_AN_L_VALUE = [/^'?(?<name>[^'\s[]+)(?:\[.*\])?'? is not a valid l-value/];
 /** The note under it, when the name is a wire: `'x' is declared here as a wire.` (12.0: `as wire.`). */
@@ -514,11 +518,16 @@ const DECLARED_AS_WIRE = /is declared here as (a )?wire\.$/;
 /**
  * Rule H: Icarus's own words, rewritten for a beginner. Its note for `assign` to a
  * `reg` says SystemVerilog would allow it (§ 1, F6), which is no help; and
- * "l-value" is compiler vocabulary.
+ * "l-value" is compiler vocabulary. It says the same of a `reg` connected to an output of
+ * an instance, where an `always` block is no way out.
  */
-const regOrWireMisuse: Rule = ({ diagnostic, tokens }) => {
+const regOrWireMisuse: Rule = ({ diagnostic, tokens }, { located }) => {
   const reg = nameIn(REG_DRIVEN_BY_ASSIGN, diagnostic.message);
-  if (reg) return { headline: adviceText.regDrivenByAssign(reg), span: spanOf(tokenNamed(tokens, reg)) };
+  if (reg) {
+    const driver = drivingPort(reg, diagnostic, located);
+    const byItself = DRIVEN_BY_GATE.test(diagnostic.message) ? verilogAdviceText.regDrivenByGate(reg) : adviceText.regDrivenByAssign(reg);
+    return { headline: driver === undefined ? byItself : verilogAdviceText.regDrivenByPort(reg, driver), span: spanOf(tokenNamed(tokens, reg)) };
+  }
   const wire = nameIn(NOT_AN_L_VALUE, diagnostic.message);
   if (wire && diagnostic.details.some((detail) => DECLARED_AS_WIRE.test(detail))) {
     return { headline: adviceText.wireAssignedInAlways(wire), span: spanOf(tokenNamed(tokens, wire)) };

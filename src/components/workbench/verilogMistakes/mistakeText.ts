@@ -117,6 +117,12 @@ export const instanceText = {
   needsName: (module: string): string => `Give this instance of ${code(module)} a name of its own, as in ${code(`${module} u1 (...);`)}`,
   unconnectedInput: (port: string, module: string): string =>
     `Input ${code(port)} of ${code(module)} is not connected, so its value is unknown. Add ${code(`.${port}(...)`)} to the instance.`,
+  /** `half u1 (x, , s, c)`. */
+  emptyPosition: (port: string, module: string, number: string): string =>
+    `Input ${code(port)} of ${code(module)} is not connected, so its value is unknown. Write a signal as number ${number} in the list.`,
+  /** `.en()` is there, with nothing in it. */
+  emptyInput: (port: string, module: string): string =>
+    `Input ${code(port)} of ${code(module)} is not connected, so its value is unknown. Write a signal between the parentheses of ${code(`.${port}()`)}.`,
 };
 
 /** Names and values Icarus could not use. */

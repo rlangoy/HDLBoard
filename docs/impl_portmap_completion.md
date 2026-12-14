@@ -26,8 +26,8 @@ list for the right side was seen in their documentation.
 
 ## 2. One popup, one reader
 
-- **`codeCompletion/`**: the popup that component completion had, made general. `offerAt.ts` asks three
-  pure functions in turn: `componentOffer`, `portMapOffer`, `connectionOffer`. An offer
+- **`codeCompletion/`**: the popup that component completion had, made general. `offerAt.ts` asks the
+  pure functions of the language in turn, for VHDL `componentOffer`, `entityNameOffer`, `portMapOffer`, `connectionOffer`. An offer
   (`completionOffer.ts`) says what to show, what each option writes, whether Tab accepts, and where the
   caret goes. One with only a note takes no key but Esc. Esc closes an offer by its name until the text
   changes, so the next value's list still opens.
@@ -98,7 +98,7 @@ and `open` for a generic with a default; it refuses `open` for an input without 
 - **Checking a constant's value against a number range** (`WIDTH : integer range 1 to 32`). The list is of what has
   the type and the length; GHDL checks values.
 - **A generate's loop variable (`a(i)`).** Typed by hand.
-- **Verilog** `.a( )`.
+- **Verilog** `.a( )` has its own design, `impl_verilog_instance_completion.md`; the list and the rules of Tab are shared.
 
 ## 9. Review log
 

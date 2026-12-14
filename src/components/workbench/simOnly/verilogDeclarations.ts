@@ -201,7 +201,7 @@ const DECLARATION = /\b(?:input|output|inout|reg|wire|logic)\b((?:\s+(?:reg|wire
 const DECLARATION_WORD = /^(?:input|output|inout|reg|wire|logic|signed|unsigned)$/;
 
 /** `7:0`, `N-1:0` with `N` known; undefined for anything else. */
-function rangeOf(range: string, constants: Bindings): BitRange | undefined {
+export function rangeOf(range: string, constants: Bindings): BitRange | undefined {
   const [msb, lsb, ...more] = topLevelItems(range, ':');
   if (lsb === undefined || more.length > 0) return undefined;
   const [high, low] = [integerValue(msb, constants), integerValue(lsb, constants)];

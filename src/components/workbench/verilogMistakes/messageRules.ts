@@ -8,6 +8,7 @@
  */
 
 import type { Advice } from '../diagnosticAdvice';
+import { escapeForRegExp } from '../regExpText';
 import { isConnectionWithoutDot } from './instanceRules';
 import { blockText, instanceText, nameText, portListText } from './mistakeText';
 import { codeAt, moduleStart, type MistakePlace, type SourceView } from './sourceView';
@@ -87,6 +88,30 @@ function constantExpected({ name }: Groups, { view, line }: MistakePlace): strin
 
 const noSuchBit = ({ select, name }: Groups, place: MistakePlace): string => nameText.noSuchBit(select, name, declaredRange(place, name));
 
+/** `half u1 (x, , s)`: a `.b(...)` there would be a mistake too. */
+const BY_POSITION = /^\w+\s*\w*\s*\(\s*[^.\s)]/;
+/** `#(.W($clog2(N)))`. */
+const PARAMETERS = /#\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/;
+
+const isByPosition = (instance: string): boolean => BY_POSITION.test(instance.replace(PARAMETERS, ''));
+
+/** Icarus reports the line of the instance's name: `#( … )` may be above it, and `.en()` below. */
+function instancesAcross({ view, line }: MistakePlace, module: string): string[] {
+  const from = view.code.slice(0, line - 1).join('\n').length;
+  const to = from + codeAt(view, line).length + 1;
+  const statements = view.code.join('\n').matchAll(new RegExp(String.raw`(?<![\w$])${escapeForRegExp(module)}(?![\w$])[^;]*`, 'g'));
+  return [...statements].filter(({ index, 0: text }) => index <= to && index + text.length > from).map(([text]) => text);
+}
+
+/** Other statements may be on the line: of the instances there, the one that can be meant counts. */
+function unconnectedInput({ port, module, number }: Groups, place: MistakePlace): string {
+  const onTheLine = instancesAcross(place, module);
+  const connection = String.raw`\.\s*${escapeForRegExp(port)}\s*\(`;
+  if (onTheLine.some((instance) => new RegExp(String.raw`${connection}\s*\)`).test(instance))) return instanceText.emptyInput(port, module);
+  const isLeftOut = onTheLine.some((instance) => !isByPosition(instance) && !new RegExp(connection).test(instance));
+  return isLeftOut || !onTheLine.some(isByPosition) ? instanceText.unconnectedInput(port, module) : instanceText.emptyPosition(port, module, number);
+}
+
 const NAME = String.raw`(?<name>[A-Za-z_][\w$]*)`;
 
 const RULES: readonly MessageRule[] = [
@@ -103,8 +128,8 @@ const RULES: readonly MessageRule[] = [
   { pattern: /^Module definition \S+ cannot nest into module \S+\.$/, headline: (_, { line }) => nameText.nestedModule(line) },
   { pattern: /^Instantiation of module (?<module>\S+) requires an instance name\.$/, headline: ({ module }) => instanceText.needsName(module) },
   {
-    pattern: /^Instantiating module (?<module>\S+) with dangling input port \d+ \((?<port>[^)]+)\) floating\.$/,
-    headline: ({ port, module }) => instanceText.unconnectedInput(port, module),
+    pattern: /^Instantiating module (?<module>\S+) with dangling input port (?<number>\d+) \((?<port>[^)]+)\) floating\.$/,
+    headline: unconnectedInput,
   },
   { pattern: new RegExp(String.raw`^Array ${NAME} needs (?:an array index|\d+ indices)`), headline: ({ name }) => nameText.array(name) },
   { pattern: /^Ports cannot be unpacked arrays\./, headline: () => portListText.rangeAfterName() },
@@ -136,8 +161,8 @@ export function messageAdvice(place: MistakePlace): Advice | undefined {
  */
 const CONSEQUENCES: readonly RegExp[] = [
   /^Unable to elaborate (?:r-value|condition expression)/, /^Failed to evaluate event expression /, /^Cannot evaluate genvar (?:conditional|case) expression/,
-  /^Part select expressions must be constant/, /^Output port expression must support a continuous assignment/,
-  /^Failed to elaborate input port /, /^expression not valid in assign l-value/, /^no wire\/reg \S+ in module /, /^signal \S+ in module \S+ is not a port\.$/,
+  /^Part select expressions must be constant/, /^Output port expression must support a continuous assignment/, /^Inout port expression must support continuous assignment/,
+  /^Failed to elaborate input port /, /^Failed to elaborate primitive output expression /, /^expression not valid in assign l-value/, /^no wire\/reg \S+ in module /, /^signal \S+ in module \S+ is not a port\.$/,
   /^Using SystemVerilog 'N bit vector\./,
 ];
 

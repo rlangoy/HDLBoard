@@ -3,14 +3,14 @@
 
 /**
  * The completion popup of one editor surface (docs/impl_component_completion.md § 3.5,
- * docs/impl_portmap_completion.md § 1): after each edit and caret move it asks what can be
+ * docs/impl_portmap_completion.md § 2, docs/impl_verilog_instance_completion.md): after each edit and caret move it asks what can be
  * written at the caret (offerAt.ts). Accepting an option writes it as one native edit, so
  * Ctrl+Z gives back what was typed.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { visualColumn } from '../diagnosticLocation';
-import { isVhdlFile } from '../fileKinds';
+import { languageOfName } from '../fileKinds';
 import type { VhdlFile } from '../files';
 import { applyEdit } from '../find/applyEdit';
 import { cellAtCaret } from '../symbols/caretPosition';
@@ -153,8 +153,9 @@ function useRefreshOnResize(isOpen: boolean, refresh: () => void): void {
 function popupFor(textarea: HTMLTextAreaElement, surface: Surface, previous: OpenCompletion | undefined): OpenCompletion | undefined {
   const { value, selectionStart, selectionEnd } = textarea;
   const isTypingHere = document.activeElement === textarea && selectionStart === selectionEnd;
-  if (!isTypingHere || !isVhdlFile(surface.file)) return undefined;
-  const offer = offerAt({ text: value, caret: selectionStart, fileId: surface.file.id, files: surface.projectFiles });
+  const language = languageOfName(surface.file.name);
+  if (!isTypingHere || language === undefined) return undefined;
+  const offer = offerAt(language, { text: value, caret: selectionStart, fileId: surface.file.id, files: surface.projectFiles });
   const line = offer && lineBoxOf(textarea, offer.anchor, surface.extraRowsAbove);
   if (offer === undefined || line === undefined) return undefined;
   const placement = listPlacement(line, { width: window.innerWidth, height: window.innerHeight });
