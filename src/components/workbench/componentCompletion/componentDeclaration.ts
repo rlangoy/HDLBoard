@@ -13,7 +13,8 @@
  *     end component;
  */
 
-import { SPACES_PER_LEVEL } from '../tabIndent';
+import { indentStep } from '../tabIndent';
+import { widest } from '../textLines';
 import type { EntityInterface, InterfaceDeclaration } from '../vhdlEntityInterface';
 
 /** A port written without a mode is an input. */
@@ -30,11 +31,6 @@ export function componentDeclaration(entity: EntityInterface, indent: string): s
     ...(entity.ports.length > 0 ? [clause('port', portLines(entity.ports), inner)] : []),
   ];
   return [`component ${entity.name}`, ...clauses, `${indent}end component;`].join('\n');
-}
-
-/** One level deeper: a tab where the line is indented with tabs, as tabIndent.ts indents. */
-function indentStep(indent: string): string {
-  return indent.includes('\t') ? '\t' : ' '.repeat(SPACES_PER_LEVEL);
 }
 
 /** `port (a;\n      b);`: the declarations after the first lined up under it. */
@@ -65,8 +61,4 @@ function modeOf(port: InterfaceDeclaration): string {
 
 function defaultOf(declaration: InterfaceDeclaration): string {
   return declaration.value === undefined ? '' : ` := ${declaration.value}`;
-}
-
-function widest(texts: readonly string[]): number {
-  return Math.max(...texts.map((text) => text.length));
 }

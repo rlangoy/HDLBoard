@@ -109,6 +109,11 @@ function usesPackage(clauses: readonly ContextClause[], pkg: VhdlPackage): boole
   );
 }
 
+/** What the `use` clauses that apply to `line` name, in lower case: `work.parts.all`. */
+export function usedNames(lines: readonly string[], line: number): string[] {
+  return contextOf(lines, line).clauses.flatMap(({ keyword, names }) => (keyword === 'use' ? names : []));
+}
+
 /**
  * False when the `use` clauses above `line` name parts of `pkg` (`use
  * ieee.std_logic_1164.std_logic;`) and `name` is not among them, or use a package

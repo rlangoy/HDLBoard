@@ -305,13 +305,17 @@ export class VhdlDeclarations {
    * `line` is not in is not seen.
    */
   objectAt(name: string, line: number): DeclaredObject | undefined {
-    const seen = (object: DeclaredObject) => {
-      const scope = this.scopes.get(object);
-      return scope === undefined || (scope.first <= line && line <= scope.last);
-    };
-    const same = this.objects.filter((object) => object.name.toLowerCase() === name.toLowerCase() && seen(object));
+    const same = this.objectsSeenFrom(line).filter((object) => object.name.toLowerCase() === name.toLowerCase());
     const above = same.filter((object) => object.line <= line).sort((a, b) => b.line - a.line);
     return above[0] ?? same.sort((a, b) => a.line - b.line)[0];
+  }
+
+  /** Every declaration but those inside a process, subprogram, component, loop or generate that `line` is not in. */
+  objectsSeenFrom(line: number): DeclaredObject[] {
+    return this.objects.filter((object) => {
+      const scope = this.scopes.get(object);
+      return scope === undefined || (scope.first <= line && line <= scope.last);
+    });
   }
 
   /** Whether the file has a function of its own by this name: a call of it may not be the library's. */

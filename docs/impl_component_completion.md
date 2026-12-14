@@ -1,6 +1,8 @@
 # Component completion in the VHDL editor
 
-Status: implemented on branch `component-completion` (2026-12-10).
+Status: implemented on branch `component-completion` (2026-12-10). Since 2026-12-14 the list is shared with
+port map completion (`docs/impl_portmap_completion.md`): the hook, the popup and `listPlacement.ts` of § 3.5 are
+now in `codeCompletion/` (`useCodeCompletion.ts`, `CompletionPopup.tsx`), and `componentOffer.ts` fills it.
 
 ## 1. Goal
 

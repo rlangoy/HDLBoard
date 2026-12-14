@@ -42,6 +42,7 @@ import { adviseInputAssigned, type PortLookup } from './portModeAdvice';
 import { adviseLengthCheck } from './operandLengthAdvice';
 import { adviseRangeCheck, isConnectionError, isLengthWarning, isRangeCheck, type CheckedFile } from './rangeAdvice';
 import { formalLookup } from './formalLookup';
+import { emptyValueBefore } from './portMapCompletion/emptyValue';
 import { adviseTypeError } from './typeAdvice';
 import { splitLines } from './textLines';
 import { addUseClause, clashingPackageInUse, failedImportLine, ieeeLibraryLine } from './useClauseFix';
@@ -610,6 +611,17 @@ const declarationInArchitectureBody: Rule = (place) => {
   return pointingAt(adviceText.declarationAfterBegin(declarationKind(written), 'is', begin), begin);
 };
 
+const VALUE_EXPECTED = 'primary expression expected';
+
+/** `port map (A => , B => x)`: the port still has no value. GHDL points at what comes after it. */
+const emptyMapValue: Rule = ({ diagnostic, file, index }) => {
+  if (diagnostic.message !== VALUE_EXPECTED) return undefined;
+  const empty = emptyValueBefore(file.lines, { line: diagnostic.line, index });
+  if (empty === undefined) return undefined;
+  const headline = adviceText.emptyMapValue(empty.kind, empty.formal);
+  return { headline, insertionIndex: empty.index, ...(empty.line !== diagnostic.line && { relatedLine: empty.line }) };
+};
+
 const DECLARATION_IN_STATEMENTS = 'declaration not allowed within statements';
 
 /** A declaration among a process's or subprogram's statements. */
@@ -1005,6 +1017,7 @@ const inputAssigned: Rule = ({ diagnostic, file }, project) =>
 const RULES: readonly Rule[] = [
   illegalName,
   missingLibrary,
+  emptyMapValue,
   squareIndex,
   sequentialIf,
   rangeError,

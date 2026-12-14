@@ -14,6 +14,8 @@ import { architectureAbove } from './vhdlStructure';
 const ENTITY_HEADER = /^\s*entity\s+(?<name>\w+)\s+is\b/i;
 /** `before` runs up to the entity name, so its length is where that name starts. */
 const ARCHITECTURE_HEADER = /^(?<before>\s*architecture\s+(?<name>\w+)\s+of\s+)(?<entity>\w+)\s+is\b/i;
+/** The header of an architecture in blanked code, perhaps spread over lines. */
+const ARCHITECTURE_OF = /\barchitecture\s+\w+\s+of\s+(\w+)\s+is\b/i;
 const PACKAGE_HEADER = /^\s*package\s+(?:body\s+)?\w+\s+is\b/i;
 const UNIT_HEADERS = [ENTITY_HEADER, ARCHITECTURE_HEADER, PACKAGE_HEADER];
 
@@ -36,6 +38,11 @@ export interface ArchitectureHeader {
 /** VHDL names are not case-sensitive. */
 export function sameName(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
+}
+
+/** The entity of the first architecture in `code`, whose comments and strings are blanked. */
+export function architectureEntity(code: string): string | undefined {
+  return ARCHITECTURE_OF.exec(code)?.[1];
 }
 
 /** Two architectures are one in the library when their entity and name match, in any case. */

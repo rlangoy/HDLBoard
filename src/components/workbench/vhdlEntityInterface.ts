@@ -2,12 +2,12 @@
 // Copyright (C) 2026 Rune Langøy
 
 /**
- * The generics and ports of every VHDL entity in a file, each declaration as
+ * The generics and ports of every VHDL entity or component declaration in a file, each declaration as
  * written: its group of names, its mode, its subtype and its default value. Read
  * by pattern from the blanked source, like the testbench detector's units
- * (tbDetect/designUnits.ts). The testbench template (testbenchTemplate/vhdlInterface.ts)
- * and the component completion (componentCompletion/) both start from here. An
- * entity with a declaration that is not `names : [mode] subtype [:= value]`, or
+ * (tbDetect/designUnits.ts). The testbench template (testbenchTemplate/vhdlInterface.ts),
+ * the component completion (componentCompletion/) and the port map completion
+ * (portMapCompletion/) start from here. An entity with a declaration that is not `names : [mode] subtype [:= value]`, or
  * a clause still missing its `(`, `)` or `;`, is left out rather than read in part. Pure.
  */
 
@@ -25,13 +25,15 @@ export interface InterfaceDeclaration {
 export interface EntityInterface {
   /** As written. */
   readonly name: string;
-  /** Where its `entity` keyword is in the source. */
+  /** Where its `entity` or `component` keyword is in the source. */
   readonly start: number;
   readonly generics: readonly InterfaceDeclaration[];
   readonly ports: readonly InterfaceDeclaration[];
 }
 
 const ENTITY_HEADER = /\bentity\s+(\w+)\s+is\b/gi;
+/** `component x`, with or without `is`: not the instance `u : component x`, nor the name after `end component`. */
+const COMPONENT_HEADER = /(?<!:\s*|\bend\s+)\bcomponent\s+(\w+)(?:\s+is\b)?/gi;
 const MODE = /^(in|out|inout|buffer|linkage)\b\s*/i;
 
 /** A `generic ( … )` or `port ( … )` clause: what is inside the brackets, and where the clause ends. */
@@ -44,7 +46,16 @@ interface Clause {
 
 /** Every entity of the source whose interface reads in full, in the order they are written. */
 export function entityInterfaces(read: SourceText): EntityInterface[] {
-  return [...read.code.matchAll(ENTITY_HEADER)].flatMap((header) => {
+  return interfacesAfter(read, ENTITY_HEADER);
+}
+
+/** Every component declaration of the source whose interface reads in full, in the order they are written. */
+export function componentInterfaces(read: SourceText): EntityInterface[] {
+  return interfacesAfter(read, COMPONENT_HEADER);
+}
+
+function interfacesAfter(read: SourceText, unitHeader: RegExp): EntityInterface[] {
+  return [...read.code.matchAll(unitHeader)].flatMap((header) => {
     const entity = entityAt(read, header.index, header[0].length);
     return entity === undefined ? [] : [{ ...entity, name: header[1] }];
   });

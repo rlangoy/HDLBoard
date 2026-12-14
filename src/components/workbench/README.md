@@ -767,6 +767,17 @@ run`), `REPO_URL` (`https://github.com/rlangoy/HDLBoard`), `ISSUES_URL`,
 dispatches it, such as `winInstaller/electron/main.js`, must use the same
 string). Change the repository address in this one place.
 
+### `codeCompletion/`, `componentCompletion/` and `portMapCompletion/`
+
+What the VHDL editor offers to write at the caret. `codeCompletion/` is the list itself
+(`useCodeCompletion.ts`, `CompletionPopup.tsx`); `offerAt.ts` asks what there is to offer.
+`componentCompletion/` writes a component declaration
+([`impl_component_completion.md`](../../../docs/impl_component_completion.md)).
+`portMapCompletion/` writes the maps of an instance with every value empty, lists what can be
+connected in a value, and gives Tab its way from one value to the next
+([`impl_portmap_completion.md`](../../../docs/impl_portmap_completion.md)). All but the two
+named files of the list is pure.
+
 ### `testbenchTemplate/`
 
 What *Create testbench* writes (docs/impl_split_screen.md § 4.6). It makes `<stem>_tb` at

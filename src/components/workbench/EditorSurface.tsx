@@ -15,9 +15,10 @@ import { applyEdit } from './find/applyEdit';
 import { unwrapCodeFence } from './pasteFence';
 import { PasteArchitectureDialog } from './PasteArchitectureDialog';
 import { usePastedArchitecture } from './usePastedArchitecture';
+import { isVhdlFile } from './fileKinds';
 import type { VhdlFile } from './files';
 import { tabEdit } from './tabIndent';
-import { useRevealLine, type RevealRequest } from './useRevealLine';
+import { showCaret, useRevealLine, type RevealRequest } from './useRevealLine';
 import { useQuickFix } from './useQuickFix';
 import { countExtraRows, drawnRows, extraRowsAbove, extraRowsByLine, hasMessageRows, type ExtraRow, type ExtraRowsByLine } from './extraRows';
 import { ExtraRowLine } from './ExtraRowLine';
@@ -34,12 +35,13 @@ import { useCaretSymbol } from './symbols/useCaretSymbol';
 import { useHoveredSymbol } from './symbols/useHoveredSymbol';
 import { StoppedValueTip } from './stoppedValues/StoppedValueTip';
 import { usePinnedSymbol } from './symbols/usePinnedSymbol';
-import { ComponentCompletionList, optionId } from './componentCompletion/ComponentCompletionList';
+import { CompletionPopup, popupAria } from './codeCompletion/CompletionPopup';
 import { BracketPartnerStrip } from './brackets/BracketPartnerStrip';
 import type { BracketMarkKind, BracketRange } from './brackets/bracketMarks';
 import type { Bracket } from './brackets/bracketPairs';
 import { moveCaretTo, useBracketMatch } from './brackets/useBracketMatch';
-import { useComponentCompletion } from './componentCompletion/useComponentCompletion';
+import { useCodeCompletion } from './codeCompletion/useCodeCompletion';
+import { neighbourValue } from './portMapCompletion/mapValues';
 
 /** The file a surface edits. */
 export interface EditorTab {
@@ -321,11 +323,25 @@ export function EditorSurface({
       tabLeaves.current = false;
       return false;
     }
+    if (goToNeighbourValue(textarea, outdent)) return true;
     const edit = tabEdit(textarea.value, textarea.selectionStart, textarea.selectionEnd, outdent);
     if (edit !== undefined) {
       applyEdit(textarea, edit.start, edit.end, edit.text);
       textarea.setSelectionRange(edit.selectStart, edit.selectEnd);
     }
+    return true;
+  };
+  // In a port map, Tab goes to the next port's value and Shift+Tab back. Below extra rows the drawn
+  // text is not where the textarea's caret is, so they go first, as for a key that moves the caret.
+  const goToNeighbourValue = (textarea: HTMLTextAreaElement, backwards: boolean): boolean => {
+    if (!isVhdlFile(file)) return false;
+    const selection = { from: textarea.selectionStart, to: textarea.selectionEnd };
+    const value = neighbourValue(textarea.value, selection, backwards ? 'previous' : 'next');
+    if (value === undefined) return false;
+    if (extraRowCount > 0) onDismissDiagnostics?.(file.id);
+    textarea.setSelectionRange(value.from, value.to);
+    showCaret(textarea);
+    completion.refresh();
     return true;
   };
   // Where both bars show, each stops short of the corner the other one runs into.
@@ -367,8 +383,9 @@ export function EditorSurface({
   useRevealLine(textareaRef, { ...file, extraRowsAbove: (line) => extraRowsAbove(line, extraRows) }, reveal);
   const quickFix = useQuickFix(textareaRef, diagnostics, () => onDismissDiagnostics?.(file.id));
   const pastedArchitecture = usePastedArchitecture(textareaRef, file.id, { files: projectFiles, onChange });
-  // Typing `component` in an architecture's declarations offers the project's entities (docs/impl_component_completion.md).
-  const completion = useComponentCompletion(textareaRef, { file, projectFiles, extraRowsAbove: (line) => extraRowsAbove(line, extraRows) });
+  // A component declaration, a port map, and what its ports can be connected to
+  // (docs/impl_component_completion.md, docs/impl_portmap_completion.md).
+  const completion = useCodeCompletion(textareaRef, { file, projectFiles, extraRowsAbove: (line) => extraRowsAbove(line, extraRows) });
   const completionListId = useId();
   // The brackets at the caret, as the symbol highlight only in the focused pane (docs/impl_bracket_matching.md).
   const bracketMatch = useBracketMatch(textareaRef, { fileId: file.id, text: file.content, lines, brackets: symbols.brackets });
@@ -534,8 +551,7 @@ export function EditorSurface({
           aria-label={label ?? `${file.name} source`}
           aria-describedby={statusId}
           aria-autocomplete="list"
-          aria-controls={completion.open ? completionListId : undefined}
-          aria-activedescendant={completion.open ? optionId(completionListId, completion.open.active) : undefined}
+          {...popupAria(completionListId, completion.open)}
         />
         <BracketPartnerStrip
           textareaRef={textareaRef}
@@ -555,7 +571,7 @@ export function EditorSurface({
     {/* After a run stopped on an error: the hovered name's last value, beside the pointer (docs/impl_values_at_error.md § 5). */}
     <StoppedValueTip symbol={hovered.symbol} lines={lines} at={hovered.restPoint} />
     {/* Outside the body, as the dialog below: a click in the list is not a click in the code. */}
-    <ComponentCompletionList listId={completionListId} completion={completion} />
+    <CompletionPopup listId={completionListId} completion={completion} />
     {/* Outside the body: a click in the dialog is not a click in the code. */}
     {pastedArchitecture.pending && (
       <PasteArchitectureDialog

@@ -21,6 +21,11 @@ const TAB = '\t';
 /** One level of indentation written with spaces, as the editor shows a tab (CodeEditor.css tab-size). */
 export const SPACES_PER_LEVEL = 4;
 
+/** One level more than `indent`: a tab where the line is indented with tabs, else spaces. */
+export function indentStep(indent: string): string {
+  return indent.includes(TAB) ? TAB : ' '.repeat(SPACES_PER_LEVEL);
+}
+
 /** The lines a selection touches: from the start of the first to the end of the last (a final newline ends it). */
 function touchedLines(text: string, start: number, end: number): { from: number; to: number } {
   // lastIndexOf reads a negative index as 0, which would find a newline at index 0 from a start at 0.

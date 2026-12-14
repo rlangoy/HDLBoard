@@ -71,6 +71,11 @@ export const adviceText = {
     `Unexpected ${code(closer)}: no ${code(opener)} is open for it to close. Delete it, or add the missing ${code(opener)} before it.`,
   /** Rule D, when GHDL names what it expected. */
   missingAtEnd: (symbol: string, line: number): string => `Probably a missing ${code(symbol)} at the end of line ${line}.`,
+  /** A port map or generic map with nothing after a `=>`. */
+  emptyMapValue: (kind: 'port' | 'generic', name: string): string =>
+    kind === 'port'
+      ? `Port ${code(name)} is not connected yet: write a signal after ${code('=>')}.`
+      : `Generic ${code(name)} has no value yet: write one after ${code('=>')}.`,
   /** Rule D otherwise. */
   checkEndOfLine: (line: number): string =>
     `GHDL noticed this at the start of the line — check the end of line ${line}.`,
