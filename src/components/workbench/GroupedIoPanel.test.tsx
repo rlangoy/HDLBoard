@@ -3,22 +3,69 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { bitGroups, formatIoValue, groupHex, GroupedIoPanel } from './GroupedIoPanel';
 
+/** `LEDR(5 downto 0) <= "111111";` on a 10-LED board: LEDR(9 downto 6) undriven, decoded as level 0. */
+const UNDRIVEN_TOP = new Set([6, 7, 8, 9]);
+const LOW_SIX_ON = [1, 1, 1, 1, 1, 1, 0, 0, 0, 0] as const;
+
+describe('undriven LEDs read as 0 in hex and decimal', () => {
+  it.each([
+    ['binary', 'XXXX111111'],
+    ['hex', '0 3F'],
+    ['decimal', '63'],
+  ] as const)('shows the %s value', (format, text) => {
+    expect(formatIoValue([...LOW_SIX_ON], format, UNDRIVEN_TOP)).toBe(text);
+  });
+
+  it.each([
+    [4, ['0x0', '0x3', '0xF']],
+    [8, ['0x0', '0x3F']],
+  ] as const)('shows group by %i numbers', (size, numbers) => {
+    expect(bitGroups(10, size).map((group) => groupHex([...LOW_SIX_ON], group))).toEqual(numbers);
+  });
+
+  it('keeps the known bits of a nibble with an undriven bit in its middle', () => {
+    expect(formatIoValue([1, 0, 1, 1], 'hex', new Set([1]))).toBe('D');
+  });
+
+  it('reads all undriven LEDs as 0', () => {
+    expect(formatIoValue([0, 0, 0, 0], 'decimal', new Set([0, 1, 2, 3]))).toBe('0');
+  });
+
+  const grouped = (format: 'binary' | 'hex' | 'decimal') => renderToStaticMarkup(
+    <GroupedIoPanel
+      kind="leds"
+      count={10}
+      bits={[...LOW_SIX_ON]}
+      unknown={UNDRIVEN_TOP}
+      name="LEDR"
+      title="LEDs"
+      settings={{
+        groupSize: 4,
+        visible: [...Array(10).keys()],
+        readouts: { binary: format === 'binary', hexadecimal: format === 'hex', decimal: format === 'decimal' },
+      }}
+    />,
+  );
+  const groupNumbers = (html: string) => [...html.matchAll(/class="pb-io-hex"[^>]*>([^<]*)</g)].map((match) => match[1]);
+
+  it('shows the numbers under the groups', () => {
+    expect(groupNumbers(grouped('binary'))).toEqual(['0x0', '0x3', '0xF']);
+  });
+
+  it('explains the X while the binary readout shows it', () => {
+    expect(grouped('binary')).toContain('X means unknown or undriven');
+  });
+
+  it.each(['hex', 'decimal'] as const)('has no X to explain in %s', (format) => {
+    expect(grouped(format)).not.toContain('X means unknown or undriven');
+  });
+
+  it('still labels an undriven LED as unknown in hex', () => {
+    expect(grouped('hex')).toContain('aria-label="LEDR9 unknown"');
+  });
+});
+
 describe('grouped board I/O', () => {
-  const unknown = new Set([0]);
-  const bitsWithUnknown = [0, 1, 1, 0, 1, 1, 1, 1] as const;
-
-  it('preserves known hexadecimal digits', () => {
-    expect(formatIoValue([...bitsWithUnknown], 'hex', unknown)).toBe('FX');
-  });
-
-  it('marks an unknown decimal value', () => {
-    expect(formatIoValue([...bitsWithUnknown], 'decimal', unknown)).toBe('X');
-  });
-
-  it('uses the same unknown digits for byte groups', () => {
-    expect(groupHex([...bitsWithUnknown], bitGroups(8, 8)[0], unknown)).toBe('0xFX');
-  });
-
   it('keeps groups aligned to original bit positions for different board widths', () => {
     expect(bitGroups(10, 4)).toEqual([[9, 8], [7, 6, 5, 4], [3, 2, 1, 0]]);
     expect(bitGroups(10, 8)).toEqual([[9, 8], [7, 6, 5, 4, 3, 2, 1, 0]]);
