@@ -16,7 +16,7 @@ import type { KnownFormal } from './formalLookup';
 import { argumentAround, argumentSlot, shownArgument, type CallPlace, type KnownArgument } from './knownArgument';
 import { asOperand } from './operandAdvice';
 import { isFamily, typeOfValue, type ValueType } from './operationTypes';
-import { callConversion, elementOf, FAMILY_NAME, familyOfName, knownType, ONE_BIT_FAMILIES, sameBitsConversion, VECTOR_FAMILIES, type Family, type KnownType } from './typeFamilies';
+import { callConversion, elementOf, FAMILY_NAME, familyOfName, knownType, MOST_WRITTEN_BITS, ONE_BIT_FAMILIES, sameBitsConversion, VECTOR_FAMILIES, type Family, type KnownType } from './typeFamilies';
 import { conversionFix, type ValueFix } from './valueConversion';
 import { isPlainVector, lowestBits } from './vhdlExpression';
 
@@ -74,7 +74,7 @@ function asElement(text: string, from: Family, vector: Family): string {
 function withZerosInFront({ text, type, formal }: UnfitArgument): string | undefined {
   const { bits = 1, family, takesOnly } = formal;
   // A reversed range, `(0 downto 2)`, has no bits at all.
-  if (bits <= 1 || takesOnly !== undefined) return undefined;
+  if (bits <= 1 || bits > MOST_WRITTEN_BITS || takesOnly !== undefined) return undefined;
   return `"${'0'.repeat(bits - 1)}" & ${asElement(asOperand(text), type.family, family)}`;
 }
 
@@ -184,7 +184,8 @@ const RULES: readonly ArgumentRule[] = [bitForVector, vectorForBit, castOutput, 
 
 /** `5` in `bits` bits: `"101"`; undefined when it does not fit, or the parameter has no bits. */
 function numberInBits(number: string, bits: number | undefined): string | undefined {
-  return !bits || Number(number) >= 2 ** bits ? undefined : `"${Number(number).toString(2).padStart(bits, '0')}"`;
+  const isWritten = bits !== undefined && bits > 0 && bits <= MOST_WRITTEN_BITS && Number(number) < 2 ** bits;
+  return isWritten ? `"${Number(number).toString(2).padStart(bits, '0')}"` : undefined;
 }
 
 /** `true` for `'1'`, `"1"` and `1`. */
@@ -216,7 +217,8 @@ function numberAdvice(number: string, { argument, formal }: KnownArgument): stri
 function bitLiteralAdvice(literal: string, { argument, formal }: KnownArgument): string | undefined {
   const bit = literal.slice(1, -1);
   if (!isVector(formal.family)) return undefined;
-  const written = formal.bits && ONE_BIT.test(bit) ? `"${bit.padStart(formal.bits, '0')}"` : undefined;
+  const isWritten = formal.bits !== undefined && formal.bits > 0 && formal.bits <= MOST_WRITTEN_BITS && ONE_BIT.test(bit);
+  const written = isWritten ? `"${bit.padStart(formal.bits ?? 0, '0')}"` : undefined;
   const types = { value: literal, valueType: FAMILY_NAME.logic, formal: formal.name, formalType: formal.type.name, callee: argument.callee };
   return argumentText.otherType(types, argumentText.writeBits(written));
 }

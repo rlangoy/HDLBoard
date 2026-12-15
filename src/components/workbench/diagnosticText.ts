@@ -556,13 +556,53 @@ export const typeText = {
     `${code(fn)} does not make ${typeWithArticle(targetType)} of ${code(value)}, which is ${typeWithArticle(valueType)} — use ${code(conversion)}.`,
   castNotAllowed: (valueType: string, castType: string, conversion: string): string =>
     `${capitalized(typeWithArticle(valueType))} cannot be cast to ${code(castType)} — convert it: ${code(conversion)}.`,
-  notACondition: (name: string, type: string, comparison: string, oneBit: string | undefined): string => {
+  /** Undefined when neither a comparison nor one bit can be written. */
+  notACondition: (name: string, type: string, comparison: string | undefined, oneBit: string | undefined): string | undefined => {
+    const notOne = `${code(name)} is ${typeWithArticle(type)}, not a condition`;
+    if (comparison === undefined) return oneBit && `${notOne} — test one bit, for example ${code(oneBit)}.`;
     const bit = oneBit === undefined ? '' : `, or test one bit: ${code(oneBit)}`;
-    return `${code(name)} is ${typeWithArticle(type)}, not a condition — compare it, for example ${code(comparison)}${bit}.`;
+    return `${notOne} — compare it, for example ${code(comparison)}${bit}.`;
   },
   variableWithArrow: (name: string): string => `${code(name)} is a variable: assign it with ${code(':=')}, not ${code('<=')}.`,
   signalWithColon: (name: string): string =>
     `${code(name)} is a signal: assign it with ${code('<=')} — ${code(':=')} is only for variables.`,
+};
+
+/** A value of logical operators with vectors in it, where a single bit is needed. */
+interface VectorForBit {
+  readonly value: string;
+  /** The vectors in it, each once. */
+  readonly vectors: readonly string[];
+  readonly target: string;
+  /** The value with one bit of each vector. */
+  readonly example?: string;
+  /** The vector the target is one bit of, when the value has as many bits, and the statement that gives it the value. */
+  readonly whole?: { readonly vector: string; readonly statement: string };
+}
+
+/** `` `SW` and `KEY` ``. */
+function codeList(names: readonly string[]): string {
+  return names.map(code).join(' and ');
+}
+
+/**
+ * The advice on vectors and single bits mixed in logical operators and comparisons
+ * (logicWidthAdvice.ts): VHDL-2008 allows `SW and SW(1)`, a vector, so GHDL only
+ * says that it has no operator, and points at one that is not wrong.
+ */
+export const logicText = {
+  vectorForBit: ({ value, vectors, target, example, whole }: VectorForBit): string => {
+    const vectorsAre = vectors.length === 1 ? `${code(vectors[0])} is a vector` : `${codeList(vectors)} are vectors`;
+    const pick = vectors.length === 1 ? `pick one bit of ${code(vectors[0])}` : 'pick one bit of each';
+    const forExample = example === undefined ? '' : `, for example ${code(example)}`;
+    const all = whole === undefined ? '' : `, or give all of ${code(whole.vector)} the value: ${code(whole.statement)}`;
+    return `${vectorsAre}, so ${code(value)} is one too, but ${code(target)} is a single bit — ${pick}${forExample}${all}.`;
+  },
+  /** A single bit in a statement that is more than one assignment: the value stays where it is. */
+  bitForVector: (value: string, target: string, everyBit: string): string =>
+    `${code(value)} is a single bit, but ${code(target)} is a vector — to give every bit the value, write ${code(everyBit)}.`,
+  compareVectorWithBit: (vector: string, bit: string, example: string): string =>
+    `${code(vector)} is a vector, but ${code(bit)} is a single bit — compare one bit of ${code(vector)}, for example ${code(example)}.`,
 };
 
 /** A port assigned that the design may only read (portModeAdvice.ts). */

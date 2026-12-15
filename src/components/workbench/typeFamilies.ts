@@ -57,6 +57,24 @@ const ELEMENT: Readonly<Partial<Record<Family, Family>>> = {
   bitVector: 'bit',
 };
 
+/**
+ * Bit strings longer than this are not written out in advice: no student types one, and
+ * a width read from code that does not compile may be too large to write at all.
+ */
+export const MOST_WRITTEN_BITS = 64;
+
+/** The values a single bit of each type can have, as a character literal: `'X'` is no `bit`. */
+const BIT_LITERALS: Readonly<Partial<Record<Family, RegExp>>> = {
+  bit: /^'[01]'$/,
+  // Character literals are case-sensitive: `'x'` is no std_logic.
+  logic: /^'[UX01ZWLH-]'$/,
+};
+
+/** Whether `literal`, a character literal such as `'1'`, is a value of the single bit `family`. */
+export function isBitLiteral(literal: string, family: Family): boolean {
+  return BIT_LITERALS[family]?.test(literal) ?? false;
+}
+
 export function elementOf(vector: Family): Family | undefined {
   return ELEMENT[vector];
 }

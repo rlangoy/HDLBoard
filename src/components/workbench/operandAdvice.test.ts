@@ -126,7 +126,6 @@ describe('no Quick Fix, but both types are named', () => {
   test.each([
     ['a bit string with a digit that is no bit', '        if antall = "1X1" then', '='],
     ['a single bit and an integer', '        if b = antall then', '='],
-    ['a vector and a single bit', '        if v = b then', '='],
     ['a condition that would still be a vector', '        if v and bv then', 'and'],
     ['a condition in parentheses that would still be a vector', '        if ((v and bv)) then', 'and'],
   ])('%s', (_, statement, operator) => {
@@ -135,6 +134,49 @@ describe('no Quick Fix, but both types are named', () => {
       hasFix: false,
       headline: expect.stringMatching(/needs two values of the same type; convert one of them to the other's type\.$/),
     });
+  });
+});
+
+describe('a vector compared with a single bit: one bit of it is meant', () => {
+  test('the message names the vector and shows one bit of it', () => {
+    expect(adviceOn({ statement: '        if v = b then', operator: '=' }).advice?.headline).toBe(
+      '`v` is a vector, but `b` is a single bit — compare one bit of `v`, for example `v(0) = b`.',
+    );
+  });
+
+  test.each([
+    { name: 'a character literal', statement: "        if v = '1' then", operator: '=', example: "`v(0) = '1'`." },
+    { name: 'the bit on the left', statement: '        if b /= v then', operator: '/=', example: '`b /= v(0)`.' },
+    { name: 'a slice, by its own bits', statement: "        if SW(3 downto 2) = '1' then", operator: '=', example: "`SW(2) = '1'`." },
+  ])('$name', ({ statement, operator, example }) => {
+    expect(adviceOn({ statement, operator }).advice?.headline).toContain(`for example ${example}`);
+  });
+
+  test('a calculated vector gets one bit of each vector in it', () => {
+    expect(adviceOn({ statement: "        if (not v) = '1' then", operator: '=' }).advice?.headline).toContain("for example `(not v(0)) = '1'`.");
+  });
+
+  test.each([
+    { name: 'a std_logic_vector', statement: "        if v = '2' then" },
+    { name: 'a bit_vector', statement: "        if bv = 'X' then" },
+  ])('a character literal that is no bit of $name gets no example', ({ statement }) => {
+    expect(adviceOn({ statement, operator: '=' }).advice?.headline).not.toContain('compare one bit');
+  });
+
+  test('the example does not compare a bit with itself', () => {
+    expect(adviceOn({ statement: '        if (not v) = v(0) then', operator: '=' }).advice?.headline).toContain('for example `(not v(1)) = v(0)`.');
+  });
+
+  test('a comparison in a value with more around it is not written as a statement of its own', () => {
+    expect(adviceOn({ statement: "        b <= not b = '1';", operator: '=' }).advice?.headline ?? '').not.toContain("when b = '1'");
+  });
+
+  test('a comparison assigned to a single bit: the comparison is what is wrong', () => {
+    expect(adviceOn({ statement: "        b <= v = '1';", operator: '=' }).advice?.headline).toContain("for example `v(0) = '1'`.");
+  });
+
+  test('has no Quick Fix: which bit, only the student knows', () => {
+    expect(adviceOn({ statement: '        if v = b then', operator: '=' }).advice?.fix).toBeUndefined();
   });
 });
 

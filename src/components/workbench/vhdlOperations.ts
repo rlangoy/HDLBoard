@@ -153,6 +153,12 @@ class OperationParser {
   }
 }
 
+/**
+ * Longer values are not read: each operator is a step deeper in the tree, and in every
+ * rule that walks it; 2000 operands overflowed the stack. No student writes one so long.
+ */
+const MOST_READ_LENGTH = 1000;
+
 export function parseOperations(text: string): Expression | undefined {
-  return new OperationParser(text).parse();
+  return text.length > MOST_READ_LENGTH ? undefined : new OperationParser(text).parse();
 }

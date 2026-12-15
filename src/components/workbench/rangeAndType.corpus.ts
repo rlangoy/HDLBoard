@@ -505,4 +505,32 @@ export const RANGE_CORPUS: readonly RangeCorpusCase[] = [
     source: "library ieee;\nuse ieee.std_logic_1164.all;\nuse ieee.numeric_std.all;\n\nentity sub is\n  port (a : in std_logic_vector(3 downto 0); y : out std_logic_vector(3 downto 0));\nend entity;\narchitecture rtl of sub is\nbegin\n  y <= a;\nend architecture;\n\nlibrary ieee;\nuse ieee.std_logic_1164.all;\nentity port_map_width is\nend entity;\narchitecture rtl of port_map_width is\n  signal big : std_logic_vector(7 downto 0);\n  signal y : std_logic_vector(3 downto 0);\nbegin\n  u1 : entity work.sub port map (a => big, y => y);\nend architecture;\n",
     output: "port_map_width.vhd:21:39:error: actual constraints don't match formal ones\n  u1 : entity work.sub port map (a => big, y => y);\n                                      ^\n",
   },
+  {
+    id: "not_of_vector_and_bits",
+    fileName: "not_of_vector_and_bits.vhd",
+    stage: "analyze",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\n\nentity not_of_vector_and_bits is\n    port (\n\n        SW       : in  std_logic_vector(9 downto 0);\n        LEDR     : out std_logic_vector(9 downto 0)\n    );\nend entity;\n\narchitecture rtl of not_of_vector_and_bits is\nbegin\n  LEDR(0) <= NOT ( SW and SW(1) and SW(0) );\nend architecture;\n",
+    output: "not_of_vector_and_bits.vhd:14:14:error: no function declarations for operator \"not\"\n  LEDR(0) <= NOT ( SW and SW(1) and SW(0) );\n             ^\n",
+  },
+  {
+    id: "not_of_vector",
+    fileName: "not_of_vector.vhd",
+    stage: "analyze",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\n\nentity not_of_vector is\n    port (\n\n        SW       : in  std_logic_vector(9 downto 0);\n        LEDR     : out std_logic_vector(9 downto 0)\n    );\nend entity;\n\narchitecture rtl of not_of_vector is\nbegin\n  LEDR(0) <=  NOT SW;\nend architecture;\n",
+    output: "not_of_vector.vhd:14:15:error: no function declarations for operator \"not\"\n  LEDR(0) <=  NOT SW;\n              ^\n",
+  },
+  {
+    id: "vector_equals_bit",
+    fileName: "vector_equals_bit.vhd",
+    stage: "analyze",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\n\nentity vector_equals_bit is\n    port (\n\n        SW       : in  std_logic_vector(9 downto 0);\n        LEDR     : out std_logic_vector(9 downto 0)\n    );\nend entity;\n\narchitecture rtl of vector_equals_bit is\nbegin\n  LEDR(0) <= '1' when SW = '1' else '0';\nend architecture;\n",
+    output: "vector_equals_bit.vhd:14:26:error: no function declarations for operator \"=\"\n  LEDR(0) <= '1' when SW = '1' else '0';\n                         ^\n",
+  },
+  {
+    id: "logical_vector_condition",
+    fileName: "logical_vector_condition.vhd",
+    stage: "analyze",
+    source: "library ieee;\nuse ieee.std_logic_1164.all;\n\nentity logical_vector_condition is\n    port (\n\n        SW       : in  std_logic_vector(9 downto 0);\n        LEDR     : out std_logic_vector(9 downto 0)\n    );\nend entity;\n\narchitecture rtl of logical_vector_condition is\nbegin\n  LEDR(0) <= '1' when SW and SW(9) else '0';\nend architecture;\n",
+    output: "logical_vector_condition.vhd:14:26:error: cannot convert expression to boolean (no \"??\" found)\n  LEDR(0) <= '1' when SW and SW(9) else '0';\n                         ^\n",
+  },
 ];

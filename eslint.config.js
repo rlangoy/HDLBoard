@@ -161,6 +161,9 @@ const NEW_CODE = [
   // One side of an operator of another type, wherever it is (operandAdvice.ts).
   'src/components/workbench/operandAdvice.ts',
   'src/components/workbench/operandAdvice.test.ts',
+  // Vectors and single bits mixed in logical operators and comparisons (§ 1.13).
+  'src/components/workbench/logicWidthAdvice.ts',
+  'src/components/workbench/logicWidthAdvice.test.ts',
   // Simulation-only code in designs: the design check (docs/impl_sim_only_warnings.md).
   'src/components/workbench/simOnly/**/*.ts',
   'src/components/workbench/simOnly/**/*.tsx',

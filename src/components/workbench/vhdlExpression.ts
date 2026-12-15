@@ -185,11 +185,24 @@ export function namedParts(line: string): NamedPart[] {
   return parts;
 }
 
-const RANGE_ATTRIBUTE = /^\s*\w+'(?:reverse_)?range\s*$/i;
+/** `F'range`, also of an index (`A(0)'range`) or of a dimension: `F'range(1)`, `F'range(DIM)`. */
+const RANGE_ATTRIBUTE = /^\s*\w+\s*(?:\(\)\s*)?'\s*(?:reverse_)?range\s*(?:\(\))?\s*$/i;
+const INNERMOST_PARENTHESES = /\([^()]*\)/g;
 
-/** A range written in a slice: `7 downto 4`, `lo + 3 downto lo`, `F'range`. */
+/** `text` with what each pair of parentheses holds left out, `F'range((1))` as `F'range()`; unbalanced ones stay. */
+function withEmptyParentheses(text: string): string {
+  // Each pass empties the innermost pairs; a mark that is no parenthesis lets the next pass find those around them.
+  let emptied = text;
+  for (let previous = ''; previous !== emptied; ) {
+    previous = emptied;
+    emptied = emptied.replace(INNERMOST_PARENTHESES, '\u0000');
+  }
+  return emptied.replace(/\u0000/g, '()');
+}
+
+/** A range written in a slice: `7 downto 4`, `lo + 3 downto lo`, `3 downto(0)`, `F'range`. */
 export function isRangeText(text: string): boolean {
-  return RANGE_ATTRIBUTE.test(text) || topLevelMatches(codeShape(text), /\s(?:to|downto)\s/i).length === 1;
+  return RANGE_ATTRIBUTE.test(withEmptyParentheses(text)) || topLevelMatches(codeShape(text), /\b(?:to|downto)\b/i).length === 1;
 }
 
 /** The names in an expression that are not reserved words: `high_index - 3` → `high_index`. */

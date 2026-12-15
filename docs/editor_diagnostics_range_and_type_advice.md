@@ -755,6 +755,144 @@ assignment offers the same `to_unsigned` (§ 1.5).
 
 The code itself has had no finished Codex review: two were cut short.
 
+### 1.13 A vector and a single bit in a logical value (2026-12-15)
+
+A student wrote `LEDR(0) <= NOT ( SW and SW(1) and SW(0) );` and `LEDR(0) <= NOT SW;` and
+got only GHDL's *no function declarations for operator "not"*, with the caret on `NOT`,
+and no advice. The operator is not wrong: since VHDL-2008 a vector with one of its bits
+(`SW and SW(1)`) is allowed and is a vector, so the whole value is a vector, and no
+`not` gives the single bit `LEDR(0)` needs. Measured with GHDL 6.0.0 (`--std=08`), all
+silent before:
+
+| Line | GHDL |
+|---|---|
+| `LEDR(0) <= SW and SW(1);`, `SW(0) xor SW(3 downto 0)`, `SW or KEY`, `SW nand KEY(1)` | *no function declarations for operator "…"* naming that operator, at it |
+| `LEDR(0) <= SW(0) and SW(1) and SW(2 downto 1);` | the same, on the second `and` |
+| `LEDR <= not SW(0);`, `LEDR(1 downto 0) <= SW(0) and SW(1);` | the same: one bit for a vector |
+| `v := not SW;` with a `std_logic` variable | the same |
+| `when SW and KEY(0) else`, `if SW and KEY(0) then` | *cannot convert expression to boolean (no "??" found)* |
+| `if SW = '1' then`, `when SW(0) = SW` | *no function declarations for operator "="*: had § 1.8's *"convert one of them to the other's type"*, which does not help |
+
+Now (`logicWidthAdvice.ts`, hooked into `typeAdvice.ts` before the conversions):
+
+- **A vector where a single bit is needed.** A value made only of `not`, `and`, `or`,
+  `nand`, `nor`, `xor`, `xnor`, names, slices and single bits, all bits of one type,
+  is a vector when any operand is one. *"`SW` is a vector, so `NOT ( SW and SW(1) and
+  SW(0) )` is one too, but `LEDR(0)` is a single bit — pick one bit of `SW`, for example
+  `NOT ( SW(2) and SW(1) and SW(0) )`."* The example puts a bit in place of each vector,
+  the lowest one the value does not already use, so it shows a new line rather than a
+  repeat. The vector is underlined, not the operator; with several vectors, the whole
+  value (*"pick one bit of each"*). The same for an argument whose parameter is a bit.
+- **All of the target.** When the value has only vectors, of the type and number of
+  bits of the vector the target is one bit of, it may be meant for all of it: *"…, or
+  give all of `LEDR` the value: `LEDR <= NOT SW;`."*
+- **A single bit where a vector is needed**: § 1.9's *"assign it to one bit, `LEDR(0)
+  <= not SW(0);`, or to every bit, `LEDR <= (others => not SW(0));`"*.
+- **A vector compared with one of its bits** (`operandAdvice.ts`): *"`SW` is a vector,
+  but `'1'` is a single bit — compare one bit of `SW`, for example `SW(0) = '1'`."*
+- **A logical vector as a condition**: *"`SW and KEY(0)` is a `std_logic_vector`, not a
+  condition — compare it, for example `when (SW and KEY(0)) /= "0000000000"`, or test
+  one bit: `when (SW(0) and KEY(0)) = '1'`."* The examples now use the condition's own
+  keyword (`when`, `elsif`, `while … loop`; a name as condition was always shown with
+  `if … then`), and the condition is the one GHDL's caret is in, not the first on the line.
+- **No Quick Fix** for any of them: which bit is meant, or whether all of the target is,
+  only the student knows. Every example shown was compiled with GHDL 6.0.0.
+
+- **Only where GHDL's caret is on a logical operator of the value**, not inside an
+  operand: in `LEDR <= SW(SW + 1);` GHDL means the `+`, and § 1.8's advice stays. An
+  operator the student declared, and a character literal that is no bit (`'2'`, `'X'`
+  for a `bit`), are left out.
+- **What the examples hold to**: a slice with no bits (`SW(1 downto 2)`) or outside its
+  vector gets no example bit; a vector of unknown range gets `g(g'low)`; the lowest unused
+  bit is found without counting through a vector's range. A value after `when` or in a
+  selected assignment is never offered as a statement of its own, which would drop the
+  condition: a single bit there gets only `(others => not SW(0))`. A whole vector of more
+  than 32 or of unknown bits is compared with `(x'range => '0')`, which compiles for any
+  width (`(others => '0')` did not). Two vectors of different lengths in a condition get
+  only the one-bit test. The condition is read right after its keyword (`if(not SW) then`)
+  and after the last keyword before GHDL's caret, as in `when "0001" => if not SW then`.
+- **`b <= SW = '1';`** got § 1.3's *"write it as `b <= '1' when SW = '1' else '0';`"*,
+  which keeps the error; that advice now needs a comparison that has a type, and this one
+  gets *"compare one bit of `SW`"*.
+
+Not covered: a single bit as an argument for a vector (`f(not SW(0))`, a port map), a
+declaration's start value (`variable v : std_logic := not SW;`), `case SW is when '1'`
+(GHDL's *can't match character literal*), and aliases and record fields.
+
+Advice on the wording (Codex) taken: explain what the value is before what to do,
+underline the vector, no Quick Fix, and the comparison and condition cases. Not taken:
+a separate wording for `SW or KEY` that names both lengths, since the advice about a
+single bit holds whatever their lengths are.
+
+Code review (Codex), round 1: eight bugs, all fixed (above, and the tests in
+`logicWidthAdvice.test.ts` and `operandAdvice.test.ts`); of the cases still silent, those
+with a literal, a calculated vector compared with a bit, conditions after `if(`, after a
+case choice, of unknown or unequal widths were added; the rest is under *Not covered*.
+
+Round 2: fixed a condition in capitals (`IF NOT SW THEN`), which had lost its advice; a
+width below 0 (`resize(u, -1)`) that stopped the advice; `'x'` taken for a `std_logic`
+(literals are case-sensitive); a slice outside its vector, turned round or with negative
+indexes offered whole; a vector of no bits given a bit to test; an example comparing a
+bit with itself (`(not SW(0)) = SW(0)`, now `SW(1)`); and § 1.3's `'1' when … else '0'`
+for a comparison that is not the whole value (`b <= not b = '1';`). Added: `assert`, and
+`report`, `severity` and `for` ending a condition. Not taken: checking every character
+literal in `operationTypes.ts` (all rules read it); writing `b <= '1' when SW(0) = '1'
+else '0';` at once for `b <= SW = '1';`, as the next run gives that advice, one thing at
+a time; a statement after another on the same line (§ 1.8 reads one per line); and
+`not '1'` alone.
+
+Round 3: fixed a comparison on more than one line taken as the whole value; a slice
+written `3 downto(0)`, which was not read as a slice (`isRangeText` now finds `to` and
+`downto` as words); a slice with one known end below 0 or outside its vector; and a
+vector of no bits (`0 downto 1`), which now gets no advice of this kind. Not taken: an
+index outside its vector (`not SW(11)`) kept in the example, as the next run says so.
+
+Round 4: fixed a regression of round 1's guard, which took § 1.3's advice from `b <= flag
+= true;` and `b <= state = idle;` (it now refuses only sides of known types that no
+comparison takes); the declarations' range reader now reads `3 downto(0)` as
+`isRangeText` does; a slice is checked against each known end of its vector
+(`WIDTH downto 4`); an index too large to count to is no index; and the whole vector is
+offered only when every vector in the value has, on its own, the target's number of bits.
+
+Round 5: a bit string is written out only up to 64 bits (`MOST_WRITTEN_BITS`): a vector of
+10⁹ bits stopped the advice with *Invalid string length*, in § 1.8 and § 1.12's advice too;
+a range is split at its one `to` or `downto` outside parentheses, not at one in its bound;
+a comparison or `"="` the student declared is left alone; an array of integers is no
+condition to compare with bits; a calculated bit with a literal that is no bit gets no
+example.
+
+Round 6: the lowest bit of a vector whose range has another range in its bound is read
+with the same top-level split (`rangeParts`); § 1.3's `'1' when … else '0'` is not offered
+when the student declared the comparison, as which of the declarations is meant is not
+read; and a comparison example never compares a bit with itself (`SW(0 downto 0) = SW(0)`).
+
+Round 7: a calculated vector compared with one of its bits, `(not SW(0 downto 0)) =
+SW(0)`, no longer gets that bit in its example; a value of more than 1000 characters is
+not read (2000 operands in an `assert` stopped the advice). Not taken: `SW = SW(SW'low)`
+gets `SW(0) = SW(SW'low)`, which compiles; no index is worked out from an attribute.
+
+Round 8: round 7's check took the example from `(SW and KEY(0)) = '1'`, as `KEY(0)` is on
+the line; only the bits the example picks are checked now. The limit of 1000 characters
+moved to `parseOperations` (`vhdlOperations.ts`), so that no rule walks a deeper tree.
+
+Round 9: a comparison example takes only bits neither side uses (`unusedBit`), and none at
+all when there are none, as in `(SW(0 downto 0) xor SW(0)) = (SW(0) xor SW(0))`;
+`SW'range(1)` is a range, not an index; an array of two dimensions is a type that is not
+known; and `conditionAsBit` and `conditionAtCaret` were split to the complexity limit of
+the clean-code rules.
+
+Round 10: `SW'range(DIM)` and `A(0)'range` are ranges too; the bits a value uses are
+compared by their index's value (`SW((0))` is `SW(0)`), also `g(g'low)` of a vector of
+unknown range, which is no longer compared with itself.
+
+Round 11: a range attribute is read with what its parentheses hold left out, so
+`SW'range((1))` and `SW((0))'range` are ranges; `g((g'low))` is `g(g'low)`.
+
+Round 12: an `integer_vector` or `boolean_vector` as a condition gets no advice of bits,
+as GHDL measured (`if vals then`).
+
+Round 13: a nit only, taken: the test of round 12 checks that there is no advice at all.
+
 ## 2. How the advice is found
 
 Three pure modules read what advice needs from the source, by pattern, and give up
@@ -804,6 +942,9 @@ Three pure modules read what advice needs from the source, by pattern, and give 
 - **`operationTypes.ts`**: the type and number of bits of each node, from § 1.3's rules.
 - **`operandAdvice.ts`**: the operation at GHDL's column anywhere on a line, and one
   of its sides written as the other's type (§ 1.8).
+- **`logicWidthAdvice.ts`**: a value of logical operators that is a vector where a single
+  bit is needed, or the other way round, and one bit of each vector in it, for an
+  example (§ 1.13).
 - **`valueRewrite.ts`**: the conversions written into a value. It works out the type of
   the result again, and returns nothing when that is not the type the target needs.
 

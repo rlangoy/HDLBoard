@@ -1155,6 +1155,12 @@ frames; runtime `LOG` lines get none) the editor also:
   one's, only when that keeps its value (`operandAdvice.ts`). GHDL's `operator "="
   is overloaded` (with numeric_std) is read the same way, and its `possible
   interpretations are:` line is made quiet;
+- explains a vector in a value of logical operators where a single bit is needed:
+  `LEDR(0) <= NOT ( SW and SW(1) and SW(0) );` gets *"`SW` is a vector, so `NOT ( SW
+  and SW(1) and SW(0) )` is one too, but `LEDR(0)` is a single bit — pick one bit of
+  `SW`, for example `NOT ( SW(2) and SW(1) and SW(0) )`."*, with the vector underlined
+  (`logicWidthAdvice.ts`). Also a single bit for a vector, `if SW = '1' then` and a
+  logical vector as a condition; no Quick Fix;
 - marks a check that fails inside the IEEE library on the design's line:
   `SW(6 downto 0) and SW(9 downto 5)` stops the run in GHDL's own
   `std_logic_1164-body.vhdl`, and only the next line, `instance: /de1_soc/P0`, names
