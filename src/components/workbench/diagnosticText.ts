@@ -423,6 +423,23 @@ interface VectorArithmetic {
   readonly widenedTo?: TargetBits;
 }
 
+/** A calculation with vectors of bits, by the names of its vectors and their declared type. */
+interface BitsCalculation {
+  readonly names: readonly string[];
+  /** Undefined when the vectors are of different types. */
+  readonly type?: string;
+  readonly operator: string;
+  readonly pkg: VhdlPackage;
+}
+
+/** `` `A` is of type `std_ulogic_vector` ``, `` `A` and `B` are vectors of bits ``. */
+function namedVectors({ names, type }: BitsCalculation): string {
+  const verb = names.length === 1 ? 'is' : 'are';
+  const vectors = names.length === 1 ? 'a vector of bits' : 'vectors of bits';
+  const what = type === undefined ? vectors : `of type ${code(type)}`;
+  return `${codeList(names)} ${verb} ${what}`;
+}
+
 /** A target, and its number of bits. */
 interface TargetBits {
   readonly target: string;
@@ -524,6 +541,20 @@ export const typeText = {
       : `${code(literal)} in double quotes is a vector — a single bit is written in single quotes: ${code(`'${bit}'`)}.`,
   vectorArithmetic: ({ name, type, operator, numeric, rewritten, widenedTo }: VectorArithmetic): string =>
     `${code(name)} is ${typeWithArticle(type)}, which has no ${code(operator)} — calculate with ${code(numeric)}${inBits(widenedTo)}: ${code(rewritten)}.`,
+  /** The package that gives vectors of bits `operator`, offered as a Quick Fix. */
+  unsignedPackage: (calculation: BitsCalculation): string => {
+    const { names, operator, pkg } = calculation;
+    const theirBits = names.length === 1 ? 'its bits as an unsigned number' : 'their bits as unsigned numbers';
+    return `${namedVectors(calculation)}, so ${code(operator)} needs a package — add ${code(useClauseText(pkg))} at the top of the file, and ${code(operator)} calculates with ${theirBits}.`;
+  },
+  /** Added when the file uses numeric_std, which the student may think is enough. */
+  numericStdTypesOnly: (conversion: string | undefined): string => {
+    const only = `${code('numeric_std')} calculates only with ${code('unsigned')} and ${code('signed')}`;
+    return conversion === undefined ? `${only}.` : `${only}: to use only it, convert instead, ${code(conversion)}.`;
+  },
+  /** Added when the calculation's bits are known and are not the target's. */
+  resultBits: (bits: number, target: string, targetBits: number): string =>
+    `The result has ${bits} bits, but ${code(target)} has ${targetBits}.`,
   mixedNumbers: ({ numbers, operator, target, rewritten }: MixedNumbers): string => {
     const named = numbers.map(({ name, type }) => `${code(name)} is ${typeWithArticle(type)}`).join(' and ');
     return `${named}, and no ${code(operator)} takes both — ${code(target)} is an ${code('integer')}, so make each an ${code('integer')} first: ${code(rewritten)}.`;

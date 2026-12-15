@@ -164,6 +164,9 @@ const NEW_CODE = [
   // Vectors and single bits mixed in logical operators and comparisons (§ 1.13).
   'src/components/workbench/logicWidthAdvice.ts',
   'src/components/workbench/logicWidthAdvice.test.ts',
+  // A calculation with vectors of bits: use ieee.numeric_std_unsigned.all; (§ 1.14).
+  'src/components/workbench/unsignedPackageAdvice.ts',
+  'src/components/workbench/unsignedPackageAdvice.test.ts',
   // Simulation-only code in designs: the design check (docs/impl_sim_only_warnings.md).
   'src/components/workbench/simOnly/**/*.ts',
   'src/components/workbench/simOnly/**/*.tsx',

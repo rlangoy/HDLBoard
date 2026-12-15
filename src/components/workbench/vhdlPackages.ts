@@ -30,9 +30,18 @@ const STD_LOGIC_SIGNED: VhdlPackage = { library: 'ieee', name: 'std_logic_signed
 /** Its `unsigned` is made of `bit`, not `std_logic`. */
 const NUMERIC_BIT: VhdlPackage = { library: 'ieee', name: 'numeric_bit' };
 
+export const NUMERIC_STD: VhdlPackage = { library: 'ieee', name: 'numeric_std' };
+export const STD_LOGIC_1164: VhdlPackage = { library: 'ieee', name: 'std_logic_1164' };
+
+/**
+ * Gives `std_logic_vector` and `std_ulogic_vector` the arithmetic of unsigned numbers
+ * (VHDL-2008). Its names are numeric_std's too, so it is offered for an operator, never by a name.
+ */
+export const NUMERIC_STD_UNSIGNED: VhdlPackage = { library: 'ieee', name: 'numeric_std_unsigned' };
+
 const PACKAGES: readonly PackageEntry[] = [
   {
-    package: { library: 'ieee', name: 'std_logic_1164' },
+    package: STD_LOGIC_1164,
     declares: [
       'std_logic', 'std_ulogic', 'std_logic_vector', 'std_ulogic_vector', 'rising_edge', 'falling_edge',
       'resolved', 'x01', 'x01z', 'ux01', 'ux01z', 'to_bit', 'to_bitvector', 'to_stdulogic',
@@ -41,13 +50,19 @@ const PACKAGES: readonly PackageEntry[] = [
     clashesWith: [],
   },
   {
-    package: { library: 'ieee', name: 'numeric_std' },
+    package: NUMERIC_STD,
     declares: [
       'unsigned', 'signed', 'unresolved_unsigned', 'unresolved_signed', 'u_unsigned', 'u_signed',
       'to_integer', 'to_unsigned', 'to_signed', 'resize', 'shift_left', 'shift_right',
       'rotate_left', 'rotate_right', 'std_match', 'to_01',
     ],
     clashesWith: [STD_LOGIC_ARITH, STD_LOGIC_UNSIGNED, STD_LOGIC_SIGNED, NUMERIC_BIT],
+  },
+  {
+    package: NUMERIC_STD_UNSIGNED,
+    declares: [],
+    // Measured: std_logic_unsigned and std_logic_signed make `A + B` ambiguous; std_logic_arith's legacy operators are kept apart too.
+    clashesWith: [STD_LOGIC_ARITH, STD_LOGIC_UNSIGNED, STD_LOGIC_SIGNED],
   },
   {
     package: { library: 'ieee', name: 'math_real' },

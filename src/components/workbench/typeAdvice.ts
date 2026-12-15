@@ -18,6 +18,7 @@ import { rangeText, typeText } from './diagnosticText';
 import { argumentAround, argumentSlot } from './knownArgument';
 import { adviseLogicWidth, logicalVector } from './logicWidthAdvice';
 import { adviseMismatchedSides } from './operandAdvice';
+import { adviseUnsignedPackage, vectorTypeName } from './unsignedPackageAdvice';
 import type { CheckedFile } from './rangeAdvice';
 import { isFamily, typeOfValue } from './operationTypes';
 import {
@@ -548,14 +549,22 @@ function conversionHeadline(types: ConversionTypes, target: string, rewrite: Rew
 function assignedArithmetic(operator: string, operation: AssignedOperation, place: TypeErrorPlace): Advice | undefined {
   const rewrite = convertArithmetic(operation.source, operation.wanted);
   if (rewrite === undefined) return undefined;
-  return rewriteAdvice(arithmeticHeadline(operator, rewrite, operation), rewrite, operation, place);
+  return rewriteAdvice(arithmeticHeadline({ operator, rewrite, operation }, place), rewrite, operation, place);
+}
+
+/** A calculation rewritten with the numbers that have its operator, for the value or argument it is. */
+interface RewrittenCalculation {
+  readonly operator: string;
+  readonly rewrite: NumericRewrite;
+  readonly operation: AssignedOperation;
 }
 
 /**
  * Names the vector of bits, which has no `operator`; an `unsigned` next to it has one.
  * Without one, the numbers are of two types that no `operator` takes together.
  */
-function arithmeticHeadline(operator: string, rewrite: NumericRewrite, { wanted, target }: AssignedOperation): string {
+function arithmeticHeadline({ operator, rewrite, operation }: RewrittenCalculation, place: TypeErrorPlace): string {
+  const { wanted, target } = operation;
   const { numeric, text: rewritten, parts, widenedTo } = rewrite;
   const bits = parts.find((part) => LOGIC_VECTOR_FAMILIES.has(part.family));
   if (bits === undefined) {
@@ -563,7 +572,9 @@ function arithmeticHeadline(operator: string, rewrite: NumericRewrite, { wanted,
     return typeText.mixedNumbers({ numbers, operator, target, rewritten });
   }
   const widened = widenedTo === undefined ? {} : { widenedTo: { target, bits: widenedTo } };
-  const calculation = { name: bits.text, type: FAMILY_NAME[bits.family], operator, numeric, rewritten, ...widened };
+  // The student's own name for the type: `std_ulogic_vector` is in the same family as `std_logic_vector`.
+  const type = vectorTypeName(bits.text, place) ?? FAMILY_NAME[bits.family];
+  const calculation = { name: bits.text, type, operator, numeric, rewritten, ...widened };
   return wanted === 'integer' ? typeText.integerArithmetic(calculation, target) : typeText.vectorArithmetic(calculation);
 }
 
@@ -683,8 +694,31 @@ const noOperator: TypeRule = (place) => {
   if (argumentAround(place, place.caret) !== undefined) {
     return assignedOperationAdvice(operator, argumentOperation(place), place) ?? sidesAdvice(operator, place);
   }
-  return assignedOperationAdvice(operator, assignedOperation(place), place) ?? operandAdvice(operator, place);
+  return calculationAdvice(operator, place) ?? operandAdvice(operator, place);
 };
+
+/**
+ * The package's advice when its Quick Fix works, else the conversion's, which may widen
+ * the calculation to the target's bits, else the package's without the Quick Fix.
+ */
+function calculationAdvice(operator: string, place: TypeErrorPlace): Advice | undefined {
+  const viaPackage = packageCalculation(operator, place);
+  if (viaPackage?.fix !== undefined) return viaPackage;
+  return assignedOperationAdvice(operator, assignedOperation(place), place) ?? viaPackage;
+}
+
+/** `SUM <= A + B;` or `if A + 1 = B` with vectors of bits: the package that has the operator, before any conversion. */
+function packageCalculation(operator: string, place: TypeErrorPlace): Advice | undefined {
+  const { caret } = place;
+  const assignment = assignmentAround(place);
+  if (assignment !== undefined) {
+    const isOnLine = assignment.isComplete;
+    return isOnLine ? adviseUnsignedPackage({ operator, value: assignment.value, target: assignment.target.text, caret }, place) : undefined;
+  }
+  const condition = conditionAtCaret(place);
+  const value = condition && { text: condition.text, start: condition.start, end: condition.start + condition.text.length };
+  return value && adviseUnsignedPackage({ operator, value, caret }, place);
+}
 
 // ------------------------------------------------------------ calls and casts
 

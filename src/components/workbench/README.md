@@ -1161,6 +1161,12 @@ frames; runtime `LOG` lines get none) the editor also:
   `SW`, for example `NOT ( SW(2) and SW(1) and SW(0) )`."*, with the vector underlined
   (`logicWidthAdvice.ts`). Also a single bit for a vector, `if SW = '1' then` and a
   logical vector as a condition; no Quick Fix;
+- suggests `use ieee.numeric_std_unsigned.all;` for a calculation with vectors of
+  bits: `SUM <= ('0' & A) + ('0' & B);` gets *"`A` and `B` are of type
+  `std_ulogic_vector`, so `+` needs a package — add `use ieee.numeric_std_unsigned.all;`
+  at the top of the file, …"*, with the clause as a Quick Fix when the result has the
+  target's bits; beside numeric_std it also shows the conversion with numeric_std alone
+  (`unsignedPackageAdvice.ts`, docs/editor_diagnostics_range_and_type_advice.md § 1.14);
 - marks a check that fails inside the IEEE library on the design's line:
   `SW(6 downto 0) and SW(9 downto 5)` stops the run in GHDL's own
   `std_logic_1164-body.vhdl`, and only the next line, `instance: /de1_soc/P0`, names
