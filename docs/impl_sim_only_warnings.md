@@ -446,6 +446,63 @@ an `impure function` opens a text file with `file f : text open read_mode is "ro
 **What the check does today:** `vhdl-file-io` on the file's lines, so the design is SIM-only on every board. On the
 DE1-SoC that is right. On the Basys 3 and Nexys A7 it may be a false finding, to be measured with item 1.
 
+**Measured difference: VHDL-2008 packages of `ieee`** (built 2026-12-15), found when a student's
+`use ieee.numeric_std_unsigned.all;` stopped Quartus:
+
+| Package (`use ieee.<package>.all;`) | GHDL 6.0.0 `--std=08` | Quartus Prime 25.1 Lite, VHDL-1993 and VHDL-2008 |
+|---|---|---|
+| `numeric_std_unsigned` | analyses and elaborates | Error 10481: *design library "ieee" does not contain primary unit …*, and 10800 |
+| `numeric_bit_unsigned` | analyses and elaborates | Error 10481 |
+| `fixed_pkg`, `float_pkg`, `fixed_float_types` | analyses and elaborates | Error 10481 |
+| `fixed_generic_pkg`, `float_generic_pkg` | *use of uninstantiated package is not allowed*: the simulator stops itself | Error 10481 |
+| `numeric_std` | analyses and elaborates | builds |
+| a name in the code with no `use` clause: `n <= ieee.numeric_std_unsigned.to_integer(SW);` | analyses and elaborates | Error 10481 at that line |
+| the tooltip's `numeric_bit` beside `use ieee.numeric_std.all;`: `to_integer(unsigned(A))`, `A` a `bit_vector` | *no declaration for "unsigned" (due to conflicts)* | Error 10621; `to_integer(ieee.numeric_bit.unsigned(A))` compiles in both, VHDL-1993 and 2008 |
+| the tooltip's `numeric_std` beside `use ieee.std_logic_arith.all;`: `to_integer(unsigned(SW))` | *no declaration for "unsigned" (due to conflicts)*, with `-fsynopsys` as the simulator runs it | Error 10621; `to_integer(ieee.numeric_std.unsigned(SW))`, or no `std_logic_arith`, compiles in both, VHDL-1993 and 2008 |
+| the tooltip's `numeric_bit` beside `use ieee.std_logic_arith.all;`: `to_integer(ieee.numeric_bit.unsigned(A))` | analyses, with `-fsynopsys` | compiles, VHDL-1993 and 2008 |
+| the tooltip's `numeric_std` beside `use ieee.numeric_bit.all;`: `to_integer(unsigned(SW))` | *no declaration for "unsigned" (due to conflicts)* | Error 10621; `to_integer(ieee.numeric_std.unsigned(SW))` compiles in both, VHDL-1993 and 2008 |
+| the same of each other package: `signal x : ieee.fixed_pkg.ufixed(3 downto -4);`, `ieee.float_pkg.float32`, `ieee.numeric_bit_unsigned.to_integer(…)`, `ieee.fixed_float_types.fixed_round_style_type` | analyses and elaborates | Error 10481 at that line |
+
+Quartus Prime Pro and Vivado were not measured.
+
+**What the check does:** `vhdl-quartus-package`, tier `warning`, wherever hardware code names one of these
+packages with `ieee` first: a `use` clause, or a name in the code (`ieee.numeric_std_unsigned.to_integer(x)`). The
+warning is on the line of the package's name (a clause over several lines warns where the package is), one per
+line, naming every package of the line (*Quartus Prime Lite has no `fixed_pkg` and `float_pkg`: it stops at this
+line.*). The tooltip says what Quartus does (Error 10481, in VHDL-2008 mode too) and what to use instead, in words
+that fit a clause and a name alike: `ieee.numeric_std`, with its `use` clause (`use ieee.numeric_std.all;`, which a
+name with no `use` clause needs), and a calculation with `unsigned`, the result converted to
+the type it is assigned to (`std_logic_vector(unsigned(A) + unsigned(B))` into a `std_logic_vector`,
+`std_ulogic_vector(...)` into a `std_ulogic_vector`, which Quartus Lite tells apart with Error 10409;
+`to_integer(unsigned(A))` for a number; for `numeric_bit_unsigned`, `ieee.numeric_bit`), or `signed`/`unsigned` with the binary point kept by hand for the fixed- and floating-point
+packages. It claims only what was measured: that the package is missing, not that Quartus has no fixed point.
+
+A `warning` keeps the design on the board: the check does not know the board's tool, and the design simulates. It
+is the one construct that matches a name rather than an operation (S10's exception): the name is what stops
+Quartus. The clauses right before an architecture are read with it, in its entity's file or its own: the design
+check's copy of the unit starts there (`scan.ts`, `withOwnContext`), while the detector's ranges, and so its scores,
+stay as they are (S7). Only this construct reads them (`readsOwnContext` in `constructs.ts`): every other construct
+keeps the detector's ranges, so `use std.standard.now;` before an architecture is still no `vhdl-now`. A comment, a
+testbench, `numeric_std`, a name of the project's own (`work.ieee.fixed_pkg`), an extended identifier
+(`\ieee.fixed_pkg\`, `\debug ieee.fixed_pkg--old\`: this check blanks the source itself, extended identifiers before
+comments and strings, so a `--` in one hides nothing after it, and `\signal ieee\` hides no package either;
+`blankedForPackages`, which every other construct leaves to the shared scan) and a field of a signal, variable, constant or alias the unit names `ieee` (`signal ieee :
+bus_t;`, then `ieee.fixed_pkg`; a `use` clause still counts, and a record's field named `ieee` hides nothing) are no
+finding. Two units
+on one line (`… end architecture; library ieee; use ieee.float_pkg.all;`) still give one warning for the line,
+naming every package in the order the code names it: each keeps the offset of its match (`findings.ts`,
+`packagesByLine`). The package names are kept once, in `quartusLacks.ts`: the
+`QuartusPackage` type and the matcher are made from that list.
+
+Not covered: a package or context declaration of the project that a design uses (`use work.p.all;`, where `p.vhd`
+uses `ieee.numeric_std_unsigned.all;`; `context work.ctx;`). The design check has no unit for a package or a
+context, so it would need to follow them from the hardware across files; Quartus still stops there, at the
+package's line. Nor is where an object named `ieee` is visible: the unit is read as a whole, so one declared in a
+subprogram or in another architecture of the entity hides the package in all of it, and one declared in the entity
+does not reach its architecture in another file. Code: `vhdlConstructs.ts` (`quartusPackages`), `simOnlyText.ts` (`quartusPackageText`), `scan.ts`
+(`withOwnContext`), `matches.ts`, `findings.ts` (`packagesByLine`), `quartusLacks.ts`; tests:
+`quartusPackages.test.ts`, `constructs.test.ts`.
+
 ## 4. Which code is hardware
 
 One pure function decides it for everything that needs to know: the live warnings, the code groups, pairing, and the

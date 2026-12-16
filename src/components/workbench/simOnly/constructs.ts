@@ -10,17 +10,26 @@
 
 import { ruleById, type UnitText } from '../tbDetect/rules';
 import type { RuleId } from '../tbDetect/types';
-import type { RegisterProblem, SensitivityProblem, SimOnlyConstructId, Tier } from './types';
+import type { NamedQuartusPackage, RegisterProblem, SensitivityProblem, SimOnlyConstructId, Tier } from './types';
 
 /** A line, or a line with the names its message gives. */
 /** A line where a construct is found; a register problem may set its own tier (one that builds is `quiet`). */
-export type Found = number | { readonly line: number; readonly register: RegisterProblem; readonly tier?: Tier } | { readonly line: number; readonly sensitivity: SensitivityProblem };
+export type Found =
+  | number
+  | { readonly line: number; readonly register: RegisterProblem; readonly tier?: Tier }
+  | { readonly line: number; readonly sensitivity: SensitivityProblem }
+  | { readonly line: number; readonly quartusPackages: readonly NamedQuartusPackage[] };
 
 export interface SimOnlyConstruct {
   readonly id: SimOnlyConstructId;
   readonly tier: Tier;
-  /** Lines where the construct is used as an operation, not only named (S10). */
+  /**
+   * Lines where the construct is used as an operation, not only named (S10); for
+   * `vhdl-quartus-package`, S10's one exception, where the package is named.
+   */
   readonly find: (text: UnitText) => readonly Found[];
+  /** Reads the unit with the library, use and context clauses right before each part: an architecture's own (§ 3.6). */
+  readonly readsOwnContext?: boolean;
 }
 
 export function construct(id: SimOnlyConstructId, tier: Tier, find: SimOnlyConstruct['find']): SimOnlyConstruct {

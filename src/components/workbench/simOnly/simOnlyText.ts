@@ -8,7 +8,7 @@
  * translation needs. Pure.
  */
 
-import type { RegisterProblem, RegisterProblemKind, SensitivityProblem, SimOnlyConstructId, SimulatorClock } from './types';
+import type { QuartusPackage, RegisterProblem, RegisterProblemKind, SensitivityProblem, SimOnlyConstructId, SimulatorClock } from './types';
 
 /** The rate of HDLBoard's slow clock (docs/ghdl_implementation_plan.md § 3.2). */
 const SIMULATOR_CLOCK_HZ = 500;
@@ -77,6 +77,7 @@ export const CONSTRUCT_TEXT: Readonly<Record<SimOnlyConstructId, ConstructText>>
   'vlog-edge-template': { headline: `The \`if\` tests none of the edges of the \`always\`: ${RULE}.`, explanation: [ALLOWED, VERILOG_ALLOWED, `${SIM_RUNS} ${SAMPLE_IT}`].join('\n') },
   'vlog-level-storage': { headline: 'This `always` block can store a value in a latch.', explanation: LATCH_FIX },
   'vlog-sensitivity-list': { headline: 'A signal is missing in `@( … )`: write `always @(*)`.', explanation: USE_STAR },
+  'vhdl-quartus-package': { headline: 'Quartus Prime Lite has no such package: it stops at this line.', explanation: 'The simulator has this VHDL-2008 package, but Quartus Prime Lite does not.' },
   'vlog-assign-delay': { headline: 'The `#` delay is ignored on the hardware.', explanation: 'Synthesis drops the delay, so on the board the wire changes at once. Only the simulation shows the delay.' },
   'vlog-display': { headline: '`$display` only prints in simulation.', explanation: 'Synthesis ignores it. It is harmless; the board just never prints it.' },
   'vlog-clocked-delay': { headline: 'The `#` delay only shows in simulation.', explanation: 'Synthesis ignores a delay in `q <= #1 d;`. On the board the register still changes at the clock edge, as in the simulation, so it is harmless. Some designs write it to make waveforms easier to read.' },
@@ -115,6 +116,42 @@ export function simulatorClockText({ name, board }: SimulatorClock): ConstructTe
       `HDLBoard adds ${code(name)} (${SIMULATOR_CLOCK_HZ} Hz) so a design can count slowly enough to watch. The FPGA board has no such pin, so the design can't be built as it is.`,
       `On the board, use ${code(board.port)} (${board.mhz} MHz) instead, and count ${cycles} of its cycles for each tick of ${code(name)}.`,
     ].join('\n'),
+  };
+}
+
+/** What Quartus Prime Lite does with the package: Error 10481, with VHDL-2008 on too (§ 3.6). */
+const QUARTUS_STOPS = (count: number): string =>
+  `The simulator has ${count === 1 ? 'this VHDL-2008 package' : 'these VHDL-2008 packages'}, but Quartus Prime Lite 25.1, the DE1-SoC's tool, does not: it stopped here with Error 10481, even in VHDL-2008 mode.`;
+
+/** After advice to use `ieee.numeric_std`: `std_logic_arith`, of older course templates, has an `unsigned` too (Error 10621, § 3.6). */
+const BESIDE_ARITH =
+  ' Beside `ieee.std_logic_arith` or `ieee.numeric_bit`, whose `unsigned` and `signed` have the same names, neither is seen:' +
+  ' write `ieee.numeric_std.unsigned(A)`, or remove that `use` clause if nothing else needs it.';
+
+/** Calculating with `numeric_std` in place of a fixed- or floating-point package. */
+const SIGNED_OR_UNSIGNED = 'with `signed` or `unsigned` from `ieee.numeric_std` instead (`use ieee.numeric_std.all;`)';
+
+/** What to write instead of each package, for Quartus Prime Lite: in a `use` clause and in a name in the code alike. */
+const INSTEAD: Readonly<Record<QuartusPackage, string>> = {
+  numeric_std_unsigned:
+    'Use `ieee.numeric_std` instead (`use ieee.numeric_std.all;`), and calculate with `unsigned`, the result converted to the type it is assigned to:' +
+    ' `std_logic_vector(unsigned(A) + unsigned(B))` into a `std_logic_vector`,' +
+    ' `std_ulogic_vector(unsigned(A) + unsigned(B))` into a `std_ulogic_vector`,' +
+    ' `to_integer(unsigned(A))` for a number.' +
+    BESIDE_ARITH,
+  numeric_bit_unsigned:
+    'Use `ieee.numeric_bit` instead (`use ieee.numeric_bit.all;`), and calculate with its `unsigned`: `bit_vector(unsigned(A) + unsigned(B))`, `to_integer(unsigned(A))`.' +
+    ' Beside `ieee.numeric_std` or `ieee.std_logic_arith`, whose `unsigned` has the same name, neither is seen: write `ieee.numeric_bit.unsigned(A)`.',
+  fixed_pkg: `For fixed point, calculate ${SIGNED_OR_UNSIGNED}, and keep track of the binary point yourself.${BESIDE_ARITH}`,
+  float_pkg: `Calculate ${SIGNED_OR_UNSIGNED}, in fixed point: keep track of the binary point yourself.${BESIDE_ARITH}`,
+  fixed_float_types: `It goes with \`fixed_pkg\` and \`float_pkg\`: calculate ${SIGNED_OR_UNSIGNED}, and keep track of the binary point yourself.${BESIDE_ARITH}`,
+};
+
+/** `use ieee.numeric_std_unsigned.all;` in a design: Quartus Prime Lite stops at it, and what to write instead. */
+export function quartusPackageText(packages: readonly QuartusPackage[]): ConstructText {
+  return {
+    headline: `Quartus Prime Lite has no ${listed(packages)}: it stops at this line.`,
+    explanation: [QUARTUS_STOPS(packages.length), ...packages.map((pkg) => INSTEAD[pkg])].join('\n'),
   };
 }
 
@@ -283,6 +320,7 @@ export const CONSTRUCT_TITLE: Readonly<Record<SimOnlyConstructId, string>> = {
   'vlog-edge-template': 'flip-flop template',
   'vlog-level-storage': 'feedback without a clock',
   'vlog-sensitivity-list': 'incomplete @( … ) list',
+  'vhdl-quartus-package': 'package Quartus Lite lacks',
   'vlog-assign-delay': 'assign #',
   'vlog-display': '$display',
   'vlog-clocked-delay': '<= # delay',

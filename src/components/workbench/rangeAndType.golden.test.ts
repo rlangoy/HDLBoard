@@ -275,8 +275,7 @@ const EXPECTED: Readonly<Record<string, Outcome | undefined>> = {
   },
   vector_plus: {
     line: 11,
-    headline:
-      "`sw` is of type `std_logic_vector`, so `+` needs a package — add `use ieee.numeric_std_unsigned.all;` at the top of the file, and `+` calculates with its bits as an unsigned number. `numeric_std` calculates only with `unsigned` and `signed`: to use only it, convert instead, `std_logic_vector(unsigned(sw) + 1)`.",
+    headline: "`sw` is of type `std_logic_vector`, which has no `+` — calculate with `unsigned` from `numeric_std`: `std_logic_vector(unsigned(sw) + 1)`.",
     underlined: "sw + 1",
   },
   bit_vector_plus: {

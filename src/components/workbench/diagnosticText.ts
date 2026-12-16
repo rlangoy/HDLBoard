@@ -423,13 +423,14 @@ interface VectorArithmetic {
   readonly widenedTo?: TargetBits;
 }
 
-/** A calculation with vectors of bits, by the names of its vectors and their declared type. */
+/** A calculation with vectors of bits, by the names of its vectors and their declared type, and how to write it. */
 interface BitsCalculation {
   readonly names: readonly string[];
   /** Undefined when the vectors are of different types. */
   readonly type?: string;
   readonly operator: string;
-  readonly pkg: VhdlPackage;
+  /** The calculation with numeric_std's `unsigned`. */
+  readonly conversion: string;
 }
 
 /** `` `A` is of type `std_ulogic_vector` ``, `` `A` and `B` are vectors of bits ``. */
@@ -541,16 +542,65 @@ export const typeText = {
       : `${code(literal)} in double quotes is a vector — a single bit is written in single quotes: ${code(`'${bit}'`)}.`,
   vectorArithmetic: ({ name, type, operator, numeric, rewritten, widenedTo }: VectorArithmetic): string =>
     `${code(name)} is ${typeWithArticle(type)}, which has no ${code(operator)} — calculate with ${code(numeric)}${inBits(widenedTo)}: ${code(rewritten)}.`,
-  /** The package that gives vectors of bits `operator`, offered as a Quick Fix. */
-  unsignedPackage: (calculation: BitsCalculation): string => {
-    const { names, operator, pkg } = calculation;
-    const theirBits = names.length === 1 ? 'its bits as an unsigned number' : 'their bits as unsigned numbers';
-    return `${namedVectors(calculation)}, so ${code(operator)} needs a package — add ${code(useClauseText(pkg))} at the top of the file, and ${code(operator)} calculates with ${theirBits}.`;
-  },
-  /** Added when the file uses numeric_std, which the student may think is enough. */
-  numericStdTypesOnly: (conversion: string | undefined): string => {
-    const only = `${code('numeric_std')} calculates only with ${code('unsigned')} and ${code('signed')}`;
-    return conversion === undefined ? `${only}.` : `${only}: to use only it, convert instead, ${code(conversion)}.`;
+  /** `use ieee.numeric_std.unsigned;`: the type is visible, its operators are not. */
+  partialNumericStd: (operator: string): string =>
+    `${code('numeric_std')} is used only in part here, so its ${code(operator)} is not visible — use ${code('use ieee.numeric_std.all;')} instead.`,
+  /** A single bit beside an `unsigned`, which Quartus Prime Lite's numeric_std has no operator for. */
+  bitBesideUnsigned: (bit: string, operator: string, asVector: string): string =>
+    `${code(bit)} is a single bit, and ${code('numeric_std')} in Quartus Prime Lite has no ${code(operator)} for an ${code('unsigned')} and a bit — write it as ${code(asVector)}.`,
+  /** `L` of `U <= A + L`, `A` a `std_ulogic_vector`: both need writing as `unsigned` operands. */
+  bitBesideVector: (bit: string, operator: string, { asVector, converted }: { readonly asVector: string; readonly converted: string }): string =>
+    `${code(bit)} is a single bit, and ${code('numeric_std')} in Quartus Prime Lite has no ${code(operator)} for a vector of bits and a bit — ${bitWriting(asVector)}, and each vector of bits as an ${code('unsigned')}, as ${code(converted)}; convert the result to the type it goes to.`,
+  /** `L` of `V <= A + L`, `V` of 5 bits: each vector as wide as the result, so that the carry stays. */
+  bitInWiderCalculation: (bit: string, operator: string, { asVector, bits, converted }: { readonly asVector: string; readonly bits: number; readonly converted?: string }): string =>
+    `${code(bit)} is a single bit, and ${code('numeric_std')} in Quartus Prime Lite has no ${code(operator)} for a vector of bits and a bit — ${bitWriting(asVector)}, and each vector as an ${code('unsigned')} of ${bits} bits, ${converted === undefined ? `with ${code('resize')}` : `as ${code(`resize(${converted}, ${bits})`)}`}, so that the carry stays; convert the result to the type it goes to if that is no ${code('unsigned')}.`,
+  /** `'1'` of `A + L + '1'`, beside the bit the advice is on. */
+  writtenBitAsNumber: (bit: string, number: string): string => `Write ${code(bit)} as the number ${code(number)}.`,
+  /** `L` of `N <= A + L`, `N` an `integer`: each operand a number, so that the carry stays. */
+  bitToInteger: (bit: string, operator: string, { bitNumber, vectorNumber }: { readonly bitNumber: string; readonly vectorNumber?: string }): string =>
+    `${code(bit)} is a single bit, and ${code('numeric_std')} in Quartus Prime Lite has no ${code(operator)} for a vector of bits and a bit — the result is used as an ${code('integer')}, so calculate with numbers: write each bit as a number, as ${code(bitNumber)}${vectorNumber === undefined ? '' : `, and each vector as one, as ${code(vectorNumber)}`}.`,
+  /** `A / 0`, which stops the run. */
+  divisionByWrittenZero: (divisor: string): string => `${code(divisor)} is 0, and a division by 0 stops the simulation — divide by another number.`,
+  /** `"000x"` in a calculation with `unsigned`. */
+  notBinaryBits: (written: string): string =>
+    `${code(written)} has a bit that is neither ${code('0')} nor ${code('1')}, which is no number to calculate with — write it with ${code('0')} and ${code('1')} only.`,
+  /** `"0000_0001"`: only a bit string, `B"0000_0001"`, may have an underscore. */
+  underscoreInBits: (written: string, isBetweenBits: boolean): string =>
+    isBetweenBits
+      ? `${code(written)} has an ${code('_')}, which only a bit string with ${code('B')} in front may have — write ${code(`B${written}`)}, or leave the ${code('_')} out.`
+      : `${code(written)} has an ${code('_')} where no bit string may have one: only one at a time, between two bits — write ${code(written.replace(/_/g, ''))}.`,
+  /** `not (L & M)` beside a calculation: a concatenation of bits with no type of its own. */
+  untypedBits: (written: string): string =>
+    `${code(written)} joins single bits, which have no type of their own beside the calculation, so no conversion of it compiles in Quartus Prime Lite — give them a signal of their own (${code(`bits <= ${written};`)}) and write that signal here; the next run shows the conversion.`,
+  /** `A + 1` of `f((A + 1) & (L & M))` or `(not (A + 1)) & C`: converted, the sum would be an `integer`, which `operator` takes no bits from. */
+  calculationAmongBits: (written: string, operator: string): string =>
+    `${code(written)} is used as bits by ${code(operator)}, but its conversion would make it an ${code('integer')}, which ${code(operator)} cannot take — give it a signal of its own (${code(`sum <= ${written};`)}) and write that signal here; the next run shows the conversion.`,
+  /** `not B` of `A + 1 < not B`: converted to an `integer`, the calculation compares with no bits. */
+  comparedBits: (written: string, operator: string): string =>
+    `${code(written)} is bits, but the conversion would make the calculation an ${code('integer')}, which ${code(operator)} compares only with a number or an ${code('unsigned')} — write this side as one of them, and the next run shows the conversion.`,
+  /** `'2'`, which no `std_logic` is. */
+  notLogicValue: (written: string): string =>
+    `${code(written)} is no value of a bit — a ${code('std_logic')} is one of ${code("'0'")}, ${code("'1'")}, ${code("'Z'")}, ${code("'X'")}, ${code("'U'")}, ${code("'W'")}, ${code("'L'")}, ${code("'H'")} and ${code("'-'")}.`,
+  /** `16` beside a calculation of 4 bits: numeric_std cuts it to its last 4 bits. */
+  numberLongerThanResult: (written: string, bits: number): string =>
+    `${code(written)} needs more than the ${count(bits, 'bit')} of the result, so ${code('numeric_std')} would cut it to ${code(String(Number(written.replace(/_/g, '')) % 2 ** bits))} — give the result more bits, or use a smaller number.`,
+  /** `16 / A` of 4 bits: numeric_std divides 16 and cuts the quotient to 4 bits. */
+  quotientLongerThanResult: (written: string, bits: number): string =>
+    `${code(written)} needs more than the ${count(bits, 'bit')} of the result, so the quotient may too, and ${code('numeric_std')} cuts it to its last ${count(bits, 'bit')} — give the result more bits, or use a smaller number.`,
+  /** `16 rem A` of 4 bits: GHDL 6's numeric_std stops the run on a number longer than `A`. */
+  remainderOfLongerNumber: (written: string, bits: number): string =>
+    `${code(written)} needs more than the ${count(bits, 'bit')} of the result, and ${code('numeric_std')} stops the run on a ${code('rem')} of such a number — use a smaller number, or give the result more bits.`,
+  /** `B and C`: a `std_ulogic_vector` and a `std_logic_vector` are two types to Quartus Prime Lite. */
+  vectorTypes: (written: string, operator: string): string =>
+    `${code(written)} takes a ${code('std_ulogic_vector')} and a ${code('std_logic_vector')}, which are two types in Quartus Prime Lite, with no ${code(operator)} for them — cast one to the other's type.`,
+  /** `B and L`: Quartus Prime Lite has no logical operator for a vector and a single bit. */
+  vectorAndBit: (written: string, operator: string, asVector: string | undefined): string =>
+    `${code(written)} takes a vector and a single bit, which Quartus Prime Lite has no ${code(operator)} for — write the bit as a vector as long${asVector === undefined ? '' : `: ${code(asVector)}`}.`,
+  /** Vectors of bits have no `operator`: the calculation with numeric_std's `unsigned`, which Quartus Prime Lite compiles. */
+  vectorCalculation: (calculation: BitsCalculation): string => {
+    const { names, type, operator, conversion } = calculation;
+    const verb = type === undefined && names.length > 1 ? 'have' : 'has';
+    return `${namedVectors(calculation)}, which ${verb} no ${code(operator)} — calculate with ${code('unsigned')} from ${code('numeric_std')}: ${code(conversion)}.`;
   },
   /** Added when the calculation's bits are known and are not the target's. */
   resultBits: (bits: number, target: string, targetBits: number): string =>
@@ -609,6 +659,11 @@ interface VectorForBit {
   readonly example?: string;
   /** The vector the target is one bit of, when the value has as many bits, and the statement that gives it the value. */
   readonly whole?: { readonly vector: string; readonly statement: string };
+}
+
+/** How a single bit is written in a calculation with `unsigned`: `1` as the number, `L` as a vector, `('0' & L)`. */
+function bitWriting(asVector: string): string {
+  return /^\d+$/.test(asVector) ? `write it as the number ${code(asVector)}` : `write each bit in the calculation as a vector, as ${code(asVector)}`;
 }
 
 /** `` `SW` and `KEY` ``. */

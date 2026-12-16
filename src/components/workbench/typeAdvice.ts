@@ -18,7 +18,7 @@ import { rangeText, typeText } from './diagnosticText';
 import { argumentAround, argumentSlot } from './knownArgument';
 import { adviseLogicWidth, logicalVector } from './logicWidthAdvice';
 import { adviseMismatchedSides } from './operandAdvice';
-import { adviseUnsignedPackage, vectorTypeName } from './unsignedPackageAdvice';
+import { adviseArgumentCalculation, adviseVectorCalculation, callsOwnFunction, withoutIntegerAmongBits, castAsParameter, castAsTarget, numberBitsFor, vectorTypeName, type Calculation } from './vectorCalculationAdvice';
 import type { CheckedFile } from './rangeAdvice';
 import { isFamily, typeOfValue } from './operationTypes';
 import {
@@ -460,6 +460,8 @@ interface AssignedOperation {
   readonly assignment?: ValueAssignment;
   /** The statement assigns only this value: no condition, choice or delay. */
   readonly isWholeStatement?: boolean;
+  /** The parameter's type as declared, when the value is an argument. */
+  readonly typeText?: string;
 }
 
 /** The value GHDL's caret is in, when all of it is on this line and its target has a standard type. */
@@ -483,7 +485,7 @@ function argumentOperation(place: TypeErrorPlace): AssignedOperation | undefined
   const { line, declarations } = place;
   const { name, family, bits } = known.formal;
   const source = { line, declarations, value: known.argument.value.text, width: bits === undefined ? UNKNOWN_WIDTH : String(bits), bits };
-  return { slot: argumentSlot(known), target: name, wanted: family, source };
+  return { slot: argumentSlot(known), target: name, wanted: family, source, typeText: known.formal.declaration?.typeText ?? known.formal.type.name };
 }
 
 /** `headline`, under the whole value, with the Quick Fix when the rewrite is safe. */
@@ -547,9 +549,16 @@ function conversionHeadline(types: ConversionTypes, target: string, rewrite: Rew
 
 /** `leds <= sw + 1;`: a vector has to become a number first. */
 function assignedArithmetic(operator: string, operation: AssignedOperation, place: TypeErrorPlace): Advice | undefined {
-  const rewrite = convertArithmetic(operation.source, operation.wanted);
-  if (rewrite === undefined) return undefined;
+  const converted = convertArithmetic(operation.source, operation.wanted);
+  if (converted === undefined) return undefined;
+  const rewrite = withTargetCast(converted, operation, place);
   return rewriteAdvice(arithmeticHeadline({ operator, rewrite, operation }, place), rewrite, operation, place);
+}
+
+/** A rewrite cast with the target's or the parameter's own vector type, `std_ulogic_vector(…)` into a `std_ulogic_vector` (§ 1.15). */
+function withTargetCast(rewrite: NumericRewrite, { assignment, target, typeText }: AssignedOperation, place: TypeErrorPlace): NumericRewrite {
+  if (assignment !== undefined) return { ...rewrite, text: castAsTarget(rewrite.text, target, place) };
+  return typeText === undefined ? rewrite : { ...rewrite, text: castAsParameter(rewrite.text, typeText, place) };
 }
 
 /** A calculation rewritten with the numbers that have its operator, for the value or argument it is. */
@@ -691,33 +700,47 @@ const noOperator: TypeRule = (place) => {
   const operator = found?.operator ?? found?.overloaded;
   if (operator === undefined) return undefined;
   // In a call it is the parameter that needs the value, not the target: `sel <= yes(l3 = 1);`.
-  if (argumentAround(place, place.caret) !== undefined) {
-    return assignedOperationAdvice(operator, argumentOperation(place), place) ?? sidesAdvice(operator, place);
-  }
-  return calculationAdvice(operator, place) ?? operandAdvice(operator, place);
+  const argument = argumentAround(place, place.caret);
+  const calculation = argument === undefined ? calculationAt(operator, place) : { operator, value: argument.argument.value, caret: place.caret };
+  // What a function of the file's own returns is not read, so no advice guesses it (§ 1.15).
+  if (calculation !== undefined && callsOwnFunction(calculation, place)) return undefined;
+  if (argument !== undefined && calculation !== undefined) return argumentAdvice(argument, calculation, place);
+  // Whichever advice gives the Quick Fix, it may make a sum an `integer` where bits are needed.
+  const advice = calculationAdvice(operator, place) ?? operandAdvice(operator, place);
+  return calculation === undefined ? advice : withoutIntegerAmongBits(advice, calculation, place);
 };
 
-/**
- * The package's advice when its Quick Fix works, else the conversion's, which may widen
- * the calculation to the target's bits, else the package's without the Quick Fix.
- */
-function calculationAdvice(operator: string, place: TypeErrorPlace): Advice | undefined {
-  const viaPackage = packageCalculation(operator, place);
-  if (viaPackage?.fix !== undefined) return viaPackage;
-  return assignedOperationAdvice(operator, assignedOperation(place), place) ?? viaPackage;
+/** The advice on a calculation in an argument: a single bit in it has no conversion that Quartus Prime Lite compiles (§ 1.15). */
+function argumentAdvice(argument: NonNullable<ReturnType<typeof argumentAround>>, calculation: Calculation, place: TypeErrorPlace): Advice | undefined {
+  const { operator } = calculation;
+  const { family, bits } = argument.formal;
+  const unsupported = adviseArgumentCalculation({ ...calculation, parameterBits: bits, parameterFamily: family }, place, numberBitsFor(family, bits));
+  return unsupported ?? withoutIntegerAmongBits(assignedOperationAdvice(operator, argumentOperation(place), place) ?? sidesAdvice(operator, place), calculation, place);
 }
 
-/** `SUM <= A + B;` or `if A + 1 = B` with vectors of bits: the package that has the operator, before any conversion. */
-function packageCalculation(operator: string, place: TypeErrorPlace): Advice | undefined {
+/**
+ * The calculation with vectors of bits when its Quick Fix works, else the conversion's,
+ * which may widen the calculation to the target's bits, else the calculation's without
+ * the Quick Fix.
+ */
+function calculationAdvice(operator: string, place: TypeErrorPlace): Advice | undefined {
+  const calculation = calculationAt(operator, place);
+  const viaVectors = calculation === undefined ? {} : adviseVectorCalculation(calculation, place);
+  // Another conversion would not compile in Quartus Prime Lite either (§ 1.15).
+  if (viaVectors.isOnly === true) return viaVectors.advice;
+  return assignedOperationAdvice(operator, assignedOperation(place), place) ?? viaVectors.advice;
+}
+
+/** `SUM <= A + B;` or `if A + 1 = B`: the value or condition GHDL's caret is in, all of it on this line. */
+function calculationAt(operator: string, place: TypeErrorPlace): Calculation | undefined {
   const { caret } = place;
   const assignment = assignmentAround(place);
   if (assignment !== undefined) {
-    const isOnLine = assignment.isComplete;
-    return isOnLine ? adviseUnsignedPackage({ operator, value: assignment.value, target: assignment.target.text, caret }, place) : undefined;
+    return assignment.isComplete ? { operator, value: assignment.value, target: assignment.target.text, caret } : undefined;
   }
   const condition = conditionAtCaret(place);
   const value = condition && { text: condition.text, start: condition.start, end: condition.start + condition.text.length };
-  return value && adviseUnsignedPackage({ operator, value, caret }, place);
+  return value && { operator, value, caret };
 }
 
 // ------------------------------------------------------------ calls and casts

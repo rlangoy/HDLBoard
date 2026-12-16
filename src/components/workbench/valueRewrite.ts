@@ -429,7 +429,7 @@ interface Widening {
  */
 const WIDENED_OPERATORS: ReadonlySet<string> = new Set(['+', '-', 'abs', '/', 'mod', 'rem']);
 
-function isWidened(at: Expression): at is Operation {
+export function isWidened(at: Expression): at is Operation {
   return at.kind === 'operation' && WIDENED_OPERATORS.has(at.operator);
 }
 

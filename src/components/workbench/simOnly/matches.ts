@@ -7,11 +7,10 @@
  * Pure.
  */
 
-import type { UnitText } from '../tbDetect/rules';
-import type { FileAnalysis } from '../tbDetect/types';
+import type { DesignUnit, FileAnalysis } from '../tbDetect/types';
 import { CONSTRUCTS } from './catalogue';
 import { ALL_OVERRIDDEN, type OverriddenModules } from './parameterOverrides';
-import { isHidden, scannedFile, unitText, type ScannedFile, type ScannedUnit } from './scan';
+import { isHidden, scannedFile, unitText, withOwnContext, type ScannedFile, type ScannedUnit } from './scan';
 import type { CodePart, ConstructMatch } from './types';
 
 /** The ports of an entity declared in another file of the project, by its name (§ 4.1). */
@@ -48,15 +47,18 @@ function partOf(scan: ScannedFile, { unit, ownsUnit }: ScannedUnit, project: { p
     ownsUnit,
     instances: unit.instances.map((i) => ({ ...i, guarded: isHidden(i.line, scan.hidden) })),
     blocks: unit.blocks,
-    matches: constructsIn(unitText(scan, read, { parametersFixed: !project.overridden(unit.name) }), scan),
+    matches: constructsIn(scan, read, { parametersFixed: !project.overridden(unit.name) }),
   };
 }
 
 /** One match per construct and line, outside code hidden from synthesis (S6), in line order. */
-function constructsIn(text: UnitText, scan: ScannedFile): ConstructMatch[] {
+function constructsIn(scan: ScannedFile, unit: DesignUnit, project: { readonly parametersFixed: boolean }): ConstructMatch[] {
   const seen = new Set<string>();
-  const matches = CONSTRUCTS[scan.file.language].flatMap((c) =>
-    c.find(text).map((found): ConstructMatch =>
+  const text = unitText(scan, unit, project);
+  const constructs = CONSTRUCTS[scan.file.language];
+  const withContext = constructs.some((c) => c.readsOwnContext === true) ? unitText(scan, withOwnContext(scan, unit), project) : text;
+  const matches = constructs.flatMap((c) =>
+    c.find(c.readsOwnContext === true ? withContext : text).map((found): ConstructMatch =>
       typeof found === 'number' ? { construct: c.id, tier: c.tier, line: found } : { construct: c.id, tier: c.tier, ...found },
     ),
   );

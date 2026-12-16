@@ -8,6 +8,7 @@
 
 import type { CodeBlock, Instance, Language, ProjectAnalysis, TestbenchOverrides, TestbenchRegion } from '../tbDetect/types';
 import type { DriverConflict } from './driverTypes';
+import type { QUARTUS_LACKS } from './quartusLacks';
 
 /**
  * How badly a construct misses the hardware (§ 3.1): `never` can't be built, `ignored`
@@ -21,7 +22,7 @@ export type SimOnlyTier = Exclude<Tier, 'quiet' | 'warning'>;
 export type SimOnlyConstructId =
   | 'vhdl-wait-for' | 'vhdl-wait-forever' | 'vhdl-wait-until' | 'vhdl-clock-gen' | 'vhdl-file-io'
   | 'vhdl-end-sim' | 'vhdl-now' | 'vhdl-access' | 'vhdl-protected' | 'vhdl-random' | 'vhdl-real-signal'
-  | 'vhdl-edge-template' | 'vhdl-after' | 'vhdl-report'
+  | 'vhdl-edge-template' | 'vhdl-after' | 'vhdl-report' | 'vhdl-quartus-package'
   | 'vlog-delay' | 'vlog-event-wait' | 'vlog-clock-gen' | 'vlog-file-io' | 'vlog-end-sim' | 'vlog-time'
   | 'vlog-random' | 'vlog-verification' | 'vlog-real' | 'vlog-edge-template' | 'vlog-level-storage' | 'vlog-sensitivity-list' | 'vlog-assign-delay' | 'vlog-display' | 'vlog-clocked-delay'
   | 'sim-clock' | 'synth-check';
@@ -43,6 +44,15 @@ export interface RegisterProblem {
   readonly language: Language;
   /** `reset-polarity`: the edge of the reset in `@( … )` (`negedge rst_n` is falling), which its level test should match. */
   readonly resetEdge?: 'rising' | 'falling';
+}
+
+/** A package of `ieee` Quartus Prime Lite 25.1 lacks (§ 3.6): `numeric_std_unsigned`. */
+export type QuartusPackage = (typeof QUARTUS_LACKS)[number];
+
+/** A package Quartus Prime Lite lacks, and where the code names it: its offset in the file. */
+export interface NamedQuartusPackage {
+  readonly name: QuartusPackage;
+  readonly at: number;
 }
 
 /** An `always @( … )` whose list lacks signals the block uses (§ 3.4). */
@@ -70,6 +80,8 @@ export interface ConstructMatch {
   readonly sensitivity?: SensitivityProblem;
   /** For `sim-clock`: the clock the line reads, and the board's own. */
   readonly simulatorClock?: SimulatorClock;
+  /** For `vhdl-quartus-package`: the packages the line names, lower case, in order: `numeric_std_unsigned`. */
+  readonly quartusPackages?: readonly NamedQuartusPackage[];
 }
 
 /** An instance, and whether it sits in code hidden from synthesis (§ 4.3). */

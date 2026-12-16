@@ -57,6 +57,26 @@ function scanFile(file: FileAnalysis): ScannedFile {
   return { ...base, units: [...own, ...foreign] };
 }
 
+/** Library, use and context clauses that end right before a range. */
+const CONTEXT_CLAUSES_BEFORE = /(?:\b(?:library|use|context)\b[^;]*;\s*)+$/i;
+
+/**
+ * The unit with the library, use and context clauses right before each of its ranges:
+ * an architecture's own, which the detector leaves out (it starts its range at
+ * `architecture`), and Quartus reads with it (§ 3.6). Only the constructs that read
+ * the clauses get it: every other one, and the detector's scores (S7), keep the
+ * detector's ranges.
+ */
+export function withOwnContext(scan: ScannedFile, unit: DesignUnit): DesignUnit {
+  const ends = scan.units.flatMap((u) => u.unit.ranges.map((r) => r.to));
+  const ranges = unit.ranges.map((r) => {
+    const from = Math.max(0, ...ends.filter((end) => end <= r.from));
+    const clauses = CONTEXT_CLAUSES_BEFORE.exec(scan.code.slice(from, r.from));
+    return clauses ? { from: from + clauses.index, to: r.to } : r;
+  });
+  return { ...unit, ranges };
+}
+
 /**
  * The file's units as synthesis sees them. VHDL has no preprocessor, so they are the
  * detector's; a Verilog `ifdef SYNTHESIS may hold blocks and instances the simulator's view lacks.

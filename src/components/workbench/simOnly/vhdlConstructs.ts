@@ -4,13 +4,18 @@
 /**
  * The VHDL constructs that only work in simulation (docs/impl_sim_only_warnings.md
  * § 3.1), with the exceptions of § 3.3. Each matches *operations*, never a bare
- * import (S10). Pure.
+ * import (S10), but `vhdl-quartus-package`: a package Quartus Prime Lite lacks stops it
+ * at the `use` clause itself (§ 3.6). Pure.
  */
 
 import { withoutUseClauses, type UnitText } from '../tbDetect/rules';
 import { bracketed, topLevel, unwrapped } from './brackets';
 import { blockAt, inside, linesOf, matchesIn, statementFrom } from './constructText';
-import { construct, fromRule, type SimOnlyConstruct } from './constructs';
+import { construct, fromRule, type Found, type SimOnlyConstruct } from './constructs';
+import { QUARTUS_LACKS } from './quartusLacks';
+import type { NamedQuartusPackage, QuartusPackage } from './types';
+import { blankSource } from '../tbDetect/blank';
+import { keepRanges } from '../tbDetect/lines';
 import { conjuncts, EVENT_OPERAND, testsLevelOf } from './vhdlEdges';
 import { elaborationFunctions, uncalledSubprograms } from './vhdlElaboration';
 import { vhdlEdgeTemplate } from './vhdlRegisters';
@@ -134,6 +139,73 @@ function realPorts(t: UnitText): number[] {
   });
 }
 
+const QUARTUS_LACKS_NAMES: ReadonlySet<string> = new Set(QUARTUS_LACKS);
+const isQuartusLacks = (name: string): name is QuartusPackage => QUARTUS_LACKS_NAMES.has(name);
+
+/** `ieee.numeric_std_unsigned` as code names it, `ieee` first: not `work.ieee.fixed_pkg`. */
+const QUARTUS_LACKS_NAME = new RegExp(String.raw`(?<!\.\s*)\bieee\s*\.\s*(${QUARTUS_LACKS.join('|')})\b`, 'gi');
+
+/**
+ * A signal, variable, constant or alias of the unit named `ieee`: then `ieee.fixed_pkg`
+ * in the code is its field. Not a record's field named `ieee`, which hides nothing.
+ */
+const IEEE_OBJECT = /\b(?:signal|variable|constant|alias)\s+(?:\w+\s*,\s*)*ieee\b/i;
+
+/** An extended identifier, `\debug ieee.fixed_pkg\` (a `\` in it doubled): one name, whatever it holds. */
+const EXTENDED_IDENTIFIER = /\\(?:\\\\|[^\\\n])*\\/g;
+
+/** The last source this check blanked, and its code: the check reads each unit of a file. */
+let lastBlanked: { readonly source: string; readonly code: string } | undefined;
+
+/**
+ * The source blanked for this check: every extended identifier made spaces before the
+ * comments and strings are, so a `--` in one (`\debug--old\`) is no comment here.
+ * Offsets and lines are kept. Other constructs read the shared scan's code.
+ */
+function blankedForPackages(source: string): string {
+  if (lastBlanked?.source !== source) {
+    const masked = source.replace(EXTENDED_IDENTIFIER, (name) => ' '.repeat(name.length));
+    lastBlanked = { source, code: blankSource('vhdl', masked, 'synthesis').code };
+  }
+  return lastBlanked.code;
+}
+
+/** The unit's code as this check reads it: from `blankedForPackages`, the gaps between its ranges blanked as in `unitText`. */
+function packageText(unit: UnitText): UnitText {
+  if (unit.source === undefined) return unit;
+  const slice = blankedForPackages(unit.source).slice(unit.base, unit.base + unit.code.length);
+  const local = unit.unit.ranges.map((r) => ({ from: r.from - unit.base, to: r.to - unit.base }));
+  return { ...unit, code: local.length === 1 ? slice : keepRanges(slice, local) };
+}
+
+/** Whether `at` (in the unit's code) is in a `use` clause: `use` since the last `;`. */
+function isInUseClause(code: string, at: number): boolean {
+  const before = code.slice(0, at);
+  return /\buse\b/i.test(before.slice(before.lastIndexOf(';') + 1));
+}
+
+/**
+ * A package Quartus Prime Lite does not have, in a `use` clause or a name in the code
+ * (`ieee.numeric_std_unsigned.to_integer(x)`): it stops there, with VHDL-2008 on too,
+ * while GHDL simulates it. The name itself is the problem, so the one construct that
+ * matches a name rather than an operation (S10's exception). On the line of the
+ * package's name, every one of the line in one finding. A name in the code is no
+ * package when the unit has an object named `ieee` (`ieee.fixed_pkg` is its field).
+ */
+function quartusPackages(unit: UnitText): Found[] {
+  const t = packageText(unit);
+  const byLine = new Map<number, NamedQuartusPackage[]>();
+  const hasIeeeObject = IEEE_OBJECT.test(t.code);
+  for (const [at, match] of matchesIn(t, QUARTUS_LACKS_NAME)) {
+    if (hasIeeeObject && !isInUseClause(t.code, at - t.base)) continue;
+    const name = (match[1] ?? '').toLowerCase();
+    const line = t.lineOf(at + match[0].length - name.length);
+    const named = byLine.get(line) ?? [];
+    if (isQuartusLacks(name) && !named.some((each) => each.name === name)) byLine.set(line, [...named, { name, at: at + match[0].length - name.length }]);
+  }
+  return [...byLine].map(([line, quartusPackages]) => ({ line, quartusPackages }));
+}
+
 export const VHDL_CONSTRUCTS: readonly SimOnlyConstruct[] = [
   fromRule('vhdl-wait-for', 'never'),
   fromRule('vhdl-wait-forever', 'never'),
@@ -149,4 +221,5 @@ export const VHDL_CONSTRUCTS: readonly SimOnlyConstruct[] = [
   construct('vhdl-edge-template', 'never', vhdlEdgeTemplate),
   fromRule('vhdl-after', 'ignored'),
   fromRule('vhdl-assert', 'quiet', 'vhdl-report'),
+  { ...construct('vhdl-quartus-package', 'warning', quartusPackages), readsOwnContext: true },
 ];
