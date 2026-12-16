@@ -102,9 +102,10 @@ describe('a calculation with vectors into a longer vector', () => {
     expect(fixedLine).toBe('LEDR <= std_logic_vector(resize(unsigned(SW(3 downto 0)), 10) + step);');
   });
 
-  test('a target with as many bits as the calculation gets it as before', () => {
-    const { fixedLine } = noOperator('LEDR(3 downto 0) <= SW(3 downto 0) + SW(7 downto 4);', '+');
-    expect(fixedLine).toBe('LEDR(3 downto 0) <= std_logic_vector(unsigned(SW(3 downto 0)) + unsigned(SW(7 downto 4)));');
+  // With as many bits nothing is widened: each vector is made an `unsigned` as written (§ 1.15).
+  test('a target with as many bits as the calculation gets each vector converted, not widened', () => {
+    const { headline } = noOperator('LEDR(3 downto 0) <= SW(3 downto 0) + SW(7 downto 4);', '+');
+    expect(headline).toContain('`std_logic_vector(unsigned(SW(3 downto 0)) + unsigned(SW(7 downto 4)))`');
   });
 });
 

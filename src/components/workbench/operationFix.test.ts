@@ -107,7 +107,7 @@ describe('operands of different types', () => {
 
 describe('a calculation with vectors', () => {
   test.each([
-    ['+', 'LEDR <= SW + 1;', 'LEDR <= std_logic_vector(unsigned(SW) + 1);'],
+    // `LEDR <= SW + 1;` is converted by the advice on vectors of bits (vectorCalculationAdvice.test.ts).
     ['+', 'LEDR <= SW + count - 1;', 'LEDR <= std_logic_vector(unsigned(SW) + count - 1);'],
     ['-', 'LEDR <= SW - level;', 'LEDR <= std_logic_vector(signed(SW) - level);'],
     ['+', 'level <= SW + 1;', 'level <= signed(SW) + 1;'],
@@ -205,7 +205,8 @@ describe('the message without a Quick Fix', () => {
     ['the bits version of numeric_std', 'use ieee.numeric_bit.all;'],
     ['a use clause without the function', 'use ieee.numeric_std.signed;'],
   ])('%s', (_, use) => {
-    expect(adviceOn({ statement: 'LEDR <= SW + 1;', operator: '+', use }).fixedLine).toBeUndefined();
+    // Into an `unsigned`, which the advice on vectors of bits does not cast to, the conversion is the advice.
+    expect(adviceOn({ statement: 'count <= SW + 1;', operator: '+', use }).fixedLine).toBeUndefined();
   });
 });
 

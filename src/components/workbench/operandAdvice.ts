@@ -13,11 +13,15 @@
 
 import { libraryUseOf, type AssignmentPlace } from './assignmentFix';
 import type { Advice, QuickFix, Span } from './diagnosticAdvice';
-import { typeText, type TypedSide } from './diagnosticText';
+import { logicText, typeText, type TypedSide } from './diagnosticText';
+import { logicalVector, unusedBit } from './logicWidthAdvice';
 import { isFamily, typeOfExpression, typeOfValue, type ValueType } from './operationTypes';
 import {
   callConversion,
+  elementOf,
   FAMILY_NAME,
+  isBitLiteral,
+  MOST_WRITTEN_BITS,
   INTEGER_BITS,
   knownType,
   NUMERIC_FAMILIES,
@@ -29,7 +33,7 @@ import {
 } from './typeFamilies';
 import { boundsOf } from './vhdlDeclarations';
 import { assignmentOn, codeShape, withoutOuterParentheses } from './vhdlExpression';
-import { parseOperations, SHIFT_OPERATORS, type Expression, type Operation } from './vhdlOperations';
+import { parseOperations, RELATIONAL_OPERATORS, SHIFT_OPERATORS, type Expression, type Operation } from './vhdlOperations';
 import { isReservedWord } from './vhdlWords';
 
 /** An operator at GHDL's column, on a line of a file. */
@@ -224,7 +228,7 @@ const numberAsBits: SideConversion = (from, to) => {
   const bits = to.type.bits;
   if (!WHOLE_NUMBER.test(from.text) || bits === undefined || !BIT_VECTOR_FAMILIES.has(familyOf(to) ?? 'other')) return undefined;
   const value = Number(from.text);
-  return value < 2 ** bits ? `"${value.toString(2).padStart(bits, '0')}"` : undefined;
+  return value < 2 ** bits && bits <= MOST_WRITTEN_BITS ? `"${value.toString(2).padStart(bits, '0')}"` : undefined;
 };
 
 /** `"1"` or `1` as the single bit `'1'`. */
@@ -389,6 +393,48 @@ function sidesHeadline(operation: OperationAt, change: SideChange | undefined, p
   return typeText.mismatchedSides({ ...sides, converted });
 }
 
+/** A vector, and a single bit of the type of its bits. */
+interface VectorAndBit {
+  readonly vector: Side;
+  readonly bit: Side;
+}
+
+/** Whether `bit` is a single bit of the type of the bits of `vector`: `'2'` is no bit at all. */
+function isBitOf(bit: Side, vector: Side): boolean {
+  const vectorFamily = familyOf(vector);
+  const element = vectorFamily && VECTOR_FAMILIES.has(vectorFamily) ? elementOf(vectorFamily) : undefined;
+  if (element === undefined || !hasValidLiterals(bit.text, element)) return false;
+  return bit.type.family === 'character literal' || familyOf(bit) === element;
+}
+
+/** Whether each character literal in `text` is a bit of `element`: `(b and 'x')` has one that is not. */
+function hasValidLiterals(text: string, element: Family): boolean {
+  return [...text.matchAll(/'.'/g)].every(([literal]) => isBitLiteral(literal, element));
+}
+
+function vectorAndBit({ left, right }: OperationAt): VectorAndBit | undefined {
+  if (isBitOf(right, left)) return { vector: left, bit: right };
+  return isBitOf(left, right) ? { vector: right, bit: left } : undefined;
+}
+
+/** One bit of the vector side, as an operand: `SW(0)`, or `(SW(0) and KEY(0))` for `(SW and KEY(0))`. */
+function oneBitOfSide(vector: Side, operation: string, place: OperatorPlace): string | undefined {
+  // `SW(0 downto 0) = SW(0)` has no other bit: a bit compared with itself is no example.
+  const bit = unusedBit(vector.text, operation, place) ?? logicalVector(vector.text, place, operation)?.oneBit;
+  return bit && asOperand(bit);
+}
+
+/** `SW = '1'`: a vector compared with a single bit, where one bit of it is meant. No Quick Fix: which one, only the student knows. */
+function comparedWithBit(operation: OperationAt, place: OperatorPlace): Advice | undefined {
+  const isLibraryComparison = RELATIONAL_OPERATORS.has(operation.operator) && !place.declarations.declaresOperator(operation.operator);
+  const sides = isLibraryComparison ? vectorAndBit(operation) : undefined;
+  const span = operationSpan(operation);
+  const bit = sides && oneBitOfSide(sides.vector, place.text.slice(span.start, span.end), place);
+  if (sides === undefined || bit === undefined) return undefined;
+  const example = withoutOuterParentheses(changedText(span, { side: sides.vector, conversion: bit }, place.text));
+  return { headline: logicText.compareVectorWithBit(sides.vector.text, sides.bit.text, example), span };
+}
+
 /**
  * The advice on an operator whose two sides have different types: the Quick Fix
  * writes the right side as the left one's type, else the left as the right one's.
@@ -396,6 +442,11 @@ function sidesHeadline(operation: OperationAt, change: SideChange | undefined, p
 export function adviseMismatchedSides(place: OperatorPlace): Advice | undefined {
   const operation = operationAt(place);
   if (operation === undefined || !hasMismatchedSides(operation, place)) return undefined;
+  return comparedWithBit(operation, place) ?? convertedSides(operation, place);
+}
+
+/** The advice that writes one side as the other's type, when that is safe; else names the types. */
+function convertedSides(operation: OperationAt, place: OperatorPlace): Advice {
   const found = chosenChange(operation, place);
   const fix = found && changeFix(found, place);
   // A conversion the file's `use` clauses rule out is not shown either.

@@ -33,28 +33,26 @@ export function bitGroups(count: number, size: GroupSize): number[][] {
 
 type UnknownBits = ReadonlySet<number>;
 
-/** An unknown bit affects just its own hexadecimal digit. */
-function hexDigits(bits: BitVector, indices: number[], unknown?: UnknownBits): string {
+/** An undriven bit reads as 0 here: `decodeState` gives it level 0, and only the binary readout shows it as X. */
+function hexDigits(bits: BitVector, indices: number[]): string {
   let digits = '';
   for (let end = indices.length; end > 0; end -= NIBBLE) {
     const group = indices.slice(Math.max(0, end - NIBBLE), end);
     const value = group.reduce((sum, index) => sum * 2 + (bits[index] ?? 0), 0);
-    const digit = group.some((i) => unknown?.has(i)) ? 'X' : value.toString(HEX_RADIX).toUpperCase();
-    digits = digit + digits;
+    digits = value.toString(HEX_RADIX).toUpperCase() + digits;
   }
   return digits;
 }
 
-export function groupHex(bits: BitVector, group: number[], unknown?: UnknownBits): string {
-  return `0x${hexDigits(bits, group, unknown)}`;
+export function groupHex(bits: BitVector, group: number[]): string {
+  return `0x${hexDigits(bits, group)}`;
 }
 
 export function formatIoValue(bits: BitVector, format: ValueFormat, unknown?: UnknownBits): string {
   const indices = bits.map((_, i) => i).reverse();
-  if (format === 'hex') return hexDigits(bits, indices, unknown).replace(/(?=(?:[0-9A-FX]{2})+$)/g, ' ').trim();
-  const binary = indices.map((i) => unknown?.has(i) ? 'X' : bits[i]).join('');
-  if (format === 'binary') return binary;
-  return binary.includes('X') ? 'X' : BigInt(`0b${binary || '0'}`).toString(DECIMAL_RADIX);
+  if (format === 'binary') return indices.map((i) => unknown?.has(i) ? 'X' : bits[i]).join('');
+  if (format === 'hex') return hexDigits(bits, indices).replace(/(?=(?:[0-9A-F]{2})+$)/g, ' ').trim();
+  return BigInt(`0b${indices.map((i) => bits[i]).join('') || '0'}`).toString(DECIMAL_RADIX);
 }
 
 interface Props {
@@ -94,13 +92,15 @@ export function GroupedIoPanel({ kind, count, bits, unknown, name, title, onChan
       {groups.map((group) => <IoGroup key={group[0]} group={group} hidden={hidden} kind={kind} bits={bits} unknown={unknown} name={name} view={view} onChange={onChange} />)}
     </div>
     <Readout name={name} format={formatLabel(format)} text={formatIoValue(bits, format, unknown)} />
-    <UnknownLedNote unknown={unknown} />
+    <UnknownLedNote unknown={unknown} format={format} />
     {choosing && <VisibilityDialog kind={kind} name={name} count={count} hidden={hidden} onCancel={() => setChoosing(false)} onApply={(next) => { update(withVisibleIndices(current, count, Array.from({ length: count }, (_, i) => i).filter((i) => !next.includes(i)))); setChoosing(false); }} />}
   </Panel>;
 }
 
-function UnknownLedNote({ unknown }: Pick<Props, 'unknown'>) {
-  if (!unknown?.size) return null;
+/** Explains the X, so only in binary: hex and decimal read an undriven LED as 0. */
+function UnknownLedNote({ unknown, format }: Pick<Props, 'unknown'> & { format: ValueFormat }) {
+  const showsX = format === 'binary' && Boolean(unknown?.size);
+  if (!showsX) return null;
   return <div className="pb-io-unknown">X means unknown or undriven. These LEDs stay dark.</div>;
 }
 
@@ -135,7 +135,7 @@ function IoGroup({ group, hidden, kind, bits, unknown, name, view, onChange }: I
         ? <ToggleSwitch label={`${name}${index}`} checked={bits[index] === 1} onChange={(checked) => { const next = [...bits]; next[index] = checked ? 1 : 0; onChange?.(next); }} />
         : <Led label={`${name}${index}`} on={bits[index] === 1} aria-label={unknown?.has(index) ? `${name}${index} unknown` : undefined} />}
     </div>)}</div>
-    {view !== 'default' && <output className="pb-io-hex" aria-label={`${name} bits ${group[0]} to ${group[group.length - 1]}`}>{groupHex(bits, group, unknown)}</output>}
+    {view !== 'default' && <output className="pb-io-hex" aria-label={`${name} bits ${group[0]} to ${group[group.length - 1]}`}>{groupHex(bits, group)}</output>}
   </div>;
 }
 

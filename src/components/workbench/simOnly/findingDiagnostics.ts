@@ -15,7 +15,7 @@ import { countLines } from '../diagnosticLocation';
 import type { ProjectAnalysis, TestbenchOverrides } from '../tbDetect/types';
 import type { DriverConflict } from './driverTypes';
 import { isWarnable } from './findings';
-import { CHECK_SOURCE, CONSTRUCT_TEXT, multipleDriversText, registerText, sensitivityText, simulatorClockText, type ConstructText } from './simOnlyText';
+import { CHECK_SOURCE, CONSTRUCT_TEXT, multipleDriversText, quartusPackageText, registerText, sensitivityText, simulatorClockText, type ConstructText } from './simOnlyText';
 import type { DesignCheck, SimOnlyFinding, Tier } from './types';
 
 /** How each tier shows: `quiet` only as the gutter's `!` and the tooltip. */
@@ -51,6 +51,7 @@ function textOf(f: SimOnlyFinding): ConstructText {
   if (f.register) return registerText(f.register);
   if (f.sensitivity) return sensitivityText(f.sensitivity);
   if (f.simulatorClock) return simulatorClockText(f.simulatorClock);
+  if (f.quartusPackages) return quartusPackageText(f.quartusPackages.map(({ name }) => name));
   return CONSTRUCT_TEXT[f.construct];
 }
 

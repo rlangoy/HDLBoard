@@ -8,14 +8,34 @@
  */
 
 import type { TestbenchOverrides } from '../tbDetect/types';
-import type { CodePart, DesignView, SimOnlyFinding, Tier } from './types';
+import type { CodePart, DesignView, NamedQuartusPackage, SimOnlyFinding, Tier } from './types';
 import { definedUnitKey, unitRefKey } from './unitRef';
 
 export function simOnlyFindings(view: DesignView): SimOnlyFinding[] {
-  return [...view.parts.values()].flat().flatMap((part) => {
+  const findings = [...view.parts.values()].flat().flatMap((part) => {
     const unitRef = hardwarePartKey(view, part);
     if (unitRef === undefined) return [];
     return part.matches.map((m) => ({ ...m, fileId: part.fileId, unitName: part.unitName, unitRef }));
+  });
+  return packagesByLine(findings);
+}
+
+/**
+ * The packages Quartus Prime Lite lacks as one finding per file and line, the first,
+ * naming every package of the line in the order the code names them, though two units
+ * share the line (§ 3.6).
+ */
+function packagesByLine(findings: readonly SimOnlyFinding[]): SimOnlyFinding[] {
+  const lineKey = (f: SimOnlyFinding) => `${f.fileId}:${f.line}`;
+  const named = new Map<string, NamedQuartusPackage[]>();
+  for (const f of findings) named.set(lineKey(f), [...(named.get(lineKey(f)) ?? []), ...(f.quartusPackages ?? [])]);
+  const shown = new Set<string>();
+  return findings.flatMap((f) => {
+    if (f.quartusPackages === undefined) return [f];
+    if (shown.has(lineKey(f))) return [];
+    shown.add(lineKey(f));
+    const inOrder = [...(named.get(lineKey(f)) ?? [])].sort((a, b) => a.at - b.at);
+    return [{ ...f, quartusPackages: inOrder.filter((each, i) => inOrder.findIndex(({ name }) => name === each.name) === i) }];
   });
 }
 

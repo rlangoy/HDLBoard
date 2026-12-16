@@ -102,6 +102,31 @@ export function isOutside(slice: DeclaredRange, declared: DeclaredRange): boolea
   return inner.low < outer.low || inner.high > outer.high;
 }
 
+/** How deep in parentheses `index` is in `text`. */
+function depthAt(text: string, index: number): number {
+  let depth = 0;
+  for (const character of text.slice(0, index)) {
+    if (character === '(') depth++;
+    else if (character === ')') depth--;
+  }
+  return depth;
+}
+
+/** Whether an array's index constraint has a comma outside parentheses: `0 to 3, 0 to 3`. */
+function hasManyDimensions(constraint: string): boolean {
+  return [...constraint.matchAll(/,/g)].some((comma) => depthAt(constraint, comma.index) === 0);
+}
+
+/** `left downto right`, split at its one `to` or `downto` outside parentheses: `x(9 downto 0)'length downto 4` at the second. */
+export function rangeParts(written: string): { readonly left: string; readonly direction: Direction; readonly right: string } | undefined {
+  const words = [...written.matchAll(DIRECTION_WORD)].filter((word) => depthAt(written, word.index) === 0);
+  if (words.length !== 1) return undefined;
+  const [word] = words;
+  const left = written.slice(0, word.index).trim();
+  const right = written.slice(word.index + word[0].length).trim();
+  return left && right ? { left, direction: word[0].toLowerCase() as Direction, right } : undefined;
+}
+
 /** Stands for every generic when a `generic map` sets generics by position. */
 const BY_POSITION = '';
 const GENERIC_MAP = /\bgeneric\s+map\s*\(/gi;
@@ -157,8 +182,10 @@ const PREDEFINED_RANGES: Readonly<Record<string, string | undefined>> = {
 const MODE_WORDS = /^(?<mode>in|out|inout|buffer|linkage)\s+/i;
 /** What a port without a mode word is. */
 const DEFAULT_PORT_MODE: PortMode = 'in';
-const RANGE_TEXT = /^(?<left>.+?)\s+(?<direction>to|downto)\s+(?<right>.+)$/is;
-const RANGE_ATTRIBUTE = /^(?<name>\w+)'(?<attribute>range|reverse_range)$/i;
+/** As `isRangeText` reads one: `to` and `downto` are words, also next to a parenthesis (`3 downto(0)`). */
+const DIRECTION_WORD = /\b(?:to|downto)\b/gi;
+/** `x'range`, also of its first dimension, `x'range(1)`: the one a vector has. */
+const RANGE_ATTRIBUTE = /^(?<name>\w+)\s*'\s*(?<attribute>range|reverse_range)\s*(?:\(\s*1\s*\))?$/i;
 /** `natural range 0 to 7` in a loop or an index constraint: the type in front adds nothing. */
 const TYPE_BEFORE_RANGE = /^\w+\s+range\s+/i;
 /** `name`, an index or range constraint, then a `range` constraint: `integer range 0 to 3`. */
@@ -407,9 +434,9 @@ export class VhdlDeclarations {
     const attribute = RANGE_ATTRIBUTE.exec(written)?.groups;
     // Two declarations may name each other's range, when a nearer name hides the one VHDL means.
     if (attribute) return this.nested(() => this.rangeAttribute(attribute.name, attribute.attribute.toLowerCase(), line));
-    const parts = RANGE_TEXT.exec(written)?.groups;
+    const parts = rangeParts(written);
     if (parts === undefined) return undefined;
-    const direction = parts.direction.toLowerCase() as Direction;
+    const { direction } = parts;
     const left = this.valueOf(parts.left, line);
     const right = this.valueOf(parts.right, line);
     if (left !== undefined && right !== undefined) return { text: written, direction, left, right };
@@ -591,7 +618,9 @@ export class VhdlDeclarations {
 
   private readTypes(): void {
     const declare = (name: string, declaration: TypeDeclaration) => this.types.set(name.toLowerCase(), declaration);
-    for (const { groups } of this.code.matchAll(ARRAY_TYPE)) {
+    // `array (0 to 3, 0 to 3) of std_logic` is no vector, one index picks no bit of it: its type is not known.
+    const vectorTypes = [...this.code.matchAll(ARRAY_TYPE)].filter(({ groups }) => !hasManyDimensions(groups?.range ?? ''));
+    for (const { groups } of vectorTypes) {
       if (groups) declare(groups.name, { kind: 'array', range: groups.range, element: collapse(groups.element) });
     }
     for (const { groups } of this.code.matchAll(ENUMERATION_TYPE)) {

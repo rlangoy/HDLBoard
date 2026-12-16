@@ -35,6 +35,7 @@ const VHDL_CASES: Record<string, [positive: string, negative: string]> = {
   'vhdl-access': [vhdl("LEDR(0) <= '1';", 'type ptr is access integer;'), vhdl("LEDR(0) <= '1';", 'type word is array (0 to 3) of std_logic;')],
   'vhdl-protected': [vhdl("LEDR(0) <= '1';", 'type counter is protected\nprocedure inc;\nend protected;'), vhdl("LEDR(0) <= '1';", 'type counter is range 0 to 9;')],
   'vhdl-random': [vhdl(P('uniform(s1, s2, r);\nwait for 1 ns;')), vhdl("LEDR(0) <= '1'; -- uniform(s1, s2, r)")],
+  'vhdl-quartus-package': [withContext('use ieee.numeric_std_unsigned.all;', vhdl('LEDR <= SW;')), withContext('use ieee.numeric_std.all; -- not numeric_std_unsigned', vhdl('LEDR <= SW;'))],
   'vhdl-real-signal': [vhdl("LEDR(0) <= '1';", 'signal level : real;'), vhdl("LEDR(0) <= '1';", 'constant SCALE : real := 2.5;')],
   'vhdl-edge-template': [
     vhdl(P("if falling_edge(SW(1)) then\nLEDR(0) <= '0';\nelsif falling_edge(SW(0)) then\nLEDR(0) <= '1';\nend if;").replace('process\n', 'process (SW)\n')),

@@ -755,6 +755,857 @@ assignment offers the same `to_unsigned` (§ 1.5).
 
 The code itself has had no finished Codex review: two were cut short.
 
+### 1.13 A vector and a single bit in a logical value (2026-12-15)
+
+A student wrote `LEDR(0) <= NOT ( SW and SW(1) and SW(0) );` and `LEDR(0) <= NOT SW;` and
+got only GHDL's *no function declarations for operator "not"*, with the caret on `NOT`,
+and no advice. The operator is not wrong: since VHDL-2008 a vector with one of its bits
+(`SW and SW(1)`) is allowed and is a vector, so the whole value is a vector, and no
+`not` gives the single bit `LEDR(0)` needs. Measured with GHDL 6.0.0 (`--std=08`), all
+silent before:
+
+| Line | GHDL |
+|---|---|
+| `LEDR(0) <= SW and SW(1);`, `SW(0) xor SW(3 downto 0)`, `SW or KEY`, `SW nand KEY(1)` | *no function declarations for operator "…"* naming that operator, at it |
+| `LEDR(0) <= SW(0) and SW(1) and SW(2 downto 1);` | the same, on the second `and` |
+| `LEDR <= not SW(0);`, `LEDR(1 downto 0) <= SW(0) and SW(1);` | the same: one bit for a vector |
+| `v := not SW;` with a `std_logic` variable | the same |
+| `when SW and KEY(0) else`, `if SW and KEY(0) then` | *cannot convert expression to boolean (no "??" found)* |
+| `if SW = '1' then`, `when SW(0) = SW` | *no function declarations for operator "="*: had § 1.8's *"convert one of them to the other's type"*, which does not help |
+
+Now (`logicWidthAdvice.ts`, hooked into `typeAdvice.ts` before the conversions):
+
+- **A vector where a single bit is needed.** A value made only of `not`, `and`, `or`,
+  `nand`, `nor`, `xor`, `xnor`, names, slices and single bits, all bits of one type,
+  is a vector when any operand is one. *"`SW` is a vector, so `NOT ( SW and SW(1) and
+  SW(0) )` is one too, but `LEDR(0)` is a single bit — pick one bit of `SW`, for example
+  `NOT ( SW(2) and SW(1) and SW(0) )`."* The example puts a bit in place of each vector,
+  the lowest one the value does not already use, so it shows a new line rather than a
+  repeat. The vector is underlined, not the operator; with several vectors, the whole
+  value (*"pick one bit of each"*). The same for an argument whose parameter is a bit.
+- **All of the target.** When the value has only vectors, of the type and number of
+  bits of the vector the target is one bit of, it may be meant for all of it: *"…, or
+  give all of `LEDR` the value: `LEDR <= NOT SW;`."*
+- **A single bit where a vector is needed**: § 1.9's *"assign it to one bit, `LEDR(0)
+  <= not SW(0);`, or to every bit, `LEDR <= (others => not SW(0));`"*.
+- **A vector compared with one of its bits** (`operandAdvice.ts`): *"`SW` is a vector,
+  but `'1'` is a single bit — compare one bit of `SW`, for example `SW(0) = '1'`."*
+- **A logical vector as a condition**: *"`SW and KEY(0)` is a `std_logic_vector`, not a
+  condition — compare it, for example `when (SW and KEY(0)) /= "0000000000"`, or test
+  one bit: `when (SW(0) and KEY(0)) = '1'`."* The examples now use the condition's own
+  keyword (`when`, `elsif`, `while … loop`; a name as condition was always shown with
+  `if … then`), and the condition is the one GHDL's caret is in, not the first on the line.
+- **No Quick Fix** for any of them: which bit is meant, or whether all of the target is,
+  only the student knows. Every example shown was compiled with GHDL 6.0.0.
+
+- **Only where GHDL's caret is on a logical operator of the value**, not inside an
+  operand: in `LEDR <= SW(SW + 1);` GHDL means the `+`, and § 1.8's advice stays. An
+  operator the student declared, and a character literal that is no bit (`'2'`, `'X'`
+  for a `bit`), are left out.
+- **What the examples hold to**: a slice with no bits (`SW(1 downto 2)`) or outside its
+  vector gets no example bit; a vector of unknown range gets `g(g'low)`; the lowest unused
+  bit is found without counting through a vector's range. A value after `when` or in a
+  selected assignment is never offered as a statement of its own, which would drop the
+  condition: a single bit there gets only `(others => not SW(0))`. A whole vector of more
+  than 32 or of unknown bits is compared with `(x'range => '0')`, which compiles for any
+  width (`(others => '0')` did not). Two vectors of different lengths in a condition get
+  only the one-bit test. The condition is read right after its keyword (`if(not SW) then`)
+  and after the last keyword before GHDL's caret, as in `when "0001" => if not SW then`.
+- **`b <= SW = '1';`** got § 1.3's *"write it as `b <= '1' when SW = '1' else '0';`"*,
+  which keeps the error; that advice now needs a comparison that has a type, and this one
+  gets *"compare one bit of `SW`"*.
+
+Not covered: a single bit as an argument for a vector (`f(not SW(0))`, a port map), a
+declaration's start value (`variable v : std_logic := not SW;`), `case SW is when '1'`
+(GHDL's *can't match character literal*), and aliases and record fields.
+
+Advice on the wording (Codex) taken: explain what the value is before what to do,
+underline the vector, no Quick Fix, and the comparison and condition cases. Not taken:
+a separate wording for `SW or KEY` that names both lengths, since the advice about a
+single bit holds whatever their lengths are.
+
+Code review (Codex), round 1: eight bugs, all fixed (above, and the tests in
+`logicWidthAdvice.test.ts` and `operandAdvice.test.ts`); of the cases still silent, those
+with a literal, a calculated vector compared with a bit, conditions after `if(`, after a
+case choice, of unknown or unequal widths were added; the rest is under *Not covered*.
+
+Round 2: fixed a condition in capitals (`IF NOT SW THEN`), which had lost its advice; a
+width below 0 (`resize(u, -1)`) that stopped the advice; `'x'` taken for a `std_logic`
+(literals are case-sensitive); a slice outside its vector, turned round or with negative
+indexes offered whole; a vector of no bits given a bit to test; an example comparing a
+bit with itself (`(not SW(0)) = SW(0)`, now `SW(1)`); and § 1.3's `'1' when … else '0'`
+for a comparison that is not the whole value (`b <= not b = '1';`). Added: `assert`, and
+`report`, `severity` and `for` ending a condition. Not taken: checking every character
+literal in `operationTypes.ts` (all rules read it); writing `b <= '1' when SW(0) = '1'
+else '0';` at once for `b <= SW = '1';`, as the next run gives that advice, one thing at
+a time; a statement after another on the same line (§ 1.8 reads one per line); and
+`not '1'` alone.
+
+Round 3: fixed a comparison on more than one line taken as the whole value; a slice
+written `3 downto(0)`, which was not read as a slice (`isRangeText` now finds `to` and
+`downto` as words); a slice with one known end below 0 or outside its vector; and a
+vector of no bits (`0 downto 1`), which now gets no advice of this kind. Not taken: an
+index outside its vector (`not SW(11)`) kept in the example, as the next run says so.
+
+Round 4: fixed a regression of round 1's guard, which took § 1.3's advice from `b <= flag
+= true;` and `b <= state = idle;` (it now refuses only sides of known types that no
+comparison takes); the declarations' range reader now reads `3 downto(0)` as
+`isRangeText` does; a slice is checked against each known end of its vector
+(`WIDTH downto 4`); an index too large to count to is no index; and the whole vector is
+offered only when every vector in the value has, on its own, the target's number of bits.
+
+Round 5: a bit string is written out only up to 64 bits (`MOST_WRITTEN_BITS`): a vector of
+10⁹ bits stopped the advice with *Invalid string length*, in § 1.8 and § 1.12's advice too;
+a range is split at its one `to` or `downto` outside parentheses, not at one in its bound;
+a comparison or `"="` the student declared is left alone; an array of integers is no
+condition to compare with bits; a calculated bit with a literal that is no bit gets no
+example.
+
+Round 6: the lowest bit of a vector whose range has another range in its bound is read
+with the same top-level split (`rangeParts`); § 1.3's `'1' when … else '0'` is not offered
+when the student declared the comparison, as which of the declarations is meant is not
+read; and a comparison example never compares a bit with itself (`SW(0 downto 0) = SW(0)`).
+
+Round 7: a calculated vector compared with one of its bits, `(not SW(0 downto 0)) =
+SW(0)`, no longer gets that bit in its example; a value of more than 1000 characters is
+not read (2000 operands in an `assert` stopped the advice). Not taken: `SW = SW(SW'low)`
+gets `SW(0) = SW(SW'low)`, which compiles; no index is worked out from an attribute.
+
+Round 8: round 7's check took the example from `(SW and KEY(0)) = '1'`, as `KEY(0)` is on
+the line; only the bits the example picks are checked now. The limit of 1000 characters
+moved to `parseOperations` (`vhdlOperations.ts`), so that no rule walks a deeper tree.
+
+Round 9: a comparison example takes only bits neither side uses (`unusedBit`), and none at
+all when there are none, as in `(SW(0 downto 0) xor SW(0)) = (SW(0) xor SW(0))`;
+`SW'range(1)` is a range, not an index; an array of two dimensions is a type that is not
+known; and `conditionAsBit` and `conditionAtCaret` were split to the complexity limit of
+the clean-code rules.
+
+Round 10: `SW'range(DIM)` and `A(0)'range` are ranges too; the bits a value uses are
+compared by their index's value (`SW((0))` is `SW(0)`), also `g(g'low)` of a vector of
+unknown range, which is no longer compared with itself.
+
+Round 11: a range attribute is read with what its parentheses hold left out, so
+`SW'range((1))` and `SW((0))'range` are ranges; `g((g'low))` is `g(g'low)`.
+
+Round 12: an `integer_vector` or `boolean_vector` as a condition gets no advice of bits,
+as GHDL measured (`if vals then`).
+
+Round 13: a nit only, taken: the test of round 12 checks that there is no advice at all.
+
+### 1.14 A calculation with vectors of bits: numeric_std_unsigned (2026-12-15)
+
+`SUM <= ('0' & A) + ('0' & B);` with `A`, `B` and `SUM` of type `std_ulogic_vector`, and
+only `std_logic_1164` used, gave GHDL's `no function declarations for operator "+"` and
+no advice: the conversion of § 1.3 cannot be written around a concatenation
+(`unsigned('0' & A)` is ambiguous beside an array of vectors), and the fallback read only
+a single name on each side of the operator. With `numeric_std` used, `SUM <= A + B;` got
+`` `A` is a `std_logic_vector` `` (it is a `std_ulogic_vector`) and
+`std_logic_vector(unsigned(A) + unsigned(B))`. The course's starter file uses
+`ieee.numeric_std_unsigned`, which gives vectors of bits the arithmetic of unsigned
+numbers (VHDL-2008, which the board always compiles), so both now read:
+
+> `A` and `B` are of type `std_ulogic_vector`, so `+` needs a package — add `use
+> ieee.numeric_std_unsigned.all;` at the top of the file, and `+` calculates with their
+> bits as unsigned numbers.
+
+with a Quick Fix that adds the clause (§ 1.3's placement: under the last clause in front
+of the unit, never under a commented one). Code: `unsignedPackageAdvice.ts`, called from
+`noOperator` in `typeAdvice.ts` before any conversion.
+
+**When.** GHDL's caret is on `+ - * / mod rem` (numeric_std_unsigned has no `**`, no
+`abs` and no `-` in front) of an operation whose sides are each a vector of bits
+(`std_logic_vector`, `std_ulogic_vector` or a subtype; a name, a slice or a
+concatenation), a bit string of `std_ulogic` values (`"01X"`, `b"…"`, `o"…"`, `x"…"`),
+a whole number as written, also in parentheses (the package takes a `natural`: an
+`integer` signal may be below 0), a single bit (`'0'`…`'-'` or a `std_logic`) for `+` and
+`-` only, or such a calculation; at least one side a vector, none `unsigned`, `signed` or
+the student's own type. A whole number must fit in the bits of the vector beside it in
+`+`, `-` and `*`, which first make it as long (`A + 16` with four bits adds 0,
+`A * 17` gives 3), and left of `/` (the quotient is cut) and of `rem` (GHDL 6 stops on
+a bound check); right of `/`, `mod` and `rem`, and left of `mod`, it may be longer
+(`A mod 100`, `100 mod A`: measured). A division, `mod` or `rem` by a written 0 stops
+the run and gets no package. All of the
+calculation is checked, not only the operator GHDL points at (`(A + B) / L` has no `/`). The operation is assigned to a vector of bits, or, in a condition, compared
+(`= /= < <= > >=`) with a vector, a bit string or a whole number, maybe after more
+calculations (`A + B + 1 /= C`). An operator the student declared steps aside.
+
+**Which packages.** Measured with GHDL 6.0.0 `--std=08 -fsynopsys`, `A + B` with the
+package beside: `std_logic_unsigned` and `std_logic_signed` make it ambiguous
+(`can't resolve overload for operator "+"`); `numeric_std`, `numeric_bit`,
+`numeric_bit_unsigned` and `std_logic_arith` do not. The clause is not offered beside the
+first two, nor beside `std_logic_arith`, whose legacy operators are kept apart as for
+`numeric_std` (`vhdlPackages.ts`). The package declares no name the "missing package"
+advice looks up: `to_integer` stays numeric_std's.
+
+**The bits.** numeric_std_unsigned gives a result the bits numeric_std gives an
+`unsigned`'s: `+` and `-` the longer side, `*` both sides (twice the vector's with a
+number), `/` the left side, `mod` and `rem` the right side, or the vector's. The Quick
+Fix is offered only when the assigned result has the target's bits and no calculation
+inside it has fewer (`SW(3 downto 0) + SW(7 downto 4) + SW` would lose the carry of the
+first sum); in a condition always. Otherwise § 1.5's conversion, which widens to the
+target, is the advice, and when there is none (`LEDR <= ('0' & A) + ('0' & B);`) the
+package's message with `The result has 5 bits, but LEDR has 10.` and no Quick Fix:
+with the package the run would stop with a bound check failure.
+
+**Beside numeric_std.** A student who uses `numeric_std` may think it is enough, so the
+message adds `` `numeric_std` calculates only with `unsigned` and `signed`: to use only
+it, convert instead, `std_logic_vector(unsigned(A) + unsigned(B))`. `` The conversion
+wraps each vector of the calculation as written, also inside a concatenation
+(`std_logic_vector(('0' & unsigned(A)) + ('0' & unsigned(B)))`); in a condition, for
+a concatenation of single bits (`L & M`), and when the cast would be around a
+concatenation (`(A + B) & C`), whose conversions would be ambiguous, only the first
+sentence. Only `use ieee.numeric_std.all;` counts: `use ieee.numeric_std.signed;`
+makes no `unsigned` visible.
+
+**What else the clause changes.** With the package, `=` and `/=` between vectors of
+different lengths compare numbers: `A /= "11"` with `A = "0011"` is true without it and
+false with it (measured). The clause is still the advice: it is what the course's
+starter file uses, and a selective `use ieee.numeric_std_unsigned."+";` would be new to
+a beginner. Without `numeric_std` the package alone is the simplest step and nothing
+is added.
+
+Measured: every Quick Fix above, and each conversion the message shows, compiles,
+elaborates and runs with GHDL 6.0.0 (`--std=08`); the teacher's two designs and 40 more
+statements. The message of § 1.3 now names the declared type (`std_ulogic_vector`), not
+the family's `std_logic_vector`.
+
+Not covered: a calculation inside a call or cast (`std_logic_vector(A + B)` keeps § 1.3's
+advice); `to_integer(A)`, `shift_left(A, 1)`, `A sla 1` and `A = 5`, which the package
+also gives (§ 1.8's advice stays); a comparison with a single bit (`A + 1 = L`), whose
+§ 1.8 conversion fails at the `=` as before.
+
+#### Review
+
+Advice first: Codex read both designs and recommended the clause as the advice and the
+Quick Fix where it fits, the conversions where they widen, and a word on numeric_std for
+a student who uses it (which the teacher also asked for).
+
+Round 1: the whole calculation is checked (`(A + B) / L`, `A + B + U`); a number that
+does not fit in the vector's bits gets no package (`A * 16`, `A + 16`); literals must be
+`std_ulogic` values (`'2'`, `"abcX"`); `A + (1)` is a whole number; a product wider than
+the remainder around it does not stop the Quick Fix (only a narrower calculation inside
+does); `use ieee.numeric_std.signed;` shows no conversion; a concatenation of single
+bits is named as a whole and gets no conversion. Not taken: a selective `use` clause in
+place of `.all` (see above).
+
+Round 2: the sides are read once each, from the bottom up (a chain of ten `+` took two
+seconds); an operator of the student's own anywhere in the calculation, not only at the
+caret, means no package; a bit string's letters are upper case as `std_ulogic` has them
+(`"000x"` is none), also inside a concatenation (`'2' & B`); an empty vector (`""`) has
+no bits to calculate with; the conversion is not shown when `unsigned` would be
+ambiguous (numeric_bit in use) or is a name of the student's own. Not taken: `A + 16`
+with numeric_std still gets the older conversion (§ 1.5): in `+` and `-` the bits cut
+are bits a four-bit sum drops anyway, and it compiles and runs. Left as they were,
+before this section too: the older conversion for `A + "000x"` and `A + ""`.
+
+Round 3: no package for a division, `mod` or `rem` by a written 0 (`A / 0`,
+`A mod "0000"`), which stops the run; a concatenation whose type only its use gives
+(`'0' & '0' & A(1 downto 0)`) is read from its parts; an element of an array of vectors
+(`mem(0)`) is not named by the array's type; VHDL-2008 bit strings with `X`, `Z` and
+the other letters (`B"01XZ"`); no conversion when `std_logic_vector` is not visible
+(`use ieee.std_logic_1164.std_ulogic_vector;`). Left as before: the older conversion
+for `A / 0`.
+
+Round 4: the calculation is followed out through a concatenation (`('0' & (A + B)) / L`
+has no `/` for a bit); the note on numeric_std takes the conversion, not a flag. Not
+taken: holding the Quick Fix back when another statement in the file would lose a
+carry with the package (`S5 <= (A + B) + SW(4 downto 0);`). A `use` clause is for the
+whole file, which is what the teacher asked for; with it, `A + B` has the bits of `A`
+in every statement, as in any design written with the package. That statement's own
+widening advice (§ 1.5) is given while the package is not used.
+
+Round 5: the number rules above were measured and made per operator and side (before,
+`100 mod A` got no package, and `100 rem A` would have been as wrong as `100 / A`); a
+concatenation with a `std_logic` in it is a vector, named as a whole
+(`'0' & '0' & SW(1) & SW(0)`); a calculation inside a concatenation keeps its bits for
+the note (`LEDR <= '0' & (A + B);` says 5 bits, not 10), while a narrower calculation
+inside still holds the Quick Fix back.
+
+Round 6: the conversion keeps a space after an operator written right before a
+parenthesis (`A mod(B)` gives `unsigned(A) mod unsigned(B)`); a divisor of zeros written
+as a concatenation (`"00" & "00"`) is a written 0.
+
+Round 7: a divisor of zeros is read through its parentheses (`"00" & ('0' & '0')`); a
+number above `natural'high`, 2147483647, gets no package; the widening advice names a
+slice by its declared type too (`A(3 downto 0)` is a `std_ulogic_vector`), with the
+same helper as the package advice; the test helper finds `mod(` and says when the
+operator is missing.
+
+Round 8: a name with no bits (`B(0 downto 1)`, a reversed slice) is converted with the
+rest, so the conversion has no `std_logic_vector` left next to an `unsigned`.
+
+Round 9: a logical operation that names no vector is named as a whole
+(`(L and "0010") + 1`), with no conversion. Left as before: a based integer literal
+(`16#0F#`) gets no package, and the older conversion reads it wrong, as it did before
+this section; the operation parser does not know based literals.
+
+Round 10: nothing changed. Left as before: a calculation in the same condition as
+`clk'event` (`if clk'event and clk = '1' and A + 1 = 5`) gets the older advice, with
+no Quick Fix, because the operation parser does not read attributes. Measured: the
+course's forms, `rising_edge(clk) and A + 1 = 5` and an `if A + 1 = B` inside
+`if rising_edge(clk)`, get the package and its Quick Fix, which compiles and runs.
+
+Round 11: the carry is checked in every calculation of the value, also inside a
+concatenation: `(A + B + D) & "00"` and `(A + B + D) & '0' & '0'` get no Quick Fix
+(the four-bit `A + B` would lose its carry). Each calculation is held against those it
+is made of, so a sum the student pads (`'0' & (A + B)`) is as written and keeps it.
+
+Round 12: no conversion is shown when the cast would be around a concatenation
+(`D <= (A + B) & C;`): with an array of `unsigned` in the design, `&` could make either
+(§ 1.3). The Quick Fix stays.
+
+Round 13: inside a concatenation, logical operation or shift only the bits and bit
+strings are checked as written, so a shift by a constant (`B srl N`) gets the package
+as `B srl 1` does; a divisor of `L`s (`"000L"`) is a written 0, as numeric_std reads it.
+
+Round 14: the carry check leaves a shift count out (`B srl (SHIFT - 1)` calculates a
+number, not bits), so it gets the package as `B srl SHIFT` does.
+
+Round 15: nothing changed. Left as before: a logical operation around a calculation
+(`if ((A + 1) and "0011") = 0`) is not followed, and gets the older advice, whose
+conversion of one operand does not compile there, the same gap as `A + 1 = L` above.
+Following logical operations would need their own rules for widths; not done in this
+section.
+
+Round 16: no findings.
+
+### 1.15 numeric_std, which Quartus Prime Lite compiles (2026-12-15)
+
+§ 1.14's advice does not survive the board's own tool. With `use
+ieee.numeric_std_unsigned.all;` Quartus Prime Lite 25.1std stops at the clause:
+`Error (10481): … design library "ieee" does not contain primary unit
+"numeric_std_unsigned"`, with the file set to VHDL-2008 and with the whole project set
+to it. Quartus Lite's VHDL-2008 is a subset: the package's own source, shipped in
+`libraries/vhdl/ieee/2008`, does not parse there (`?=` and the other matching operators
+are syntax errors), and a copy without them compiles but still gives `std_logic_vector`
+no `+`: Quartus Lite keeps `std_logic_vector` and `std_ulogic_vector` as two types, as
+VHDL-1993 did. Only Quartus Pro, which has no Cyclone V, has the package. The advice
+now writes the calculation with numeric_std instead.
+
+**Measured** with `quartus_map --analysis_and_elaboration`, every case in VHDL-1993 and
+VHDL-2008 mode alike, the teacher's `std_ulogic_vector` design and the same with
+`std_logic_vector`:
+
+| Written | Quartus Lite |
+|---|---|
+| `SUM <= std_ulogic_vector(unsigned(A) + unsigned(B));` | compiles |
+| `SUM <= std_logic_vector(unsigned(A) + unsigned(B));`, `SUM` a `std_ulogic_vector` | `Error (10409)`: the conversion's type must be the target's |
+| `std_ulogic_vector(('0' & unsigned(A)) + ('0' & unsigned(B)))`, `resize`, `mod`, `/`, a number, a bit string | compiles |
+| `A when unsigned(A) + 1 = unsigned(B) else B`, `unsigned(A) + unsigned(B) > 5` | compiles |
+| `unsigned(A) + SW(9)`, `unsigned(A) - '1'` (a single bit beside an `unsigned`) | `Error (10327)`: no `+`, no `-` (VHDL-2008 added them to numeric_std) |
+| `use ieee.std_logic_unsigned.all;` and `A + B` | compiles for `std_logic_vector`, no `+` for `std_ulogic_vector` |
+
+So numeric_std is the advice, with the target's own type around the result, and
+`std_logic_unsigned` is not (the course's designs are `std_ulogic_vector`).
+
+**The advice.** For the calculations § 1.14 reads:
+
+> `A` and `B` are of type `std_ulogic_vector`, which has no `+` — calculate with
+> `unsigned` from `numeric_std`: `std_ulogic_vector(('0' & unsigned(A)) + ('0' & unsigned(B)))`.
+
+Each vector of the calculation is wrapped as written, also inside a concatenation, and
+the result is cast to the target's own vector type: `std_ulogic_vector(…)` for a
+`std_ulogic_vector`, also through a subtype (`subtype word_t is std_ulogic_vector(…)`)
+or an array's element (`mem(0)` of an array of `std_ulogic_vector` or of such a
+subtype), and
+`std_logic_vector(…)` for a `std_logic_vector`. A target of any other type gets no
+conversion from here. The Quick Fix writes it in place of the value and adds `use
+ieee.numeric_std.all;` when the file lacks it (*Convert it and add `use
+ieee.numeric_std.all;`*), in one step. It is offered when § 1.14 offered the clause: the
+result has the target's bits and no calculation inside loses a carry. Otherwise § 1.5's
+conversion, which widens to the target, or, when there is none, the message with `The
+result has 5 bits, but LEDR has 10.` and no Quick Fix, as before.
+
+What Quartus Lite needs, beside the cast:
+- A single bit beside a vector in `+` or `-` is written as a vector, `('0' & L)`, with
+  the parentheses of a calculated bit kept (`('0' & (L xor M))`: `&` binds before
+  `xor`); a written `'0'` or `'1'` as the number: `std_logic_vector(unsigned(A) - 1)`.
+  `('0' & L)` has two bits, which the bits check counts: a 1-bit vector and a bit
+  (`C(0 downto 0) <= A(0 downto 0) + L;`) get no Quick Fix.
+- A concatenation of single bits is qualified, `unsigned'(L & M & L & M)`, for
+  `unsigned(L & M)` would be ambiguous (§ 1.3); one with a calculation inside is not
+  converted.
+- A calculation inside a concatenation gets its own cast, so that no cast is around the
+  concatenation: `'0' & std_ulogic_vector(unsigned(A) + unsigned(B))`,
+  `std_logic_vector(unsigned(C) + unsigned(C)) & C`; a vector of the other type beside
+  it is cast as well (`… & std_logic_vector(B)`), for Quartus Lite does not
+  concatenate the two types.
+- A word right before the rewritten comparison keeps a space: `if(A)+1=B` becomes
+  `if unsigned(A)+1=unsigned(B)`.
+- Where no Quick Fix compiles, the advice says why, and the older advice (§ 1.5) is
+  not given: a single bit beside a vector whatever the target (`U <= A + L;`: write
+  it `('0' & L)`; beside a 1-bit vector `unsigned'(0 => L)`), in a function's argument
+  too; a logical operation of a vector and a bit, at any depth (`B and L`, `U and L`:
+  write it `B and (B'range => L)`), or of a `std_ulogic_vector` and a
+  `std_logic_vector` (`B and C`: cast one); numeric_std used only in part
+  (`use ieee.numeric_std.unsigned;`: its operators are not visible, use `.all`; an
+  architecture with no clause of its own is not that). Other operators keep their
+  advice there. Only the calculation at GHDL's caret is looked at, inside an `and` or
+  `or` of conditions (not of vectors: `(A + B) and L` is looked at whole); the
+  vector types of `B and C` are followed through `not`, logical operations,
+  concatenations (`'0' & B`) and casts.
+- A number or bits that the older advice would keep as written, where a calculation
+  with `unsigned` does not take them, are explained, with no Quick Fix: a division by
+  0, bits other than 0 and 1 (`"000x"`), a number with more bits than the result
+  (`C <= A + 16;` into 4 bits: numeric_std would cut it to 0; `S5 <= A + 16;` keeps
+  its Quick Fix; in an argument or a condition, the parameter's bits or else those of
+  the vector or calculation beside it; not the divisor of `mod`, `/` and `rem`; not
+  into an `integer`, whose conversion calculates with integers); a character that is
+  no `std_logic` value (`'2'`, `'x'`), anywhere in a side (`B(3 downto 1) & '2'`). These
+  are checked before any conversion. Only the calculation at GHDL's caret is checked,
+  and only what is calculated with (`B = "ZZZZ"` beside it is no calculation); a number
+  beside a number (`16 / 2`) or compared with an `integer` (`A + 16 = N`) is not cut.
+- A concatenation of bits beside the calculation, `not (L & M)`, has no one type: no
+  cast is written around it, and there is no Quick Fix.
+- In an argument, the same checks as in an assignment, and a parameter of type
+  `std_ulogic_vector` (or a subtype of it) gets the `std_ulogic_vector` cast:
+  `g(std_ulogic_vector(unsigned(A) + unsigned(B)))`.
+- A bit beside a 1-bit vector is not written `('0' & L)`, in an assignment or a
+  comparison: the sum would have two bits (`A(0 downto 0) + L = 0`).
+- In a concatenation, every vector of the other type beside the calculation is cast
+  (`std_logic_vector(not B)`), and a cast to the other type renamed
+  (`std_ulogic_vector(U)` → `std_logic_vector(U)`).
+- A word right before or after a rewritten part keeps a space: `A+('1')then` →
+  `unsigned(A)+1 then`.
+- A logical operation that names no vector (`(L and "0010") + 1`) gets no conversion
+  from here.
+
+In a condition the comparison around the calculation is rewritten, every vector of it
+converted, a number or bit string left as written: `if (A + 1 = B + C) and L = '1'` gets
+`unsigned(A) + 1 = unsigned(B) + unsigned(C)`, with the same Quick Fix on the
+comparison; its parentheses and the rest of the condition stay as written.
+
+**When there is no conversion.** No advice from here, and the older advice is given:
+numeric_std used only in part (`use ieee.numeric_std.unsigned;` makes the type visible
+but not its operators, `use ieee.numeric_std.signed;` not even the type); a package
+that clashes with numeric_std (`numeric_bit`); `unsigned`, `std_logic_vector` or
+`std_ulogic_vector` a name of the student's own; beside `std_logic_unsigned`,
+`std_logic_signed`, `std_logic_arith` or `numeric_std_unsigned`, as in § 1.14. No
+sentence on numeric_std "calculating only with unsigned and signed": the headline names
+it.
+
+**§ 1.5's conversion.** The older advice made the same cast mistake: `S5 <= A + B;`
+with `numeric_std` and a five-bit `std_ulogic_vector` target got
+`std_logic_vector(resize(unsigned(A), 5) + resize(unsigned(B), 5))`. When the target of
+an assigned calculation is a `std_ulogic_vector` (also through a subtype or an
+element), the outermost `std_logic_vector(…)` of that rewrite is now
+`std_ulogic_vector(…)`, before the headline and the Quick Fix are made from it.
+
+**Measured.** Every Quick Fix above, applied to a file by the editor's own edit
+(`quickFixEdit`), compiles and elaborates with GHDL 6.0.0 (`--std=08`) and compiles with
+Quartus Prime Lite 25.1std in VHDL-1993 and VHDL-2008 mode: the teacher's two designs, a
+single bit and a written bit, a padded sum, a calculation before a concatenation, a
+qualified concatenation of bits, a subtype and an array element as targets, `*`, `mod`,
+a number, the widened § 1.5 rewrite, a comparison after `when`, one inside `if (…)
+and …` a compact `if(A)+1=B`, `A+('1')then` and `A+'1'and` (those files' `process (all)` is VHDL-2008, so 2008
+mode only), a calculated bit `(L xor M)`, a concatenation with a vector of the other
+type (`B`, `(not B)`, `std_ulogic_vector(U)`), and an element of an array of a
+subtype; and the advised forms `U <= unsigned(A) + ('0' & L);` and
+`unsigned(B and (B'range => L))`, and `unsigned(A(0 downto 0)) + unsigned'(0 => L) = 0`;
+and an argument of a `std_ulogic_vector` parameter.
+
+**What the advice does not guess.** A rewrite or a Quick Fix is written only where the
+advice knows every part; anything else gets a plain explanation, or no advice:
+- A call that the advice cannot type, in the condition or value at GHDL's caret, gets
+  no advice from here or from § 1.5: a function of the file's own (`val(B)`,
+  `zero_word`), a conversion to a type of its own (`word_t(U)`) or one it does not know
+  (`std_logic(B(0))`). What it returns is not read. A call in another condition
+  (`ready(B) and A + 1 = C`) leaves the advice.
+- A single bit beside a vector gets one instruction, never a written-out calculation:
+  write the bit as `('0' & L)`, or `'1'` as the number `1`, and each vector as an
+  `unsigned`, as `unsigned(A)`. When the result goes to a wider target or parameter
+  (`S5 <= A + L;`), the vectors are to be made as wide with `resize`, with an example
+  of a narrower one (`resize(unsigned(A), 5)`). When it is used as an `integer`, the
+  instruction is to calculate with numbers (`to_integer(unsigned(A))`).
+- A concatenation that a `not`, a logical operator or a shift takes beside the
+  calculation (`(A + 1) & not (B & C)`, `(A + 1) & ((X & Y) srl 1)`) gets no Quick Fix:
+  the cast of the whole does not reach into it.
+
+Code: `vectorCalculationAdvice.ts` (was `unsignedPackageAdvice.ts`), called from
+`noOperator` in `typeAdvice.ts` as before; the § 1.5 cast in `typeAdvice.ts`'s
+`assignedArithmetic`. `NUMERIC_STD_UNSIGNED` stays in `vhdlPackages.ts` only for what
+clashes with it.
+
+Not covered: the § 1.3 conversions of a value that is no calculation (`SUM <= U;` with
+`U` an `unsigned` still gets `std_logic_vector(U)`, as does an argument, whose
+parameter's declared type the advice does not keep), a logical operation
+of a vector and a single bit inside a calculation, is converted as written although
+Quartus Lite has no such `and` (nor has it for the student's `B and L`); a student who
+already wrote `use ieee.numeric_std_unsigned.all;` gets no message from GHDL, so none
+from here: the design check warns about it (`docs/impl_sim_only_warnings.md` § 3.6).
+Also not covered: a bit inside arithmetic of its own in the sum (`A + L + (M + 3)`,
+whose `('0' & M) + 3` keeps 2 bits); a shift of a `std_logic_vector` in the calculation
+(`A + (B srl 1)`), which Quartus Lite does not compile as the student wrote it either.
+Not changed: a value the § 1.15 conversion does not read (a number does not fit beside
+its vector) keeps the older rewrite of `valueRewrite.ts`, which widens a sum to the
+target's bits where it can (`(A + 16) + S5` with `resize`) and takes a number cut in a
+`+` as bits the sum drops; its widening stops at a concatenation, so
+`S5 <= A + 16 + ('0' & B);` calculates `A + 16` in 4 bits, as § 1.14's
+`numeric_std_unsigned` did. The number check uses the target's bits only where the
+conversion widens to them.
+
+#### Review
+
+Plan, round 1 (Codex): taken: a single bit beside a vector would have fallen back to
+the older `unsigned(A) + L`, which Quartus Lite rejects, so it is written as a vector
+instead of being dropped; `use ieee.numeric_std.unsigned;` and `.signed` get no
+conversion; a subtype or array-element target is cast by its base or element type, and
+a type that is neither gets none; the § 1.5 cast is changed before the headline is
+built, not after; the comparison is rewritten in its exact span, with tests for
+parentheses and the rest of the condition; logical operations and shifts were measured
+(only `unsigned(B) and L` fails). Measured and taken from round 1's suggestion to
+qualify: `unsigned'(L & M)`, and a cast per calculation inside a concatenation, so
+neither steps aside. Not taken: `to_stdulogicvector` and the § 1.3 conversions of
+other values (not calculations, outside this change; see Not covered); an explanation
+without an example when numeric_std clashes (as before § 1.14); `(A + B) * C`, where
+the older § 1.5 fallback may lose a carry (as before, not changed here).
+
+Code, round 1 (Codex): the older widening advice wrote `resize(unsigned(A), 5) + L`:
+with a single bit beside a vector, and with numeric_std used only in part, it gives no
+Quick Fix now; a bit and a qualified concatenation no longer overlap (a concatenation
+with a calculation inside is not qualified); a calculated bit keeps its parentheses,
+and `'1'` is written `1`; `('0' & L)` counts two bits, so a 1-bit vector loses its
+Quick Fix instead of a run that would stop on the bits; a vector of the other type in a
+concatenation is cast; an array of a subtype is followed to its base; a word before the
+comparison keeps a space. Tests that checked the removed sentence (`convert instead`)
+check the conversion or the Quick Fix now; with `use ieee.std_logic_1164.std_ulogic_vector;`
+the fix is the § 1.5 conversion with the `std_ulogic_vector` cast, which compiles.
+
+Code, round 2 (Codex): a 1-bit vector beside a bit in a comparison kept the two-bit
+`('0' & L)`: the bits rule is in the calculation now, wherever it is; `U <= A + L;` and
+`A + L + U` still got the older Quick Fix with `+ L`, and `A + (B and L)` one with
+`unsigned(B and L)`: both are explained instead, with no Quick Fix; `(not B)` and
+`std_ulogic_vector(U)` beside the calculation are cast; a word after the rewrite keeps
+a space; numeric_std used in part stopped the advice on `not` and `and` too (it is only
+for arithmetic now), and let the older advice show a conversion; one analysis gives
+the advice and whether it is the only one.
+
+Code, round 3 (Codex): `not (B and L)` and `U and L` inside the calculation, and
+`B and C` of two vector types, still got a Quick Fix: every logical operation in a
+side is checked now, and both are explained; the older advice's Quick Fix kept
+`A + 16` into 4 bits, `A / 0` and `"000x"` (as before § 1.15): its explanation stays,
+its Quick Fix goes; `f(A + L)` got the argument's Quick Fix: the argument is checked
+first; the 1-bit advice said `('0' & L)`, which changes the result: it says
+`unsigned'(0 => L)` now; a bit in another condition than GHDL's was underlined; an
+architecture in a file of its own was said to use numeric_std in part.
+
+Code, round 4 (Codex): `(A + B) and L` still got a Quick Fix (a calculation counts
+as a vector in a logical operation now, and an `and` bounds the part at the caret only
+between conditions); `(not B) and C` and `B and std_logic_vector(U)` escaped the type
+check (followed through now); a `std_ulogic_vector` parameter got a `std_logic_vector`
+cast; in an argument, numeric_std in part and unsafe numbers were not checked; unsafe
+numbers kept the older headline, which showed the calculation with them: they are
+explained now; `'2'` was advised as `('0' & '2')`. Not changed: `to_integer(A + 1)`
+and `unsigned(A + 1)` get the older operand advice, `to_integer(unsigned(A)) + 1`
+inside the call, which neither compiler takes (as before § 1.15; a call around the
+calculation is not read here).
+
+Code, round 5 (Codex): `f(A + B + 16)` was not checked (the bits of a calculation
+beside a number are read now); a bit string in `C xor "1111"` hid the other type (it
+takes the type beside it); `not (L & M & L & M)` got an ambiguous cast; `'2'` kept the
+older Quick Fix (explained now); round 4's number check took `N <= A + 16;`'s Quick
+Fix and `U <= A mod 16;`'s, and looked at `B = "ZZZZ"` in another comparison: it is for
+an `unsigned` result, the calculation at the caret, and the sides that may not be
+longer; the 1-bit advice after `A(0 downto 0) + B(0 downto 0)` said `('0' & L)`.
+
+Code, round 6 (Codex): `f(A + U + 16)` was not checked (the bits of a `+` with an
+`unsigned` are read now); `D xor ('0' & B(2 downto 0))` hid its two types (followed
+through the concatenation); round 5's number check took the Quick Fix of `A + 16 = N`
+and `A + (16 / 2)`; `'2'` inside a concatenation and `"000X"` beside a vector got a
+Quick Fix (all of each side is checked, before the conversion); `'x'` was taken as a
+`std_logic` value.
+
+Code, round 7 (Codex): `D + "0000_0001"` got a Quick Fix, though only a bit string may
+have an `_` (it is explained now, with `B"0000_0001"` to write), and `B"000X"` passed
+round 6's check (each notation is checked with its own digits; this also takes round
+3's Quick Fix of `C + B"01XZ"`, whose `X` and `Z` are no number); `B xor (C sll 1)` hid
+its two types (a shift is of the type of its vector); `f(A * U + 256)` was not checked
+(a product's bits are numeric_std's rule for `*`, 8 here, so 256 is cut).
+
+Code, round 8 (Codex): `if D + 1 = "0000_0001"` got a Quick Fix (the other side of the
+comparison is checked too); `W <= (A + 16) & U` took the target's 8 bits for `16`,
+though a sum in a concatenation keeps its own 4 (only the calculations the conversion
+may widen, down from the value through calculations, take the target's bits);
+`C <= (D + 16) mod "1010"` lost HEAD's Quick Fix, `16` checked against the target's 4
+bits (a number is checked against the larger of the target's bits and those beside
+it); `f(A + (U sll 1) + 16)` and `f(A + (not U) + 16)` were not checked (a shift, a
+`not` and a logical operation keep their vector's bits).
+
+Code, round 9 (Codex): `if not (D + 1 = "0000_0001")` skipped round 8's check, and
+`if not (A + 16 = N)` lost HEAD's Quick Fix (a `not` of a condition is read through,
+like `and`); `D <= (A + 16) * 2` took the target's bits for `16` (only the operators
+`valueRewrite.ts` widens the operands of pass the target's bits down; the value's own
+product keeps the older advice, which says how numeric_std cuts its number);
+`A + ('0' & U) + 32` and `f(A + (U & U) + 256)` were not checked (a concatenation has
+its sides' bits, a single bit one); `A + (B(3 downto 1) & 'X')` got a Quick Fix (a
+`std_logic` bit other than `'0'` and `'1'` is no number either).
+
+Code, round 10 (Codex): `if rising_edge(L) and A + 16 = N` lost HEAD's Quick Fix and
+`... and D + 1 = "0000_0001"` got one (`rising_edge` and `falling_edge` are conditions);
+`if not (A + U + 16 = 0)` skipped the width check (only an `integer` object, not a
+written number, makes the comparison one of integers); `C <= (A(1 downto 0) + 1) & (not
+(L & M))` fell back to the older `to_integer` rewrite, which does not compile (the
+advice says to give the bits a signal of their own, after which the conversion compiles;
+a qualified `std_logic_vector'(L & M)` is not offered, as the parser does not read it);
+`f(A + 'X')` was advised as `('0' & 'X')` (the number check comes first in an argument
+too). `S5 <= A + 16 + ('0' & B);` is under *Not changed*.
+
+Code, round 11 (Codex): `if A + 16 > 20` lost HEAD's Quick Fix, and `if A + U + 16 = N`
+skipped the width check (a comparison with an `integer`, a written number too,
+calculates with integers unless an `unsigned` or `signed` is in it, which keeps it an
+`unsigned`); `C <= A + K + 16` with `K` a `natural` hid the sum's 4 bits (a named
+number has no bits of its own); `if A(1 downto 0) + 1 = not (L & M)` got the older
+`to_integer` rewrite (the other side of a comparison is checked for bits of no one
+type too); `C <= 16 / A` was said to cut 16 to 0, though GHDL 6's `numeric_std`
+divides the whole number and cuts the quotient (said so now); `A1 + U1 + L` with 1-bit
+`A1` and `U1` was advised `('0' & L)`, which gives the sum two bits (the bits of the
+sum beside the bit are read too: `unsigned'(0 => L)`).
+
+Code, round 12 (Codex): `if A + 16 > U` lost HEAD's Quick Fix (an `integer` compares
+with an `unsigned` too: only an `unsigned` or `signed` in the calculation keeps it one);
+`if A(1 downto 0) + STEP = not (L & M)` got the older `to_integer` rewrite (bits of no
+one type are looked for where the conversion does not read the calculation too), and
+`C <= A + (not (L & M))` got no advice (an operand of a calculation that inverts bits
+of no one type is explained; a bare `L & M` is still written `unsigned'(L & M)`);
+`if T + L + M = 0` with a 1-bit `T` was advised `('0' & M)` (a single bit in `+` or
+`-` has no bits of its own); `C <= 16 rem A` was said to cut 16 to 0, where GHDL 6's
+`numeric_std` stops the run (said so now).
+
+Code, round 13 (Codex): round 12's check took the padded sum of `SUM <= ('0' & A) +
+('0' & B) + 1` for bits of no one type (only a `not` or a logical operation of such
+bits is one now), and looked into another condition than the caret's (`if A + 1 = N
+and B + (not (L & M)) = 0`: the part at the caret only); `if A + 16 > N + 1` and
+`if 16 rem A = N + 1` lost the conversion to integers (the side of the caret and the
+other, a calculation too, are told apart); `f(A + (not (L & M)))` got no advice (the
+explanation is given in an argument too).
+
+Code, round 14 (Codex): `if S5 + 1 = ('0' & U)` lost its Quick Fix (bits of no one
+type are only single bits and bits written alone, not `'0' & U`); `if A - 16 = -1`
+lost the conversion to integers (`-1` and `(-1)` are numbers); `if A + 1 = U + 16`
+checked no side (the caret's side is calculated with integers, the other keeps its
+type, so its `16` is said to be cut); `f((A(1 downto 0) + 1) & (not (L & M)))` got a
+Quick Fix that joins an integer with bits (bits of no one type concatenated with the
+calculation are explained instead).
+
+Code, round 15 (Codex): `f((A(1 downto 0) + 1) & (L & M))` still got that Quick Fix
+(a concatenation in parentheses is one part of the one around it); `if A - 16 = -N`,
+`abs N` and `-(N + 1)` lost the conversion to integers (a sign or `abs` keeps the type
+it is in front of); `if A(1 downto 0) + 1 = (L & M) sll 1` got a Quick Fix that leaves
+the right side of no one type (a shift is read by the bits it shifts).
+
+Code, round 16 (Codex): following round 15's advice for `f((A(1 downto 0) + 1) & (L &
+M))`, a signal `bits` for `L & M`, still left a Quick Fix that joins an `integer` with
+bits, as did `f((A + 1) & B)` and another pair of parentheses: in an argument, a
+calculation joined with `&` is now given a signal of its own (`sum <= A(1 downto 0) +
+1;`), whose assignment the conversion then reads; `if A - 16 = -N - 1` lost the
+conversion to integers (a calculation of numbers, signs and `abs` included, is one);
+`not ((L & M) sll 1)` hid its bits of no one type (a `not` is read through as a shift is).
+
+Code, round 17 (Codex): round 16's rule took away the Quick Fix of `f('0' & (A + 1))`
+for an `unsigned` parameter, whose conversion is `unsigned(A) + 1`, and missed `D <=
+(not (A + 1)) & C`, whose Quick Fix wrote `not (to_integer(unsigned(A)) + 1)`. The rule
+is gone: the Quick Fix itself is read now (`withoutIntegerAmongBits`, for every advice of
+the operator rule, in a value and an argument alike). Where the value it leaves has a
+calculation with `to_integer` taken by `&`, `not`, a logical operator or a shift, the
+advice gives the calculation a signal of its own instead, with no Quick Fix. `if A + U =
+"00" & L & M` lost its Quick Fix (an `unsigned` in the calculation types the bits);
+`T <= T + ((L & M) sll 1)` got no advice (a shifted operand is read as an inverted one is).
+
+Code, round 18 (Codex): the check of round 17 took `(A + U + to_integer(unsigned(B)))
+srl 1` for an `integer` (only the calculation the Quick Fix changed is read now, and
+only one with no `unsigned` or `signed` in it is an `integer`); `if A + 1 = T & (not (L
+& M))` and `T & ((L & M) sll 1)` got a Quick Fix that compares an `integer` with bits (a
+comparison of the changed calculation with bits of no number type is withheld too, with
+the advice to give those bits a signal of their own); `if A + U + ((L & M) sll 1) = 0`
+and `not (L & M)` lost their Quick Fix (an `unsigned` in the calculation types the bits).
+
+Code, round 19 (Codex): `if A + STEP = not B` and `A + STEP = "0001"` got a Quick Fix
+that compares an `integer` with a vector (a comparison with any vector of bits is read
+now: the advice says to convert it too, `to_integer(unsigned(not B))`, to write bits as
+written as their number, `1`, or, for bits of no one type, to give them a signal; GHDL
+and Quartus Prime Lite compile `to_integer(unsigned(T & (not (L & M))))`, but Quartus
+finds no `&` for `T & ((L & M) sll 1)` converted, Error 10327, so shifted bits of no one
+type get the signal); `if is_zero(B) and A + 16 = N` checked both conditions (a call of
+no known type beside the caret's comparison may be a `boolean`); `if A + (not (L & M)) +
+U = 0` got only an underline (an `unsigned` types the bits only beside them).
+
+Code, round 20 (Codex): round 19's texts wrote conversions that do not compile or do
+not fit: `to_integer(unsigned('1'))`, `to_integer(unsigned(not "0000"))`, `4294967295`
+for `x"FFFFFFFF"` (past `integer`), and `=` for `<`. They are one text now, which writes
+no conversion: the other side is bits, which the comparison (by its own operator) of an
+`integer` does not take, so it must be a number or an `unsigned`; bits of no one type,
+shifted ones too, still get a signal of their own. `if not is_zero(B) and A + 16 = N`
+checked both conditions (a call that may be a `boolean` is read through `not` and `and`).
+
+Code, round 21 (Codex): `U <= A + L` advised `('0' & L)` alone, which still fails beside
+`A`, a `std_ulogic_vector` (the advice writes the whole operation now, `unsigned(A) +
+('0' & L)`; compiled in GHDL and Quartus Prime Lite, as `unsigned(A(0 downto 0)) +
+unsigned'(0 => L)`); a function of the file is read by the type it returns: `if A + 1 =
+double(B)`, a `std_ulogic_vector`, gets no Quick Fix, and `if A + 16 < limit(B)`, a
+`natural`, keeps the conversion to integers.
+
+Code, round 22 (Codex): the bit advice wrote too little: `U <= A + B + L` advised
+`('0' & L)` beside a sum still of vectors of bits, `T + L + M` left `L` a bit, and `f(A
++ M)` gave an `unsigned` to a `std_ulogic_vector` parameter. It writes the operation
+around the bit now, every bit and every `std_(u)logic_vector` in it converted, cast to
+the target's or parameter's vector type when it is all the value: `unsigned(A) +
+unsigned(B) + ('0' & L)`, `unsigned(T) + unsigned'(0 => L) + unsigned'(0 => M)`,
+`f(std_ulogic_vector(unsigned(A) + ('0' & M)))` (each compiled in GHDL and Quartus Prime
+Lite, VHDL-1993 and 2008). A function's return type is read past a parameter list with
+`;` and through a subtype (`word_t`), and a call's `unsigned` result types the bits it is
+in (`not val(B)`).
+
+Code, round 23 (Codex): round 22's rewrite read the leaves, so it wrote `(0 &
+unsigned(A))` into a concatenation, `(not ('0' & L))` (3 for `not L` of `'0'`), and left
+`twice(B)` and an operand after the bit, `A + L + B`, as they were. It reads the
+operands of the arithmetic around the bit now, each whole: `unsigned('0' & A) + ('0' &
+L)`, `unsigned(A) + ('0' & (not L)) + ('0' & M)`, `unsigned(A) + unsigned(twice(B)) +
+('0' & L)`, `std_ulogic_vector(unsigned(A) + ('0' & M) + unsigned(B))` (each compiled in
+GHDL and Quartus Prime Lite, VHDL-1993 and 2008). `(val(B) & '0')`, a concatenation with
+an `unsigned` result, compares with an `integer`; a function declared in a comment is not
+read.
+
+Code, round 24 (Codex): the rewrite written out since round 21 was still short where
+its result goes: a wider target (`U5 <= A + B + L` needs `resize`), a logical operation
+around it (`(A + L) xor B`), an integer target (`N <= A + L`). Its length and type depend
+on all around it, which is the conversion's work, and the conversion cannot read a
+qualified `unsigned'(…)` to take over. So the bit advice no longer writes the operation:
+it says to write each bit in the calculation as a vector (`('0' & L)`, `unsigned'(0 =>
+L)` beside one bit), each vector of bits as an `unsigned` (`unsigned(A)`, the first one
+named), and to convert the result to the type it goes to. A function's return type is
+read where a vector's is (`twice(B) + L`, `(not twice(B)) + L`, `parity(B)`, a bit, `val(B)
++ L`, an `unsigned`), and an `unsigned` result in the calculation keeps it one (`A + 1 +
+val(B) = "0000"`).
+
+Code, round 25 (Codex): a target wider than the vectors needs them widened before the
+sum, or the carry is lost: `W <= A + B + L`, `W` of 5 bits, is advised `resize(unsigned(A),
+5)`. A function's return type gives its bits too (`return nibble`, `unsigned(3 downto
+0)`: 4), so a number too large for them withholds the Quick Fix (`num(B) + 16`) and a bit
+beside a 1-bit result is written `unsigned'(0 => L)` (`low(A) + L`); a function that
+returns a `std_logic` is a bit (`U + parity(B)`, `A + parity(B)`). Each advised form
+compiled in GHDL and Quartus Prime Lite, VHDL-1993 and 2008.
+
+Code, round 26 (Codex): `resize` is advised only for a sum or a difference that is all
+the value: a product has the bits of both (`D <= A * B + L`, `unsigned(A)`), and `(A + L)
+& M` its own; a parameter's bits count as a target's (`g(A + B + M)`, `g` of a 5-bit
+`wide_t`: `resize(unsigned(A), 5)`). A function's bit is one through `not` and a logical
+operation (`U + (not parity(B))`, `U + (L xor parity(B))`), and through a subtype of
+`std_logic` (`return flag_t`); a function's `natural` is a number, so `U + limit(B) + 16`
+keeps `U`'s 4 bits and withholds the Quick Fix.
+
+Code, round 27 (Codex): the sum `resize` reads is that of the arithmetic, its operands
+whole: `V <= A + B + (not L)` and `A + (not B) + '1'` are sums, `resize(unsigned(A), 5)`.
+A conversion written like a call gives the type it names: `std_logic(B(0))` is a bit,
+`integer(N)` a number (the Quick Fix of `A + 16 = integer(N)` stays). A calculation of
+numbers is one (`U + lim(B) * 2 + 16` keeps 4 bits), and a function's `unsigned` gives
+compared bits their type (`A + 1 + val(B) = "000" & L`).
+
+Code, round 28 (Codex): where the conversion cannot widen a sum beside a bit, and says
+only that the bits differ, the bit's advice is given: `W <= A + B + (not L)`, `W` a 5-bit
+`std_ulogic_vector`, `resize(unsigned(A), 5)`; `2 * N`, a number, is an operand of the
+sum. An `unsigned` makes a calculation an `unsigned` beside a concatenation (`A + 16 = V
++ ('0' & L)` keeps the Quick Fix); a conversion to a subtype gives its type (`word_t(U)`,
+`count_t(N)`); `abs` of a number is one; a name that is no object may be a function
+without parameters (`zero_word`).
+
+Code, round 29 (Codex): the bit's advice replaces the conversion's only where it says how
+to get the result's bits (`resize`, or numbers); `C <= S5 + L`, `C` of 4 bits, keeps the
+note that they differ. A result that goes to an `integer` is calculated with numbers, or
+the carry is lost: `N <= A + L` is advised `to_integer(unsigned'(0 => L))` and
+`to_integer(unsigned(A))` (compiled in GHDL and Quartus Prime Lite, 1993 and 2008). `2 *
+N + L` is no vector beside a bit; `flag_t(L)`, a conversion to a subtype of `std_logic`,
+is a bit; a written `'1'` is advised as the number `1`, not as a vector.
+
+Code, round 30 (Codex): `resize` is advised only where each vector of the sum is narrower
+than the result: `S5 <= A + D + L`, `D` of 8 bits, keeps the note that the bits differ,
+whichever comes first. Bits of no one type are qualified for a number,
+`to_integer(unsigned'(SW(1) & SW(0)))`; the advice is on a bit that needs its conversion,
+`L` of `A + L + '1'`, and adds "Write `'1'` as the number `1`."; `(not L)` is a bit, not a
+vector; a sum in a concatenation, `N <= (A + L) & M`, is not calculated with numbers.
+Each advised form compiled in GHDL and Quartus Prime Lite, VHDL-1993 and 2008.
+
+Code, round 31 (Codex): a vector as wide as the result leaves the narrower ones to be
+widened (`S5 <= A + L + C5`, `resize(unsigned(A), 5)`); the integer advice says to write
+each bit as a number (`N <= A + L + M`), and a concatenation of vectors of two types has
+each converted, `to_integer(unsigned(A) & unsigned(C))`. Compiled in GHDL and Quartus
+Prime Lite, VHDL-1993 and 2008.
+
+Code, round 32 (Codex): a sum to widen is written out, being all the value and its bits
+known, each operand as wide as the result: `V <= U + L + W` is advised `resize(U, 5) +
+('0' & L) + unsigned(W)`, an `unsigned` resized as a vector of bits is. A concatenation of
+vectors of two types, under `not` too, has each converted: `(unsigned(A) & unsigned(C))
++ ('0' & L)`, `to_integer(not (unsigned(A) & unsigned(C)))`; `not(A)` keeps a space, `not
+unsigned(A)`. Compiled in GHDL and Quartus Prime Lite, VHDL-1993 and 2008.
+
+Code, round 33 (Codex): the widened sum is written out only of operands written out
+whole, names, calls, slices, concatenations and `not` of them, bits and numbers; an
+operand calculated in itself (`(A xor C) + L`, `((A + 1) and B) + L`, `(not (A + L)) +
+M`) the advice leaves the student to widen: "each other operand as an `unsigned` of 5
+bits, with `resize`". The Quick Fix casts the other vector in a concatenation under `not`,
+`not (B & std_ulogic_vector(C))` (compiled in GHDL and Quartus Prime Lite, 1993 and 2008);
+`not B` is cast whole, as before.
+
+Code, round 34 (Codex): a calculation of numbers is one operand of the sum, `(N - 1)`, and
+one that may be below 0 is noted after the widened sum, as after the conversion
+(`negativeNextToUnsigned`, `mayBeNegative` of valueRewrite.ts). A logical operation of
+vectors of two types has each converted for a number, `to_integer(unsigned(A) xor
+unsigned(C))`, and the Quick Fix casts the other vector in a concatenation under a
+logical operator, `(B & std_ulogic_vector(C)) and "11110000"` (both compiled in GHDL and
+Quartus Prime Lite, 1993 and 2008).
+
+Code, round 35 (Codex): the widened sum keeps an operand's parentheses as written,
+`- (N + 1)` and `+ ('0' & U)`, for `+`, `-` and `&` take their operands in turn. The note
+on a number that may be below 0 follows the bit's advice beside a sum of the same bits
+too (`U <= A + L + (N - 1)`). The Quick Fix descends into a concatenation under a logical
+operator or `not` only where it has a vector of the cast's type, so `('0' & B(2 downto 0))
+and A` is cast whole. Compiled in GHDL and Quartus Prime Lite, VHDL-1993 and 2008.
+
+Code, round 36 (Codex): a sum with a bit compared with a number is calculated with numbers
+where a written number does not fit in its vectors' bits: `A + L + 16 = 20` (`A(0 downto
+0) + L = 0` keeps its one bit, and the vector advice). The note on a number below 0
+follows the wider-sum fallback too, and not `to_integer(U)` or a function's `natural`;
+`to_integer(val(B))` is a number, so its Quick Fix stays. Where the Quick Fix converts in
+a concatenation under a logical operator, it casts the operation's other operands too:
+`(std_logic_vector(B(3 downto 2)) & C(1 downto 0)) xor std_logic_vector(A)`. Compiled in
+GHDL and Quartus Prime Lite, VHDL-1993 and 2008.
+
+Code, round 37 (Codex): a sum compared with an `unsigned` is calculated with numbers too
+where a written number is cut (`A + L + 16 = V`); the wider-sum fallback says to resize
+each vector, "a number as it is". `resize(val(B), 5)` has the type of what it is given,
+and `to_unsigned`, `to_signed` theirs, so their Quick Fix stays. The Quick Fix follows
+nested logical operations to a concatenation in them: `not ((std_logic_vector(B) & C) xor
+D)`. Compiled in GHDL and Quartus Prime Lite, VHDL-1993 and 2008.
+
+Code, round 38 (Codex): the wider-sum fallback is on each bit, with the note on a written
+`'1'`; arithmetic in parentheses with no vector of its own (`A + L + (M + 3)`, whose
+`('0' & M) + 3` has 2 bits) is not written out. `resize(sum2(A, B), 5)` reads its first
+argument past the comma in it. A shift of a vector of bits beside the calculation, `(A +
+1) & ((X & Y) srl 1)`, gets no Quick Fix: Quartus Prime Lite has no `srl` of a
+`std_logic_vector`, cast or not (measured, Error 10327, VHDL-1993 and 2008); one in the
+calculation, `C + (C srl SHIFT)`, is of its `unsigned` and keeps it.
+
+Simplified, after round 38: the rounds from 21 on had added a reader of the file's own
+function return types (`returnedType`, `resizedType`, `LIBRARY_RETURNS`,
+`bareFunctionName` and others), a written-out widened sum for a bit (`widenedSum`, with
+its rules for simple operands, parentheses and nested arithmetic), a note on numbers
+that may be below 0, and a Quick Fix that converted inside `not`, logical operations
+and shifts. Each round mostly found a case the previous round's patch missed. All four
+are gone: a call the advice cannot type gets no advice; the bit advice is one
+instruction, with a `resize` example of a narrower vector; a concatenation under
+`not`, a logical operator or a shift beside the calculation gets no Quick Fix. Lost on
+purpose: the Quick Fix for a calculation compared with a function that returns a
+`natural` or an `unsigned`, and the cast inside `not (B & C)`. Round 39's findings were
+against the removed code or are listed under Not covered, except the wording of a
+written `'1'` in the wider-target advice, which now says "write it as the number `1`".
+Measured: `resize(unsigned(A) xor unsigned(C), 5) + ('0' & L)`, `resize((unsigned(A) +
+1) and unsigned(B), 5) + ('0' & L)`, `resize(unsigned(A), 5) + 1` and
+`resize(unsigned(A), 5) + ('0' & L) + 1` compile with GHDL and Quartus Lite 1993 and 2008.
+
+Code, round 40 (Codex, with the review scoped to code a beginner writes): an
+underscore that no bit string may have (`"00__01"`, `"_0001"`, `"0001_"`) is advised
+to be left out (`"0001"`), not given a `B`, which would still not compile.
+
 ## 2. How the advice is found
 
 Three pure modules read what advice needs from the source, by pattern, and give up
@@ -804,6 +1655,9 @@ Three pure modules read what advice needs from the source, by pattern, and give 
 - **`operationTypes.ts`**: the type and number of bits of each node, from § 1.3's rules.
 - **`operandAdvice.ts`**: the operation at GHDL's column anywhere on a line, and one
   of its sides written as the other's type (§ 1.8).
+- **`logicWidthAdvice.ts`**: a value of logical operators that is a vector where a single
+  bit is needed, or the other way round, and one bit of each vector in it, for an
+  example (§ 1.13).
 - **`valueRewrite.ts`**: the conversions written into a value. It works out the type of
   the result again, and returns nothing when that is not the type the target needs.
 

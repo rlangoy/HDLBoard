@@ -275,7 +275,7 @@ const EXPECTED: Readonly<Record<string, Outcome | undefined>> = {
   },
   vector_plus: {
     line: 11,
-    headline: "`sw` is a `std_logic_vector`, which has no `+` — calculate with `unsigned`: `std_logic_vector(unsigned(sw) + 1)`.",
+    headline: "`sw` is of type `std_logic_vector`, which has no `+` — calculate with `unsigned` from `numeric_std`: `std_logic_vector(unsigned(sw) + 1)`.",
     underlined: "sw + 1",
   },
   bit_vector_plus: {
@@ -444,6 +444,27 @@ const EXPECTED: Readonly<Record<string, Outcome | undefined>> = {
   operand_length_function: {
     line: 16,
     headline: "The two sides of `and` in this statement (or in a function it calls) have different numbers of bits — `and` works bit by bit, so both sides need the same number of bits.",
+  },
+  // VHDL-2008 allows `SW and SW(1)`, a vector: GHDL finds no `not` that gives one bit (§ 1.13).
+  not_of_vector_and_bits: {
+    line: 14,
+    headline: "`SW` is a vector, so `NOT ( SW and SW(1) and SW(0) )` is one too, but `LEDR(0)` is a single bit — pick one bit of `SW`, for example `NOT ( SW(2) and SW(1) and SW(0) )`.",
+    underlined: "SW",
+  },
+  not_of_vector: {
+    line: 14,
+    headline: "`SW` is a vector, so `NOT SW` is one too, but `LEDR(0)` is a single bit — pick one bit of `SW`, for example `NOT SW(0)`, or give all of `LEDR` the value: `LEDR <= NOT SW;`.",
+    underlined: "SW",
+  },
+  vector_equals_bit: {
+    line: 14,
+    headline: "`SW` is a vector, but `'1'` is a single bit — compare one bit of `SW`, for example `SW(0) = '1'`.",
+    underlined: "SW = '1'",
+  },
+  logical_vector_condition: {
+    line: 14,
+    headline: "`SW and SW(9)` is a `std_logic_vector`, not a condition — compare it, for example `when (SW and SW(9)) /= \"0000000000\"`, or test one bit: `when (SW(0) and SW(9)) = '1'`.",
+    underlined: "SW and SW(9)",
   },
 };
 
