@@ -27,6 +27,7 @@ import {
   assignmentOn,
   codeShape,
   isRangeText,
+  lowestBits,
   namedParts,
   namesIn,
   returnValueOn,
@@ -346,6 +347,20 @@ function fittedAdvice(vector: VectorAssignment, check: FailedCheck): Advice | un
 }
 
 /**
+ * A value that is too short and cannot be made longer, such as `"0001"`: a note that bits of
+ * the target can be selected. Not for one of several values, as the others need all the bits,
+ * nor for a value that goes on to the next line, whose bits are not all counted.
+ */
+function selectBitsAdvice(vector: VectorAssignment, check: FailedCheck, mismatch: string): Advice | undefined {
+  const { assignment, targetBits, valueBits = 0 } = vector;
+  const target = assignment.target.text;
+  const isWholeValue = assignment.isOnlyValue && assignment.isComplete;
+  const isShorter = valueBits > 0 && valueBits < targetBits;
+  const example = isWholeValue && isShorter ? lowestBits(target, valueBits, check) : undefined;
+  return example === undefined ? undefined : lengthAdvice(vector, check, `${mismatch} ${rangeText.selectBits(target, example)}`);
+}
+
+/**
  * A certain mismatch on the line. GHDL evaluates a slice before it compares
  * widths, so the mismatch is the failed check only when every slice on the line
  * is certainly inside its vector. A slice that certainly failed is left to the
@@ -373,7 +388,8 @@ const knownLengthMismatch: CheckRule = (check) => {
   if (vector?.valueBits === undefined || vector.valueBits === vector.targetBits) return undefined;
   const { assignment, targetBits, valueBits } = vector;
   const mismatch = rangeText.lengthMismatch(assignment.target.text, targetBits, assignment.value.text, valueBits);
-  return besideSlices({ plain: lengthAdvice(vector, check, mismatch), fitted: fittedAdvice(vector, check) }, check);
+  const fitted = fittedAdvice(vector, check) ?? selectBitsAdvice(vector, check, mismatch);
+  return besideSlices({ plain: lengthAdvice(vector, check, mismatch), fitted }, check);
 };
 
 /** The value's width is not known: the target's is, and the student can count. */

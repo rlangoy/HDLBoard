@@ -324,6 +324,42 @@ describe('a run that stops at a line with several values', () => {
   });
 });
 
+describe('a value that is too short and has no Quick Fix', () => {
+  const NOTE = 'To assign only some bits of';
+
+  test('the headline says that bits of the target can be selected', () => {
+    expect(runAdvice('LEDR <= "0001";').headline).toBe(
+      '`LEDR` has 10 bits but `"0001"` has 4 bits — both sides of an assignment need the same number of bits. ' +
+        'To assign only some bits of `LEDR`, select them, for example `LEDR(3 downto 0)`.',
+    );
+  });
+
+  test.each([
+    ['an ascending target', 'up <= "01";', '`up(4 to 5)`'],
+    ['a slice', 'LEDR(9 downto 2) <= "0001";', '`LEDR(5 downto 2)`'],
+    ['one bit', 'LEDR <= "1";', '`LEDR(0 downto 0)`'],
+  ])('the example has as many bits as the value: %s', (_, statement, example) => {
+    expect(runAdvice(statement).headline).toContain(`for example ${example}.`);
+  });
+
+  test("GHDL's warning has the words of the run that stops there", () => {
+    expect(warningAdvice('LEDR <= "0001";', '"0001"').headline).toBe(runAdvice('LEDR <= "0001";').headline);
+  });
+
+  test.each([
+    ['a value with too many bits', 'plain <= "0001";'],
+    ['a value without bits', 'LEDR <= "";'],
+    ['one of several values', `LEDR <= "0001" when SW(0) = '1' else SW;`],
+    ['a value with a Quick Fix', 'total <= count;'],
+  ])('%s gets no such note', (_, statement) => {
+    expect(runAdvice(statement).headline).not.toContain(NOTE);
+  });
+
+  test('a value that goes on to the next line gets no such note', () => {
+    expect(runAdvice('LEDR <= "0001"', { after: ['  & "01";'] }).headline).not.toContain(NOTE);
+  });
+});
+
 describe('no Quick Fix', () => {
   test.each([
     ['a value whose number of bits is not known', 'LEDR <= sized;'],

@@ -346,6 +346,8 @@ export const rangeText = {
   },
   lengthMismatch: (target: string, targetBits: number, value: string, valueBits: number): string =>
     `${code(target)} has ${bitCount(targetBits)} but ${code(value)} has ${bitCount(valueBits)} — both sides of an assignment need the same number of bits.`,
+  /** After `lengthMismatch`, when the target is the longer one: a reminder that it can be sliced, not which bits are meant. */
+  selectBits: (target: string, slice: string): string => `To assign only some bits of ${code(target)}, select them, for example ${code(slice)}.`,
   /** As `lengthMismatch`, with one way to make the value fit: which bits go where is the student's to decide. */
   fittedLength: (fit: FittedLength): string => {
     const mismatch = rangeText.lengthMismatch(fit.target, fit.targetBits, fit.value, fit.valueBits);
