@@ -626,6 +626,11 @@ until the design ran. Now all 71 can.
   6. Zeros in front, when the file uses `std_logic_arith`.
 - **The message says what happens to the bits**: *"the other 7 bits are left out"*, *"the 7
   bits on the left become 0"*, *"copies of the sign bit, so the number stays the same"*.
+- **A shorter value without a Quick Fix** (2026-12-20, `selectBitsAdvice` in
+  `rangeAdvice.ts`): `SW <= "0001";` gets a short note after the numbers of bits: *"To
+  assign only some bits of `SW`, select them, for example `SW(3 downto 0)`."* The example
+  has as many bits as the value. Which bits are meant is not guessed. One of several values
+  (`when … else`) gets no note: the others need all the bits.
 - **One step or two** (`isAssignedAtStart` in `typeAdvice.ts`). The type first and the bits
   after the next run (§ 1.9) holds for all conversions now, but only for the one value of
   a concurrent statement: the next run is then sure to stop there. In a process, or for
