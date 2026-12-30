@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { movedCursor } from './gridKeys';
-import { commandOf, isWrongCharacter } from './keyCommands';
+import { commandOf, isComposed, isWrongCharacter } from './keyCommands';
 
 /** 20 bytes: rows 0-7, 8-15 and 16-19. */
 const from = (cursor: number, key: string, ctrl = false) => movedCursor({ key, ctrl }, { cursor, size: 20, pageRows: 2 });
@@ -24,10 +24,26 @@ describe('movedCursor', () => {
 });
 
 test('commandOf knows the editing keys', () => {
-  const press = (key: string, ctrl = false, shift = false) => commandOf({ key, ctrl, shift });
+  const press = (key: string, ctrl = false, shift = false) => commandOf({ key, ctrl, shift }, 'hex');
   expect([press('Delete'), press('Escape'), press('z', true), press('Z', true, true), press('y', true), press('a', true)])
     .toEqual(['clear', 'cancel', 'undo', 'redo', 'redo', 'selectAll']);
   expect([press('z'), press('s', true)]).toEqual([undefined, undefined]);
+});
+
+test('Backspace takes back a character in the ASCII column, and clears the byte in the other', () => {
+  const backspace = { key: 'Backspace', ctrl: false, shift: false };
+  expect([commandOf(backspace, 'ascii'), commandOf(backspace, 'hex')]).toEqual(['eraseBack', 'clear']);
+});
+
+test('signs written with AltGr or Option are typed, menu keys are not', () => {
+  expect(isComposed('{', { alt: true, ctrl: true, meta: false, altGraph: true })).toBe(true);
+  expect(isComposed('{', { alt: true, ctrl: false, meta: false, altGraph: false })).toBe(true);
+  expect(isComposed('Dead', { alt: true, ctrl: true, meta: false, altGraph: true })).toBe(true);
+  expect(isComposed('Dead', { alt: true, ctrl: false, meta: false, altGraph: false })).toBe(true);
+  expect(isComposed('Delete', { alt: true, ctrl: true, meta: false, altGraph: true })).toBe(false);
+  expect(isComposed('{', { alt: true, ctrl: false, meta: true, altGraph: false })).toBe(false);
+  expect(isComposed('f', { alt: true, ctrl: false, meta: false, altGraph: false })).toBe(false);
+  expect(isComposed('{', { alt: false, ctrl: false, meta: false, altGraph: false })).toBe(false);
 });
 
 test('only a character that writes nothing gets the hint', () => {

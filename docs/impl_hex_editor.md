@@ -27,7 +27,13 @@ Open and Save buttons: Upload File and Save project do that for every file.
 
 ## 2. The editor
 
-- Eight bytes to a row: address, bytes, characters (read-only).
+- Eight bytes to a row: address, bytes, characters.
+- The ASCII column is edited too, for text such as a UART message. Click a character and type: each key writes
+  one byte. The column that is typed in has the framed cursor; the other marks the same byte. Ctrl+Space
+  switches column. Backspace takes back the last character. Copy and paste are text there: `41` pastes as `34 31`.
+  A character outside ASCII (`æ`) is refused, and bytes that are not text are not copied as dots.
+  After a key that waits for a letter (`^`, `~`, `´` on a Norwegian keyboard) the browser does not tell which
+  character is meant, so nothing is written and the editor gives the hex bytes to type.
 - Click a byte and type. Two digits overwrite it and move on; Enter accepts a single digit; Escape
   cancels it. A character that is no hex digit is explained, not ignored.
 - Shift or dragging selects. Ctrl+C copies hex text. Ctrl+V overwrites from the selection on, and
@@ -84,8 +90,7 @@ The VHDL function is short enough to read because a run sends one byte per line 
 ## 6. Limits
 
 65,536 bytes: GHDL 6.0.0 on Windows loads that in about 4 s with `load_hex` and 0.3 s as a package.
-Not in this version: insert and delete in the middle, find, 16- and 32-bit words, `.mif`, editable
-characters, and the memory's contents during a run.
+Not in this version: insert and delete in the middle, find, 16- and 32-bit words, `.mif`, and the memory's contents during a run.
 
 ## 7. Example and tests
 
@@ -108,6 +113,9 @@ and runs it in GHDL and Icarus. Quartus has not been run on it.
   RUN (older, own session only), and a check result that stays until the next Start after a byte changes.
 - Code, round 2 (Codex): typing starts at the selection's first byte, like paste; Intel HEX records that
   disagree are refused; a rename in case only keeps the package; comments and messages name no missing file.
+- ASCII column (Codex): Backspace after the last byte takes back that byte; keys that wait for a letter;
+  AltGr only for characters; the column typed in is scrolled into view; copied text also carries its exact
+  bytes, since the clipboard may change line breaks.
 - Chrome: `useScrollMetrics` stopped listening in development (StrictMode), which left the grid blank after a scroll;
   the *out of date* line moved below the grid, where it does not move the bytes; Enter in Size
   no longer answers the question it opens.

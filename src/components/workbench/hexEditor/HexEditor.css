@@ -127,7 +127,7 @@
 .wb-hexgrid__body {
   position: relative;
   flex: 1;
-  min-width: 430px;
+  min-width: 458px;
   min-height: 0;
 }
 
@@ -154,7 +154,7 @@
 .wb-hexgrid__row.is-header {
   position: relative;
   flex: none;
-  min-width: 416px;
+  min-width: 444px;
   border-bottom: 1px solid var(--wb-border);
   background: var(--wb-sidebar-bg);
   color: var(--wb-text-muted);
@@ -185,13 +185,16 @@
   /* Placed, not in the flow: a short last row has fewer bytes before it. */
   position: absolute;
   left: 344px;
+  width: 96px;
   white-space: pre;
 }
 
 .wb-hexgrid__character {
   display: inline-block;
-  width: 1ch;
-  cursor: pointer;
+  width: 12px;
+  border-radius: 3px;
+  text-align: center;
+  cursor: text;
 }
 
 [data-address]:hover {
@@ -203,7 +206,8 @@
   color: var(--wb-accent-ink);
 }
 
-.wb-hexgrid__byte.is-cursor {
+.wb-hexgrid.is-text .wb-hexgrid__character.is-cursor,
+.wb-hexgrid:not(.is-text) .wb-hexgrid__byte.is-cursor {
   box-shadow: inset 0 0 0 2px var(--wb-accent);
   font-weight: 700;
 }

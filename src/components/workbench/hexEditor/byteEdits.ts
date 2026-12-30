@@ -54,15 +54,17 @@ export function selectedHex(bytes: Uint8Array, selection: Selection): string {
 
 export type Paste = { readonly ok: true; readonly values: readonly number[] } | { readonly ok: false; readonly reason: string };
 
-/** What pasting `text` at `at` writes, or why nothing is pasted: a paste goes in whole or not at all. */
+/** `values` as a paste at `at`, refused when they do not all fit: a paste goes in whole or not at all. */
+export function fittedPaste(values: readonly number[], at: number, size: number): Paste {
+  const room = size - at;
+  if (values.length <= room) return { ok: true, values };
+  return { ok: false, reason: `Nothing was pasted: ${values.length} bytes do not fit in the ${room} from here to the end. Make Size larger first.` };
+}
+
+/** What pasting the hex `text` at `at` writes, or why nothing is pasted. */
 export function pasteOf(text: string, at: number, size: number): Paste {
   const parsed = parseHex(text);
-  if (!parsed.ok) return { ok: false, reason: `Nothing was pasted: ${parsed.error}` };
-  const room = size - at;
-  if (parsed.bytes.length > room) {
-    return { ok: false, reason: `Nothing was pasted: ${parsed.bytes.length} bytes do not fit in the ${room} from here to the end. Make Size larger first.` };
-  }
-  return { ok: true, values: parsed.bytes };
+  return parsed.ok ? fittedPaste(parsed.bytes, at, size) : { ok: false, reason: `Nothing was pasted: ${parsed.error}` };
 }
 
 export interface Snapshot {

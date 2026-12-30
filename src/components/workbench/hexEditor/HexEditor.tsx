@@ -12,6 +12,7 @@ import { packageFileName } from './memoryPackage';
 import { ShrinkDialog } from './ShrinkDialog';
 import { UnreadableHex } from './UnreadableHex';
 import { useHexEditor } from './useHexEditor';
+import type { GridColumn } from './keyCommands';
 import type { HexHistories } from './hexHistories';
 import { packageState, type MemoryPackages } from './useMemoryPackages';
 import './HexEditor.css';
@@ -46,6 +47,11 @@ export function HexEditor(props: HexEditorProps) {
   );
 }
 
+const HINTS: Readonly<Record<GridColumn, string>> = {
+  hex: 'Click a byte and type two hex digits, or click in the ASCII column to type text.',
+  ascii: 'Type text: each character is one byte.',
+};
+
 function BytesEditor(props: HexEditorProps & { readonly bytes: Uint8Array }) {
   const { file, bytes, histories, packages, onChange } = props;
   const editing = useHexEditor({ fileId: file.id, text: file.content, bytes, histories, onChange });
@@ -62,7 +68,7 @@ function BytesEditor(props: HexEditorProps & { readonly bytes: Uint8Array }) {
       {/* Below the grid: it comes while typing, and must not move the bytes. */}
       {isOutdated && <OutdatedPackage name={packageFileName(file.name)} onUpdate={() => editing.say(packages.save(file.name, bytes))} />}
       <p className="wb-hex__notice" role="status">
-        {editing.notice || 'Click a byte and type two hex digits.'}
+        {editing.notice || HINTS[editing.column]}
       </p>
       <HexStatusBar editing={editing} />
       {editing.pendingSize !== null && <ShrinkDialog fileName={file.name} from={bytes.length} to={editing.pendingSize} onAnswer={editing.answerSize} />}
