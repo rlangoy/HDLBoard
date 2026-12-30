@@ -305,3 +305,60 @@
 .wb-hextext__text:focus-visible {
   box-shadow: inset 0 0 0 2px var(--wb-accent);
 }
+
+/* ---- after Copy Verilog: how to paste ---- */
+
+.wb-hexpaste {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--wb-text-body);
+}
+
+.wb-hexpaste ol {
+  margin: 0 0 16px;
+  padding-left: 22px;
+}
+
+.wb-hexpaste li + li {
+  margin-top: 6px;
+}
+
+.wb-hexpaste p {
+  margin: 10px 0 0;
+}
+
+.wb-hexpaste kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  background: var(--wb-sidebar-bg);
+  font: inherit;
+  font-size: 12px;
+}
+
+.wb-hexpaste__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.wb-hexpaste .wb-copycode {
+  width: auto;
+  height: auto;
+  gap: 6px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.wb-hexpaste pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--wb-help-code-bg);
+  color: var(--wb-help-code-fg);
+  font: 13px/1.5 var(--wb-code-font);
+  overflow-x: auto;
+  user-select: text;
+}

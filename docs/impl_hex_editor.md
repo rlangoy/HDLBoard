@@ -64,8 +64,11 @@ A `.hex` file cannot be renamed to an HDL file or the other way, and is never th
 
 | Choice | Works in |
 |---|---|
-| Copy Verilog `$readmemh` code | Simulation and FPGA |
 | Create VHDL memory package | Simulation and FPGA |
+| Copy Verilog `$readmemh` code | Simulation and FPGA |
+
+The Verilog choice changes no file, which is easy to miss. So a dialog (`PasteVerilogDialog.tsx`) says that the
+code is copied, shows it, and gives the steps to paste it.
 
 Quartus does not read a file with TEXTIO, so the package is the VHDL way to the board. It is a copy:
 when the bytes change the editor says that it is out of date, with *Update*. A file of the same name

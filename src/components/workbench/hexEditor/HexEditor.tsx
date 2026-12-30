@@ -3,12 +3,15 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { FileNameButton, type FileMenuProps } from '../FileMenu';
+import { copyText } from '../clipboard';
 import type { VhdlFile } from '../files';
+import { verilogLoadCode } from './hdlSnippets';
 import { HexGrid } from './HexGrid';
 import { HexStatusBar } from './HexStatusBar';
 import { readHex } from './hexText';
 import { HexToolbar } from './HexToolbar';
 import { packageFileName } from './memoryPackage';
+import { PasteVerilogDialog } from './PasteVerilogDialog';
 import { ShrinkDialog } from './ShrinkDialog';
 import { UnreadableHex } from './UnreadableHex';
 import { useHexEditor } from './useHexEditor';
@@ -55,6 +58,10 @@ const HINTS: Readonly<Record<GridColumn, string>> = {
 function BytesEditor(props: HexEditorProps & { readonly bytes: Uint8Array }) {
   const { file, bytes, histories, packages, onChange } = props;
   const editing = useHexEditor({ fileId: file.id, text: file.content, bytes, histories, onChange });
+  const verilog = verilogLoadCode(file.name, bytes.length);
+  /** After the code was copied, or refused by the browser: the steps to paste it are shown. */
+  const [copy, setCopy] = useState<'copied' | 'refused' | null>(null);
+  const copyVerilog = async () => setCopy((await copyText(verilog)) ? 'copied' : 'refused');
   const isOutdated = useMemo(
     () => bytes.length > 0 && packageState(packages.files, file.name, bytes) === 'outdated',
     [packages.files, file.name, bytes],
@@ -62,7 +69,7 @@ function BytesEditor(props: HexEditorProps & { readonly bytes: Uint8Array }) {
   return (
     <div className="wb-hex">
       <HexHeader {...props} summary={`RAW HEX · ${bytes.length} ${bytes.length === 1 ? 'byte' : 'bytes'}`}>
-        <HexToolbar fileName={file.name} editing={editing} packages={packages} />
+        <HexToolbar fileName={file.name} editing={editing} packages={packages} onCopyVerilog={() => void copyVerilog()} />
       </HexHeader>
       <HexGrid editing={editing} fileName={file.name} />
       {/* Below the grid: it comes while typing, and must not move the bytes. */}
@@ -72,6 +79,7 @@ function BytesEditor(props: HexEditorProps & { readonly bytes: Uint8Array }) {
       </p>
       <HexStatusBar editing={editing} />
       {editing.pendingSize !== null && <ShrinkDialog fileName={file.name} from={bytes.length} to={editing.pendingSize} onAnswer={editing.answerSize} />}
+      {copy !== null && <PasteVerilogDialog fileName={file.name} code={verilog} isCopied={copy === 'copied'} onClose={() => setCopy(null)} />}
     </div>
   );
 }

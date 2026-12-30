@@ -8,6 +8,7 @@ import { HexEditor } from './HexEditor';
 import css from './HexEditor.css?raw';
 import { HexHistories } from './hexHistories';
 import { memoryPackage } from './memoryPackage';
+import { PasteVerilogDialog } from './PasteVerilogDialog';
 
 const nothing = () => undefined;
 const packageFile = (content: string): VhdlFile => ({ id: 'p', name: 'program_pkg.vhd', folder: 'vhdl', content });
@@ -49,6 +50,18 @@ describe('the HEX editor', () => {
     expect(render('41', [packageFile(memoryPackage('program.hex', Uint8Array.of(0x41)))])).not.toContain('out of date');
     expect(render('41', [packageFile('package program_pkg is')])).not.toContain('out of date');
   });
+});
+
+describe('after Copy Verilog', () => {
+  const dialog = (isCopied: boolean) => renderToStaticMarkup(<PasteVerilogDialog fileName="program.hex" code="reg [7:0] x;" isCopied={isCopied} onClose={nothing} />);
+
+  test('says that the code is copied, and that pasting is left', () => {
+    expect(dialog(true)).toContain('Now paste the code');
+    expect(dialog(true)).toContain('program_mem[address]');
+    expect(dialog(true)).not.toContain('Select the code');
+  });
+
+  test('says how to copy by hand when the browser refused', () => expect(dialog(false)).toContain('Select the code below'));
 });
 
 test('its only size container is the header, as in the split editor', () => {

@@ -2,10 +2,8 @@
 // Copyright (C) 2026 Rune Langøy
 
 import type { ReactNode } from 'react';
-import { copyText } from '../clipboard';
 import { downloadBlob } from '../download';
 import { CodeIcon, DownloadIcon, RedoIcon, UndoIcon } from '../icons';
-import { verilogLoadCode } from './hdlSnippets';
 import { formatHex } from './hexText';
 import { HexMenu, type HexMenuItem } from './HexMenu';
 import { formatIntelHex } from './intelHex';
@@ -18,6 +16,7 @@ export interface HexToolbarProps {
   readonly fileName: string;
   readonly editing: HexEditing;
   readonly packages: MemoryPackages;
+  readonly onCopyVerilog: () => void;
 }
 
 const downloadText = (text: string, name: string) => downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), name);
@@ -30,18 +29,10 @@ function exportItems({ fileName, editing }: HexToolbarProps): HexMenuItem[] {
   ];
 }
 
-function hdlItems({ fileName, editing, packages }: HexToolbarProps): HexMenuItem[] {
-  const { bytes, say } = editing;
-  const copy = (code: string, where: string) => async () => {
-    say((await copyText(code)) ? `Copied. Paste it ${where}.` : 'The code could not be copied: the browser did not allow it.');
-  };
+function hdlItems({ fileName, editing, packages, onCopyVerilog }: HexToolbarProps): HexMenuItem[] {
   return [
-    {
-      label: 'Copy Verilog $readmemh code',
-      detail: SIMULATION_AND_FPGA,
-      onChoose: copy(verilogLoadCode(fileName, bytes.length), 'inside your module, after its ports'),
-    },
-    { label: 'Create VHDL memory package', detail: SIMULATION_AND_FPGA, onChoose: () => say(packages.save(fileName, bytes)) },
+    { label: 'Create VHDL memory package', detail: SIMULATION_AND_FPGA, onChoose: () => editing.say(packages.save(fileName, editing.bytes)) },
+    { label: 'Copy Verilog $readmemh code', detail: SIMULATION_AND_FPGA, onChoose: onCopyVerilog },
   ];
 }
 
