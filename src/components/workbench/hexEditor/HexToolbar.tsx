@@ -8,15 +8,14 @@ import { formatHex } from './hexText';
 import { HexMenu, type HexMenuItem } from './HexMenu';
 import { formatIntelHex } from './intelHex';
 import type { HexEditing } from './useHexEditor';
-import type { MemoryPackages } from './useMemoryPackages';
+import type { GenerateHdl } from './useGenerateHdl';
 
 const SIMULATION_AND_FPGA = 'Works in simulation and on the FPGA';
 
 export interface HexToolbarProps {
   readonly fileName: string;
   readonly editing: HexEditing;
-  readonly packages: MemoryPackages;
-  readonly onCopyVerilog: () => void;
+  readonly generate: GenerateHdl;
 }
 
 const downloadText = (text: string, name: string) => downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), name);
@@ -29,10 +28,10 @@ function exportItems({ fileName, editing }: HexToolbarProps): HexMenuItem[] {
   ];
 }
 
-function hdlItems({ fileName, editing, packages, onCopyVerilog }: HexToolbarProps): HexMenuItem[] {
+function hdlItems({ generate }: HexToolbarProps): HexMenuItem[] {
   return [
-    { label: 'Create VHDL memory package', detail: SIMULATION_AND_FPGA, onChoose: () => editing.say(packages.save(fileName, editing.bytes)) },
-    { label: 'Copy Verilog $readmemh code', detail: SIMULATION_AND_FPGA, onChoose: onCopyVerilog },
+    { label: 'Create VHDL memory package', detail: SIMULATION_AND_FPGA, onChoose: generate.createPackage },
+    { label: 'Copy Verilog $readmemh code', detail: SIMULATION_AND_FPGA, onChoose: () => void generate.copyVerilog() },
   ];
 }
 

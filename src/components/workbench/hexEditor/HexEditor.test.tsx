@@ -8,6 +8,7 @@ import { HexEditor } from './HexEditor';
 import css from './HexEditor.css?raw';
 import { HexHistories } from './hexHistories';
 import { memoryPackage } from './memoryPackage';
+import { PastePackageDialog, type SavedPackage } from './PastePackageDialog';
 import { PasteVerilogDialog } from './PasteVerilogDialog';
 
 const nothing = () => undefined;
@@ -62,6 +63,22 @@ describe('after Copy Verilog', () => {
   });
 
   test('says how to copy by hand when the browser refused', () => expect(dialog(false)).toContain('Select the code below'));
+});
+
+describe('after Create VHDL memory package', () => {
+  const dialog = (before: SavedPackage) => renderToStaticMarkup(<PastePackageDialog fileName="program.hex" before={before} onClose={nothing} />);
+
+  test('shows the lines the package itself says to write', () => {
+    const lines = ['use work.program_pkg.all;', 'signal program_mem : program_mem_t := PROGRAM_DATA;'];
+    const generated = memoryPackage('program.hex', Uint8Array.of(0x41));
+    for (const line of lines) {
+      expect(dialog('none')).toContain(`<pre>${line}</pre>`);
+      expect(generated).toContain(`--     ${line}\n`);
+    }
+  });
+
+  test.each([['none', 'is added to Files'], ['outdated', 'has the new bytes'], ['current', 'is already up to date']] as const)('a package that was %s: %s', (before, text) =>
+    expect(dialog(before)).toContain(`program_pkg.vhd ${text}`));
 });
 
 test('its only size container is the header, as in the split editor', () => {

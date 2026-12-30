@@ -8,6 +8,7 @@
 
 import { hexByte } from '../uart/uartBytes';
 import { BYTES_PER_ROW } from '../uart/uartTable';
+import { packageSignalCode, packageUseCode } from './hdlSnippets';
 import { memoryNames } from './memoryNames';
 
 const REST_IS_ZERO = '        others => x"00"';
@@ -41,9 +42,9 @@ export function memoryPackage(fileName: string, bytes: Uint8Array): string {
 -- Change ${fileName} and press Update there: edits in this file are overwritten.
 --
 -- To use it, write this above your entity:
---     use work.${names.package}.all;
+--     ${packageUseCode(fileName)}
 -- and this between "architecture ... is" and "begin":
---     signal ${names.signal} : ${names.type} := ${names.constant};
+--     ${packageSignalCode(fileName)}
 library ieee;
 use ieee.std_logic_1164.all;
 

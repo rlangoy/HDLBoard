@@ -306,7 +306,7 @@
   box-shadow: inset 0 0 0 2px var(--wb-accent);
 }
 
-/* ---- after Copy Verilog: how to paste ---- */
+/* ---- after Generate HDL: how to paste ---- */
 
 .wb-hexpaste {
   font-size: 14px;
@@ -327,6 +327,10 @@
   margin: 10px 0 0;
 }
 
+.wb-hexpaste > p:first-child {
+  margin-top: 0;
+}
+
 .wb-hexpaste kbd {
   padding: 1px 6px;
   border: 1px solid var(--wb-border);
@@ -340,7 +344,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
+  margin: 14px 0 6px;
   font-weight: 600;
 }
 

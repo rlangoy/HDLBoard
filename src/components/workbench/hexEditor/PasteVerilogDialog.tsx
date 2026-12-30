@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Rune Langøy
 
-import { CopyCodeButton } from '../CopyCodeButton';
 import { Dialog } from '../Dialog';
 import { CodeIcon } from '../icons';
 import { memoryNames } from './memoryNames';
+import { PasteCode } from './PasteCode';
 
 export interface PasteVerilogDialogProps {
   readonly fileName: string;
@@ -32,11 +32,7 @@ export function PasteVerilogDialog({ fileName, code, isCopied, onClose }: PasteV
           <li>Click on an empty line inside the module, just after the ports: after <code>);</code></li>
           <li>Press <kbd>Ctrl</kbd>+<kbd>V</kbd> to paste.</li>
         </ol>
-        <div className="wb-hexpaste__head">
-          <span>The code</span>
-          <CopyCodeButton label="Copy the code again" code={code} visibleLabel="Copy again" />
-        </div>
-        <pre>{code}</pre>
+        <PasteCode title="The code" code={code} copyLabel={isCopied ? 'Copy again' : 'Copy'} />
         <p>
           When you press Start, <code>{signal}</code> is filled with the bytes of <code>{fileName}</code>. Read one with <code>{signal}[address]</code>.
         </p>

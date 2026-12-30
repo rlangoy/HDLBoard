@@ -3,8 +3,8 @@
 
 import type { ConsoleLine } from '../ConsoleOutput';
 import type { VhdlFile } from '../files';
+import { packageSignalCode, packageUseCode } from './hdlSnippets';
 import { isPackageOf, memoryPackage, packageFileName } from './memoryPackage';
-import { memoryNames } from './memoryNames';
 
 export interface MemoryPackagesOptions {
   readonly files: readonly VhdlFile[];
@@ -38,9 +38,8 @@ export function packageState(files: readonly VhdlFile[], memoryFile: string, byt
 /** The VHDL packages made from the project's memory files. */
 export function useMemoryPackages({ files, addFile, onChange, log }: MemoryPackagesOptions): MemoryPackages {
   const create = (memoryFile: string, bytes: Uint8Array): string => {
-    const names = memoryNames(memoryFile);
     addFile(packageFileName(memoryFile), memoryPackage(memoryFile, bytes));
-    log(`Added ${packageFileName(memoryFile)}. Use it with: use work.${names.package}.all; and signal ${names.signal} : ${names.type} := ${names.constant};`, 'success');
+    log(`Added ${packageFileName(memoryFile)}. Use it with: ${packageUseCode(memoryFile)} and ${packageSignalCode(memoryFile)}`, 'success');
     return `Added ${packageFileName(memoryFile)} to Files. Its first lines show how to use it.`;
   };
   const save = (memoryFile: string, bytes: Uint8Array): string => {
