@@ -64,6 +64,7 @@ Labs/
     └── led_controller.vhdl
 ```
 
+- **Memory files** (`.hex`, the bytes of a ROM or a program) are in the source folder too. In Files they are listed under `memory/`. See [`impl_hex_editor.md`](impl_hex_editor.md).
 - An **older project** with its files next to the project file still opens. **Save project** copies its files into the source folder; the old files stay where they are.
 - Rename the project file and the files **move** to the new project folder when you save. A folder left empty stays; the project page offers **Remove folder**.
 - If a file of the same name is already where Save project would write, it asks before overwriting (**Cancel** saves nothing).

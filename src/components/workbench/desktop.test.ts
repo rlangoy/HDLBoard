@@ -28,6 +28,12 @@ describe('workspace storage format', () => {
     expect(parseWorkspace(JSON.stringify({ ...ws, version: 99 }))).toBeUndefined();
   });
 
+  it('keeps memory files, but never as the top file', () => {
+    const memory = { id: 'm', name: 'program.hex', folder: 'memory' as const, content: '41\n' };
+    const stored = parseWorkspace(serializeWorkspace({ ...ws, files: [...ws.files, memory], activeFileId: 'm', topFileId: 'm' }));
+    expect(stored).toMatchObject({ files: [...ws.files, memory], activeFileId: 'm', topFileId: null, topUnit: null });
+  });
+
   it('drops malformed files and dangling references', () => {
     const stored = JSON.stringify({
       version: 1,

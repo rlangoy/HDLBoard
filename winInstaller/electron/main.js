@@ -239,7 +239,7 @@ function isAppUrl(url) {
 
 // Open Project / Save project by path: only project and source files, only by a full
 // path, and only text of a sensible size.
-const LOCAL_FILE_EXTENSIONS = ['.json', '.vhd', '.vhdl', '.v', '.vh'];
+const LOCAL_FILE_EXTENSIONS = ['.json', '.vhd', '.vhdl', '.v', '.vh', '.hex'];
 
 function localFilePath(filePath) {
   if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) throw new Error(`not a full path: ${filePath}`);

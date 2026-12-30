@@ -20,6 +20,8 @@ export const CACHE_ENTRIES = 16;
 export interface CacheKeyInput {
   readonly target: CheckTarget;
   readonly files: readonly CheckedFile[];
+  /** The run's memory files, which a design may build a constant from. */
+  readonly memory?: readonly CheckedFile[];
   /** The project's compiler options, as the run sends them. */
   readonly compilerOptions: unknown;
   /** The backend that answers: another one may have another GHDL. */
@@ -29,9 +31,9 @@ export interface CacheKeyInput {
 const KEY_SEPARATOR = '\u0001';
 const NAME_SEPARATOR = '\u0000';
 
-export function cacheKey({ target, files, compilerOptions, backend }: CacheKeyInput): string {
+export function cacheKey({ target, files, memory = [], compilerOptions, backend }: CacheKeyInput): string {
   const names = files.map((file) => file.name).join(NAME_SEPARATOR);
-  return [target.top, target.topFileId, JSON.stringify(compilerOptions ?? {}), backend, names, fingerprintOf(files)].join(KEY_SEPARATOR);
+  return [target.top, target.topFileId, JSON.stringify(compilerOptions ?? {}), backend, names, fingerprintOf(files), fingerprintOf(memory)].join(KEY_SEPARATOR);
 }
 
 /**

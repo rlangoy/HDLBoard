@@ -30,6 +30,7 @@ import type { BatchHandle, BatchResult, RunHandle } from './runtime.js';
 import { createOutputLimiter, type OutputLimiter } from './outputLimiter.js';
 import { normaliseBoardBits } from './engines/boardBits.js';
 import { mismatchedFiles, mismatchMessage } from './engines/language.js';
+import { isMemoryFileName, memoryTopMessage, splitRunFiles, stageMemoryFiles } from './engines/memoryFiles.js';
 import { selectEngine } from './engines/selectEngine.js';
 import { firstUnsafeName } from './engines/sourceNames.js';
 import type { BoardFiles, PrepareRequest, PrepareResult, RunPlan, SimEngine, WaveRequest } from './engines/types.js';
@@ -176,9 +177,16 @@ function renamed(from: string, to: string): boolean {
 function refusalBeforeCompile(files: readonly VhdlFileInput[], topFile: string | undefined, engine: SimEngine): string | undefined {
   const unsafeName = firstUnsafeName(files);
   if (unsafeName !== undefined) return unsafeName;
+  if (topFile !== undefined && isMemoryFileName(topFile)) return memoryTopMessage(topFile);
   const strangers = mismatchedFiles(files, engine.language);
   if (strangers.length > 0) return mismatchMessage(engine.language, topFile ?? '(none)', strangers);
   return undefined;
+}
+
+/** A compile in the session folder, and the memory files its design may read there. */
+interface StagedPrepare {
+  readonly prepare: PrepareRequest;
+  readonly memory: readonly VhdlFileInput[];
 }
 
 type SessionState = 'new' | 'compiling' | 'running' | 'stopped';
@@ -647,15 +655,20 @@ export class Session {
     this.send({ verb: 'WAVE-READY', run: wave.run, format: wave.format, bytes, status, ...(endFs !== undefined && { endFs }), ...limit });
   }
 
-  async handleRun(files: VhdlFileInput[], topFile?: string, runTarget?: string): Promise<void> {
-    // The check asked for is this run's alone; one still running for the last run is no longer news.
-    const synth = this.synthCheck.takeForRun();
+  /** Ends the run there is, for a new one that compiles now; returns the new one's number. */
+  private replaceRun(): number {
     // Cleared first: the run being replaced is not offered, its waveform is obsolete (W10).
     this.clearWave();
     this.values.cancel();
     this.stopActive('stopped');
     this.setState('compiling');
-    const request = ++this.runRequest;
+    return ++this.runRequest;
+  }
+
+  async handleRun(files: VhdlFileInput[], topFile?: string, runTarget?: string): Promise<void> {
+    // The check asked for is this run's alone; one still running for the last run is no longer news.
+    const synth = this.synthCheck.takeForRun();
+    const request = this.replaceRun();
 
     const settings = this.settingsForRun();
     if (settings === undefined) {
@@ -674,9 +687,10 @@ export class Session {
       return;
     }
 
-    const prepared = await this.prepareInTurn(engine, request, {
+    const { sources, memory } = splitRunFiles(files);
+    const prepare: PrepareRequest = {
       dir: this.dir,
-      files,
+      files: sources,
       topFile,
       runTarget,
       wave: this.waveRequest(),
@@ -684,7 +698,8 @@ export class Session {
       compilerOptions,
       signal: this.compileAbort.signal,
       ...uartRequest(uart),
-    });
+    };
+    const prepared = await this.prepareInTurn(engine, request, { prepare, memory });
     // Closed, or superseded by a newer RUN while compiling: starting now would leave a
     // simulator running that nothing tracks, and even a failure is no longer news.
     if (prepared === undefined || this.destroyed || request !== this.runRequest) {
@@ -693,7 +708,7 @@ export class Session {
     }
     this.runUart = uart;
     this.startPrepared(engine, prepared, waveLimit);
-    this.synthCheck.start(synth, { engine, prepared, files });
+    this.synthCheck.start(synth, { engine, prepared, files: sources, memory });
   }
 
   /** A finished compile: its failure, or the run it prepared. */
@@ -788,10 +803,15 @@ export class Session {
    * and two would write over each other's files there. A RUN waits for the compile
    * before it; one superseded meanwhile (a newer RUN, Stop, a closed tab) never starts.
    */
-  private async prepareInTurn(engine: SimEngine, request: number, prepare: PrepareRequest): Promise<PrepareResult | undefined> {
+  private async prepareInTurn(engine: SimEngine, request: number, { prepare, memory }: StagedPrepare): Promise<PrepareResult | undefined> {
     // A replay of the last run reads the work library this compile rewrites: it is killed, then awaited.
     await Promise.all([this.compiling, this.values.settled]);
     if (this.destroyed || request !== this.runRequest) return undefined;
+    try {
+      stageMemoryFiles(prepare.dir, memory);
+    } catch (err) {
+      return { ok: false, stage: 'internal', text: `The memory files (.hex) could not be prepared: ${String(err)}` };
+    }
     const preparing = engine.prepare(prepare);
     this.compiling = preparing.then(
       () => undefined,

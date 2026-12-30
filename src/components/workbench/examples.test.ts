@@ -28,12 +28,12 @@ describe('the examples catalogue', () => {
     for (const file of EXAMPLE_FILES) expect(offered.has(file.id), file.name).toBe(true);
   });
 
-  test("every example's files exist and sit in its language's folder", () => {
+  test("every example's files exist and sit in its language's folder, or in memory", () => {
     for (const e of EXAMPLES) {
       for (const id of e.fileIds) {
         const file = EXAMPLE_FILES.find((f) => f.id === id);
         expect(file, `${e.id}: ${id}`).toBeDefined();
-        expect(file?.folder).toBe(e.language);
+        expect([e.language, 'memory']).toContain(file?.folder);
       }
     }
   });
@@ -149,7 +149,7 @@ describe('examples written for Basys 3, Nexys A7 and DE10-Lite', () => {
       for (const e of examplesFor(board).filter((entry) => !entry.usesHex)) {
         const result = copyExample(e, [], idSequence(), board);
         expect(result.untranslated).toEqual([]);
-        for (const f of result.added) expect(f.content, `${board.name}: ${f.name}`).not.toMatch(/\bHEX|\bseg\b|\bsegment/i);
+        for (const f of result.added) expect(f.content, `${board.name}: ${f.name}`).not.toMatch(/\bHEX|\b[Ss]eg(ment)?/);
         const names = result.added.map((f) => f.name);
         expect(new Set(names).size).toBe(names.length);
       }

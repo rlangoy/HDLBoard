@@ -229,6 +229,7 @@ describe('the answer cache', () => {
     ['the options', { compilerOptions: { ghdl: { synopsys: true } } }],
     ['the backend', { backend: 'wss://example.org/hdlsim' }],
     ['the top', { target: { ...target, top: 'other' } }],
+    ['a memory file', { memory: [{ id: 'm', name: 'program.hex', content: '41\n' }] }],
   ])('changes its key with %s', (_label, change) => {
     expect(cacheKey({ target, files, compilerOptions: {}, backend: 'ws://localhost:9010/hdlsim', ...change })).not.toBe(key);
   });

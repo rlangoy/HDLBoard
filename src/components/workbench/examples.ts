@@ -96,6 +96,13 @@ const CATALOGUE: readonly ExampleEntry[] = [
     files: { vhdl: ['key_counter_7seg'], verilog: ['key_counter_7seg_v'] },
   },
   {
+    key: 'rom_to_leds',
+    title: 'ROM to LEDs',
+    description: 'Shows the bytes of a memory file, pattern.hex, on the LEDs; the switches choose the address. Open pattern.hex to change them.',
+    role: 'design',
+    files: { vhdl: ['rom_to_leds', 'pattern_hex', 'pattern_pkg'], verilog: ['rom_to_leds_v', 'pattern_hex'] },
+  },
+  {
     key: 'key_uart_tx',
     title: 'Key to UART Tx',
     description: "Press KEY0 to send 'A' and KEY1 to send 'B' over RS-232 (8N1, 115200 baud) on UART_TXD; they appear in the RS232 terminal, which opening this example turns on.",

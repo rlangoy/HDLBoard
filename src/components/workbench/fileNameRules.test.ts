@@ -6,11 +6,22 @@ import {
   existsReason,
   fileNameRefusal,
   incomingFileRefusals,
+  KIND_CHANGE_REASON,
   NOT_SOURCE_REASON,
+  renameRefusal,
   RESERVED_PREFIX_REASON,
 } from './fileNameRules';
 
 const PROJECT = ['DE1_SoC.vhdl', 'blinkTest.v'];
+
+describe('renameRefusal', () => {
+  test('a memory file stays one, and nothing else becomes one', () => {
+    expect(renameRefusal('a.hex', 'a.vhd', [])).toBe(KIND_CHANGE_REASON);
+    expect(renameRefusal('a.vhd', 'a.hex', [])).toBe(KIND_CHANGE_REASON);
+    expect(renameRefusal('a.hex', 'b.hex', [])).toBeUndefined();
+    expect(renameRefusal('a.v', 'b.vhd', [])).toBeUndefined();
+  });
+});
 
 describe('fileNameRefusal', () => {
   test('allows a name no file has', () => {
