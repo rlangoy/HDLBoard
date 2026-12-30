@@ -96,6 +96,11 @@ endmodule
     expect(filesOfRun(files, undefined)).toEqual(files);
   });
 
+  test('a memory file is never searched: it holds no code', () => {
+    const memory: VhdlFile = { id: 'm', name: 'program.hex', folder: 'memory', content: '41\n' };
+    for (const top of [undefined, 'counter_tb.v']) expect(filesOfRun([...files, memory], top)).not.toContain(memory);
+  });
+
   test("every file is searched when the run's top file is gone", () => {
     expect(filesOfRun(files, 'removed_tb.v')).toEqual(files);
   });

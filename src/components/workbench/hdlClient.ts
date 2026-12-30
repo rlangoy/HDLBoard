@@ -13,7 +13,8 @@
  * sync by hand if the protocol changes.
  */
 
-import { sourceFolderFor } from './fileKinds';
+import { isMemoryFile, sourceFolderFor } from './fileKinds';
+import { memoryTextForRun } from './hexEditor/hexText';
 import type { VhdlFile } from './files';
 import type { RunWaveStatus, WaveFormat } from '../waveform/model';
 import { BOARD_VERB, encodeBoardFrame, encodeV1BoardFrame, fitsV1BoardFrame } from '../../boards/boardFrame';
@@ -319,12 +320,13 @@ export function hdlBackendHttpUrl(port: number | undefined, path: string): strin
  * `verilog/` for a Verilog top, `vhdl/` otherwise). A `work/` testbench run from the
  * TB pane is the top itself, so it goes too — every other `work/` file stays out
  * (docs/impl_split_screen.md D21). Shared by `HdlClient.run` and the diagnostics
- * snapshot, so the snapshot is exactly what was uploaded.
+ * snapshot, so the snapshot is exactly what was uploaded. The memory files go with every
+ * run: a design reads them by name.
  */
 export function filesForRun(files: readonly VhdlFile[], topFileName?: string): VhdlFile[] {
   const top = files.find((f) => f.name === topFileName);
   const folder = sourceFolderFor(top);
-  return files.filter((f) => f.folder === folder || (f === top && f.folder === 'work'));
+  return files.filter((f) => f.folder === folder || f.folder === 'memory' || (f === top && f.folder === 'work'));
 }
 
 /** `RUN`'s head line: `RUN <top> [@<unit>]` (D20); keep in step with server/src/protocol.ts. */
@@ -744,7 +746,7 @@ export class HdlClient {
     this.forgetValuesWait();
     const ws = this.ensureSocket();
     const sourceFiles = filesForRun(files, topFileName);
-    const body = sourceFiles.map((f) => `@@FILE ${f.name}@@\n${f.content}`).join('\n');
+    const body = sourceFiles.map((f) => `@@FILE ${f.name}@@\n${isMemoryFile(f) ? memoryTextForRun(f.content) : f.content}`).join('\n');
     const head = runHeader(topFileName, runTarget);
     const send = () => {
       const boardFrame = this.boardFrameFor(board);

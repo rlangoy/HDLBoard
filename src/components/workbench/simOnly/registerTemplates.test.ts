@@ -132,6 +132,7 @@ const readsSimulatorClock = (label: string) => SIMULATOR_CLOCK_EXAMPLES.some((p)
 
 /** The example that shows two clocks, SIM-only on purpose. */
 const isTwoClocksExample = (name: string) => name.startsWith('keyCounterTwoClocks');
+
 const offTheBoard = (name: string, content: string) => checkOf([source(name, content)]).findings.filter((f) => f.tier !== 'quiet');
 
 describe('the examples', () => {

@@ -19,6 +19,8 @@ import type { SkipReason } from './toolCheckText';
 export interface CheckRun {
   /** The files the run sends, as it sends them. */
   readonly runFiles: readonly CheckedFile[];
+  /** The memory files it sends with them: never checked, but the answer may depend on them. */
+  readonly memory?: readonly CheckedFile[];
   readonly topFileId: string | null;
   /** The unit of the top file that runs, when the run names one. */
   readonly unitName: string | null;
@@ -58,7 +60,7 @@ export class CheckSession {
     if (choice.kind === 'skip') return choice;
     const { target } = choice;
     const files = run.runFiles.filter((file) => target.fileIds.includes(file.id));
-    const key = cacheKey({ target, files, compilerOptions: run.compilerOptions, backend: run.backend });
+    const key = cacheKey({ target, files, memory: run.memory, compilerOptions: run.compilerOptions, backend: run.backend });
     const known = this.cache.get(key, files);
     if (known !== undefined) return { kind: 'known', result: known };
     this.asked = { id: ++this.lastId, key, target, files };

@@ -56,7 +56,7 @@ export function canPickWithHandles(): boolean {
 
 /** Upload File in Chrome and Edge: the chosen files and their handles; undefined when cancelled. */
 export async function pickFilesWithHandles(extensions: readonly string[]): Promise<{ files: File[]; handles: FileHandles } | undefined> {
-  const types = [{ description: 'VHDL, Verilog, project and .zip files', accept: { 'text/plain': [...extensions] } }];
+  const types = [{ description: 'VHDL, Verilog, memory, project and .zip files', accept: { 'text/plain': [...extensions] } }];
   let chosen: FileSystemFileHandle[];
   try {
     chosen = await pickers().showOpenFilePicker!({ multiple: true, types });

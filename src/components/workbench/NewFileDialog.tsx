@@ -8,7 +8,11 @@ import type { BoardCatalog } from '../../boards/types';
 import { Dialog } from './Dialog';
 import { FileNameInput, NewFileHint } from './FileNameParts';
 import { FilesIcon } from './icons';
-import { newFileName, newFileNameError, type NewFileLanguage } from './newFile';
+import { parseSize } from './hexEditor/byteValue';
+import { MAX_MEMORY_BYTES } from './hexEditor/hexText';
+import {
+  DEFAULT_MEMORY_BYTES, MEMORY_EXTENSION, memoryFileName, memoryFileNameError, newFileName, newFileNameError, suggestedMemoryName, type NewFileLanguage,
+} from './newFile';
 import { projectFileNameFor, projectNameError } from './projectFile';
 import type { NewProjectChoice } from './projects/newProjectForm';
 import './NewFileDialog.css';
@@ -27,6 +31,8 @@ export interface NewFileDialogProps {
   subtitle?: string;
   /** What the new file starts as: a board design (default) or a testbench (testbenchTemplate/). */
   kind?: 'design' | 'testbench';
+  /** Offers Memory beside the languages: a `.hex` file of `size` bytes. Not offered when this is not given. */
+  onCreateMemory?: (name: string, size: number) => void;
   /**
    * Offers the Create project checkbox: a project file on the chosen board, with a top
    * file for that board in the chosen language. Not offered when this is not given.
@@ -54,19 +60,35 @@ export interface NewFileDialogProps {
  * name and VHDL.
  */
 export function NewFileDialog(props: NewFileDialogProps) {
-  const { suggestedName, existingNames, onCreate, onClose, initialLanguage = 'vhdl', subtitle, onCreateProject, boards, initialBoard } = props;
+  const { suggestedName, existingNames, onCreate, onClose, initialLanguage = 'vhdl', subtitle, onCreateMemory, onCreateProject, boards, initialBoard } = props;
   const [name, setName] = useState(suggestedName);
   const [language, setLanguage] = useState<NewFileLanguage>(initialLanguage);
   const [asProject, setAsProject] = useState(false);
+  const [asMemory, setAsMemory] = useState(false);
+  const [sizeText, setSizeText] = useState(String(DEFAULT_MEMORY_BYTES));
   const [board, setBoard] = useState(initialBoard);
   const formId = useId();
 
-  const error = asProject ? projectNameError(name) : newFileNameError(name, language, existingNames);
+  const size = parseSize(sizeText);
+  const nameError = asProject ? projectNameError(name) : newFileNameError(name, language, existingNames);
+  const error = asMemory ? memoryFileNameError(name, existingNames) : nameError;
+  const cannotCreate = error !== undefined || (asMemory && size === undefined);
+  const chooseLanguage = (chosen: NewFileLanguage) => {
+    setLanguage(chosen);
+    setAsMemory(false);
+  };
+  const chooseMemory = () => {
+    setAsMemory(true);
+    setAsProject(false);
+    setBoard(initialBoard);
+    if (name === suggestedName) setName(suggestedMemoryName(suggestedName, existingNames));
+  };
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (error !== undefined) return;
+    if (cannotCreate) return;
+    if (asMemory && size !== undefined) onCreateMemory?.(memoryFileName(name), size);
     // The top file, and the entity or module in it, is named after the project.
-    if (asProject) onCreateProject?.({ name: name.trim(), board, language, topName: name.trim() });
+    else if (asProject) onCreateProject?.({ name: name.trim(), board, language, topName: name.trim() });
     else onCreate(newFileName(name, language), language, board);
   };
 
@@ -75,14 +97,14 @@ export function NewFileDialog(props: NewFileDialogProps) {
       open
       onClose={onClose}
       title={asProject ? 'New Project' : 'New File'}
-      subtitle={subtitle ?? 'Choose a name, a language and a board'}
+      subtitle={subtitle ?? (asMemory ? 'Choose a name and a size' : 'Choose a name, a language and a board')}
       icon={<FilesIcon />}
-      footer={<CreateButtons formId={formId} disabled={error !== undefined} onClose={onClose} />}
+      footer={<CreateButtons formId={formId} disabled={cannotCreate} onClose={onClose} />}
     >
       <form id={formId} className="wb-newfile" onSubmit={handleSubmit}>
-        <NameField formId={formId} name={name} onName={setName} asProject={asProject} hint={<Hint {...props} name={name} language={language} board={board} asProject={asProject} error={error} />} error={error} />
-        <LanguageChoice formId={formId} language={language} onLanguage={setLanguage} />
-        {onCreateProject && (
+        <NameField formId={formId} name={name} onName={setName} asProject={asProject} hint={asMemory ? <MemoryHint name={name} size={size} error={error} /> : <Hint {...props} name={name} language={language} board={board} asProject={asProject} error={error} />} error={error} />
+        <LanguageChoice formId={formId} language={asMemory ? 'memory' : language} onLanguage={chooseLanguage} onMemory={onCreateMemory && chooseMemory} />
+        {onCreateProject && !asMemory && (
           <label className="wb-newfile__radio wb-newfile__project">
             <input type="checkbox" checked={asProject} onChange={(e) => {
                 setAsProject(e.target.checked);
@@ -91,7 +113,8 @@ export function NewFileDialog(props: NewFileDialogProps) {
             Create project <span className="wb-newfile__ext">.hdlboard.json</span>
           </label>
         )}
-        {boards !== undefined && <BoardChoice formId={formId} boards={boards} board={board} onBoard={setBoard} locked={onCreateProject !== undefined && !asProject} />}
+        {asMemory && <SizeField formId={formId} text={sizeText} onText={setSizeText} isValid={size !== undefined} />}
+        {boards !== undefined && !asMemory && <BoardChoice formId={formId} boards={boards} board={board} onBoard={setBoard} locked={onCreateProject !== undefined && !asProject} />}
       </form>
     </Dialog>
   );
@@ -153,10 +176,46 @@ function Hint({ name, language, board, asProject, error, kind = 'design', boards
   );
 }
 
-function LanguageChoice({ formId, language, onLanguage }: { formId: string; language: NewFileLanguage; onLanguage: (language: NewFileLanguage) => void }) {
+/** What Create makes of a memory, or why it cannot. */
+function MemoryHint({ name, size, error }: { name: string; size: number | undefined; error: string | undefined }) {
+  if (name.trim() === '') return <>Enter a name for the new file.</>;
+  if (error !== undefined) return <span className="wb-newfile__error">{error}</span>;
+  return (
+    <>
+      Creates <strong>{memoryFileName(name)}</strong>{size !== undefined && ` with ${size} bytes, all 00`}: a program or a table your design can load.
+    </>
+  );
+}
+
+function SizeField({ formId, text, onText, isValid }: { formId: string; text: string; onText: (text: string) => void; isValid: boolean }) {
+  return (
+    <>
+      <label className="wb-newfile__label wb-newfile__board-label" htmlFor={`${formId}-size`}>
+        Size in bytes
+      </label>
+      <input
+        id={`${formId}-size`} className="wb-newfile__name" type="text" inputMode="numeric" autoComplete="off" value={text}
+        aria-invalid={!isValid} aria-describedby={`${formId}-size-hint`} onChange={(e) => onText(e.target.value)}
+      />
+      <p id={`${formId}-size-hint`} className="wb-newfile__hint">
+        {isValid ? 'You can change it later.' : <span className="wb-newfile__error">Enter a number from 1 to {MAX_MEMORY_BYTES}.</span>}
+      </p>
+    </>
+  );
+}
+
+interface LanguageChoiceProps {
+  formId: string;
+  language: NewFileLanguage | 'memory';
+  onLanguage: (language: NewFileLanguage) => void;
+  /** Offers Memory as the third choice. */
+  onMemory?: () => void;
+}
+
+function LanguageChoice({ formId, language, onLanguage, onMemory }: LanguageChoiceProps) {
   return (
     <fieldset className="wb-newfile__languages">
-      <legend className="wb-newfile__label">Language</legend>
+      <legend className="wb-newfile__label">{onMemory ? 'Kind of file' : 'Language'}</legend>
       <label className="wb-newfile__radio">
         <input type="radio" name={`${formId}-language`} value="vhdl" checked={language === 'vhdl'} onChange={() => onLanguage('vhdl')} />
         VHDL <span className="wb-newfile__ext">.vhd</span>
@@ -165,6 +224,12 @@ function LanguageChoice({ formId, language, onLanguage }: { formId: string; lang
         <input type="radio" name={`${formId}-language`} value="verilog" checked={language === 'verilog'} onChange={() => onLanguage('verilog')} />
         Verilog <span className="wb-newfile__ext">.v</span>
       </label>
+      {onMemory && (
+        <label className="wb-newfile__radio">
+          <input type="radio" name={`${formId}-language`} value="memory" checked={language === 'memory'} onChange={onMemory} />
+          Memory <span className="wb-newfile__ext">{MEMORY_EXTENSION}</span>
+        </label>
+      )}
     </fieldset>
   );
 }

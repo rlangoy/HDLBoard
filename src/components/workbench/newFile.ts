@@ -32,6 +32,26 @@ export function baseName(input: string): string {
   return input.trim().replace(SOURCE_EXTENSION, '');
 }
 
+export const MEMORY_EXTENSION = '.hex';
+export const DEFAULT_MEMORY_BYTES = 256;
+const MEMORY_SUGGESTION = 'program';
+
+export const memoryFileName = (input: string): string => `${baseName(input.trim().replace(/\.hex$/i, ''))}${MEMORY_EXTENSION}`;
+
+/** Why a memory file may not get the typed name: the HDL names come from it, so it is an identifier too. */
+export function memoryFileNameError(input: string, existingNames: readonly string[]): string | undefined {
+  const name = memoryFileName(input);
+  const base = name.slice(0, -MEMORY_EXTENSION.length);
+  if (base === '') return 'Enter a file name.';
+  if (!VHDL_IDENTIFIER.test(base)) return 'Use letters, digits and single _ only, starting with a letter (your code is named after it).';
+  return fileNameRefusal(name, existingNames);
+}
+
+/** What New File suggests for a memory: `program`, while no file has that name. */
+export function suggestedMemoryName(suggestedName: string, existingNames: readonly string[]): string {
+  return memoryFileNameError(MEMORY_SUGGESTION, existingNames) === undefined ? MEMORY_SUGGESTION : suggestedName;
+}
+
 /** What the design inside a file of each language is called. */
 export const DESIGN_UNIT: Readonly<Record<NewFileLanguage, string>> = { vhdl: 'an entity', verilog: 'a module' };
 

@@ -4,6 +4,7 @@
 /** The board feature's words and its board-aware sources (docs/board_io_config_spec.md § 3, § 6.7, § 6.8). */
 
 import { describe, expect, it } from 'vitest';
+import { sourceFilesOf } from './fileKinds';
 import { builtInBoard, DEFAULT_BOARD } from '../../boards/boardCatalog';
 import { renamesBetween } from '../../boards/boardPorts';
 import { designUnits } from './tbDetect/designUnits';
@@ -86,7 +87,7 @@ describe('examples, starter files and New File on the DE1-SoC', () => {
   it('declares the board\'s names in both languages of every example', () => {
     for (const example of EXAMPLES) {
       const { added } = copyExample(example, [], () => 'x', DE1_SOC);
-      for (const file of added) {
+      for (const file of sourceFilesOf(added)) {
         const ports = declaredPorts(file.name, file.content);
         expect(ports.filter((port) => /^(KEY_N|HEX\d_N)$/.test(port)), file.name).toEqual([]);
       }

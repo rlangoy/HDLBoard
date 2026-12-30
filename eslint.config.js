@@ -14,6 +14,9 @@
 import tseslint from 'typescript-eslint';
 
 const NEW_CODE = [
+  // The HEX editor and memory files (docs/impl_hex_editor.md).
+  'src/components/workbench/hexEditor/**/*.ts',
+  'src/components/workbench/hexEditor/**/*.tsx',
   // Advice on beginners' mistakes in Verilog (docs/impl_verilog_beginner_mistakes.md).
   'src/components/workbench/verilogMistakes/**/*.ts',
   // The values at a runtime error, in a tooltip (docs/impl_values_at_error.md § 5).

@@ -77,9 +77,14 @@ import { EmptyProject } from './EmptyProject';
 import { SimulationCard, type SimStatus } from './SimulationCard';
 import { ConsoleOutput, type ConsoleLine, type ConsoleLink } from './ConsoleOutput';
 import { appendCapped } from './consoleLines';
-import { UPLOAD_ACCEPT, folderAfterRename, folderForUpload, topAfterDelete } from './fileKinds';
+import { UPLOAD_ACCEPT, folderAfterRename, folderForUpload, isMemoryFile, sourceFilesOf, topAfterDelete } from './fileKinds';
+import { HexEditor } from './hexEditor/HexEditor';
+import { formatHex } from './hexEditor/hexText';
+import { missingMemoryWarnings } from './hexEditor/missingMemory';
+import { useHexHistories } from './hexEditor/useHexHistories';
+import { useMemoryPackages } from './hexEditor/useMemoryPackages';
 import { createFileIds, type FileIds } from './fileIds';
-import { fileNameRefusal, incomingFileRefusals, PROJECT_FILE_REASON, UNREADABLE_ZIP_REASON, type RefusedFile } from './fileNameRules';
+import { incomingFileRefusals, renameRefusal, PROJECT_FILE_REASON, UNREADABLE_ZIP_REASON, type RefusedFile } from './fileNameRules';
 import { filesInZip, isZipName, projectFileInZip, zipPathOf, type ZipMember } from './zipUpload';
 import { DEFAULT_SHOWN_FILE, TOP_LEVEL_ENTITY, type VhdlFile } from './files';
 import { BUSY_STAGE, HdlClient, REFUSED_REASON, busyNotice, filesForRun, hdlBackendHttpUrl, hdlBackendUrl, type SynthResult } from './hdlClient';
@@ -752,14 +757,14 @@ export function Workbench() {
   // A pick in a pane header's file menu: as a click in Files, then the caret goes to its code.
   const handlePickFile = (id: string) => navigate(() => {
     handleOpenFile(id);
-    window.setTimeout(() => document.querySelector<HTMLElement>('.wb-split__pane.is-focused textarea')?.focus());
+    window.setTimeout(() => document.querySelector<HTMLElement>('.wb-split__pane.is-focused textarea, .wb-hexgrid')?.focus());
   });
 
   const handleRenameFile = (id: string, name: string) => {
     const current = files.find((f) => f.id === id);
     if (current === undefined || current.name === name) return;
     const otherNames = files.filter((f) => f.id !== id).map((f) => f.name);
-    const reason = fileNameRefusal(name, otherNames);
+    const reason = renameRefusal(current.name, name, otherNames);
     if (reason !== undefined) {
       setRefusal({ title: 'File not renamed', refused: [{ name, reason }] });
       return;
@@ -937,6 +942,12 @@ export function Workbench() {
     }
     // folderForUpload keeps the upload rules: .v to verilog/, VHDL to vhdl/.
     addFile(name, newDesignContent(name, language, findBoard(catalog, board).board), folderForUpload(name) ?? 'vhdl');
+  };
+
+  // New File › Memory: a memory of `size` bytes, all 00.
+  const handleCreateMemory = (name: string, size: number) => {
+    setDialog(null);
+    addFile(name, formatHex(new Uint8Array(size)), 'memory');
   };
 
   // "Create testbench" (§ 4.6): asks which design when the file declares several, makes
@@ -1708,7 +1719,9 @@ export function Workbench() {
     const topFile = files.find((f) => f.id === fileId);
     setRunTopName(topFile?.name ?? null);
     // The same selection `run` sends, so the markers' line numbers match what the compiler saw.
-    const runFiles = filesForRun(files, topFile?.name);
+    const sentFiles = filesForRun(files, topFile?.name);
+    // The checks below read code; the memory files only have to be there.
+    const runFiles = sourceFilesOf(sentFiles);
     const topUnit = runTarget ?? unitName;
     startDiagnosticsRun({ files: runFiles, ...(topFile && { top: { fileId: topFile.id, ...(topUnit !== null && { unitName: topUnit }) } }) });
     lastRunError.current = null;
@@ -1719,7 +1732,7 @@ export function Workbench() {
       source: runSource(fileId, unitName),
       // What the run is given, so the Waveform button can tell when the code has changed since.
       inputs: {
-        files: runFiles.map(({ id, name, content }) => ({ id, name, content })),
+        files: sentFiles.map(({ id, name, content }) => ({ id, name, content })),
         options: optionsKey(project.compilerOptions),
         target: fileId === null ? null : { fileId, runTarget, unitName },
       },
@@ -1727,9 +1740,11 @@ export function Workbench() {
     logRunBoard(isPortlessTop(topFile && tb.fileAnalysis(topFile.id), runTarget));
     warnProjectChecks(runFiles, topFile ? { fileId: topFile.id, unit: runTarget } : null);
     if (topFile) hintForeignNames(topFile, runTarget ?? unitName);
+    for (const warning of missingMemoryWarnings(sentFiles)) appendLog(warning, 'error');
     // GHDL's synthesis check (VHDL), beside the run: it never delays it (docs/impl_sim_only_warnings.md § 7).
     const synthCheck = toolCheck.start({
       runFiles,
+      memory: sentFiles.filter(isMemoryFile),
       topFileId: fileId,
       unitName: runTarget ?? unitName,
       compilerOptions: project.compilerOptions,
@@ -2109,6 +2124,9 @@ export function Workbench() {
     groupOf: designCheck.groupOf,
   });
   const fileMenu: FileMenuProps = { rows, onPick: handlePickFile, onNewFile: handleNewFile };
+  const hexHistories = useHexHistories(files);
+  const memoryPackages = useMemoryPackages({ files, addFile: (name, content) => insertFile(name, content, 'vhdl'), onChange: handleContentChange, log: appendLog });
+  const shownMemory = files.find((f) => f.id === activeFileId && isMemoryFile(f));
 
   const projectUnsaved = project !== null && hasUnsavedChanges(project, files);
   const gitHubSync = gitHubSyncState(project, files);
@@ -2260,6 +2278,7 @@ export function Workbench() {
           kind={testbenchNaming ? 'testbench' : 'design'}
           existingNames={files.map((f) => f.name)}
           onCreate={handleCreateFile}
+          onCreateMemory={testbenchNaming ? undefined : handleCreateMemory}
           onCreateProject={testbenchNaming ? undefined : (choice) => void handleCreateProject(choice)}
           openProjectName={project.name}
           boards={testbenchNaming ? undefined : catalog}
@@ -2421,6 +2440,18 @@ export function Workbench() {
               onDismissDiagnostics={dismissInEditor}
               onShowLineDiagnostics={showLineInEditor}
               projectFiles={files}
+              memory={
+                shownMemory && (
+                  <HexEditor
+                    key={shownMemory.id}
+                    file={shownMemory}
+                    fileMenu={fileMenu}
+                    histories={hexHistories}
+                    packages={memoryPackages}
+                    onChange={(content) => handleContentChange(shownMemory.id, content)}
+                  />
+                )
+              }
               split={tb.editorSplit(fileMenu, designCheck.badgeFor, topSuggestion.chip)}
               emptyProject={
                 files.length === 0 && (

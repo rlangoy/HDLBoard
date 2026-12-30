@@ -9,7 +9,8 @@
  *
  * `vhdl/` and `verilog/` hold designs, one per language, and a run sends the files of
  * one of them, chosen by the folder of the file marked as top. `work/` holds VHDL
- * testbenches that are kept out of every run.
+ * testbenches that are kept out of every run. `memory/` holds data (`.hex`) a design reads by
+ * name: every run sends it, and nothing reads it as code (docs/impl_hex_editor.md).
  */
 
 import type { VhdlFile } from './files';
@@ -18,7 +19,7 @@ export type Folder = VhdlFile['folder'];
 export type Language = 'vhdl' | 'verilog';
 
 /** The order the Files panel and the file menu list folders in. */
-export const FOLDER_ORDER: readonly Folder[] = ['vhdl', 'verilog', 'work'];
+export const FOLDER_ORDER: readonly Folder[] = ['vhdl', 'verilog', 'work', 'memory'];
 
 /** Every file in Files order: folder by folder, each in project order. */
 export function filesInFolderOrder<T extends Pick<VhdlFile, 'folder'>>(files: readonly T[]): T[] {
@@ -29,17 +30,19 @@ export function filesInFolderOrder<T extends Pick<VhdlFile, 'folder'>>(files: re
  * The `accept` of the upload picker; a drop is not filtered by it, so `folderForUpload` decides too.
  * A .zip is opened and its files are added one by one (zipUpload.ts); a .json is a project file (projectFile.ts).
  */
-export const UPLOAD_ACCEPT = '.vhd,.vhdl,.v,.vh,.zip,.json';
+export const UPLOAD_ACCEPT = '.vhd,.vhdl,.v,.vh,.hex,.zip,.json';
 /** What the drop hint and the rejection line call the accepted files. */
-export const ACCEPTED_FILES_TEXT = '.vhd / .vhdl / .v / .vh / .zip / .json';
+export const ACCEPTED_FILES_TEXT = '.vhd / .vhdl / .v / .vh / .hex / .zip / .json';
 /** What Project files' drop area accepts: a project file (.json) opens a project rather than joining one. */
-export const PROJECT_ACCEPTED_FILES_TEXT = 'VHDL (.vhd, .vhdl) and Verilog (.v, .vh) files, or a .zip of them';
+export const PROJECT_ACCEPTED_FILES_TEXT = 'VHDL (.vhd, .vhdl), Verilog (.v, .vh) and memory (.hex) files, or a .zip of them';
 
 // Keep in step with server/src/engines/language.ts, which applies the same extension rules
 // on the backend (the two packages share no code).
 const VERILOG_NAME = /\.vh?$/i;
 const VHDL_NAME = /\.(vhdl?|vhd)$/i;
 const VHDL_TESTBENCH_NAME = /^tb_/i;
+// Keep in step with server/src/engines/memoryFiles.ts.
+const MEMORY_NAME = /\.hex$/i;
 
 export function languageOfName(name: string): Language | undefined {
   if (VERILOG_NAME.test(name)) return 'verilog';
@@ -55,6 +58,16 @@ export function isVerilogFile({ name }: { readonly name: string }): boolean {
   return languageOfName(name) === 'verilog';
 }
 
+/** A memory file (`.hex`): data, of no language. */
+export function isMemoryFile({ name }: { readonly name: string }): boolean {
+  return MEMORY_NAME.test(name);
+}
+
+/** The files that hold code, which is all a compiler or a check of the code reads. */
+export function sourceFilesOf<T extends { readonly name: string }>(files: readonly T[]): T[] {
+  return files.filter((file) => !isMemoryFile(file));
+}
+
 /** The language a folder's files are written in; a testbench in `work/` is VHDL. */
 function languageOfFolder(folder: Folder): Language {
   return folder === 'verilog' ? 'verilog' : 'vhdl';
@@ -66,6 +79,7 @@ function languageOfFolder(folder: Folder): Language {
  * because it is compiled together with the design it tests (it is often the top).
  */
 export function folderForUpload(name: string): Folder | undefined {
+  if (isMemoryFile({ name })) return 'memory';
   const language = languageOfName(name);
   if (language === undefined) return undefined;
   if (language === 'verilog') return 'verilog';

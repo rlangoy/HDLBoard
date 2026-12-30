@@ -11,6 +11,7 @@
  */
 
 import type { VhdlFile } from '../workbench/files';
+import { sourceFilesOf } from '../workbench/fileKinds';
 import { filesForRun } from '../workbench/hdlClient';
 import { analyzeFile, type FileSymbols } from '../workbench/symbols/fileSymbols';
 import { declaredUnits, type DeclaredUnit } from '../workbench/symbols/instances';
@@ -44,10 +45,11 @@ const PARAMETER_LIST_PREFIX = 2;
 
 /**
  * The files the run with top file `topFileName` compiled – its design folder, `vhdl/`
- * or `verilog/` – or every file while the run is not known.
+ * or `verilog/` – or every source file while the run is not known.
  */
 export function filesOfRun(files: readonly VhdlFile[], topFileName: string | undefined): readonly VhdlFile[] {
-  return topFileName === undefined || !files.some((file) => file.name === topFileName) ? files : filesForRun(files, topFileName);
+  const known = files.some((file) => file.name === topFileName);
+  return sourceFilesOf(known ? filesForRun(files, topFileName) : files);
 }
 
 function findUnit(files: readonly VhdlFile[], name: string): Unit | undefined {

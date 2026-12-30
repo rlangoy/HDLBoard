@@ -344,6 +344,16 @@ export function AlertIcon(props: SVGProps<SVGSVGElement>) {
   return <OutlineIcon paths={['m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3', 'M12 9v4', 'M12 17h.01']} {...props} />;
 }
 
+/** An arrow turning back to the left. */
+export function UndoIcon(props: SVGProps<SVGSVGElement>) {
+  return <OutlineIcon paths={['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11']} {...props} />;
+}
+
+/** An arrow turning on to the right. */
+export function RedoIcon(props: SVGProps<SVGSVGElement>) {
+  return <OutlineIcon paths={['m15 14 5-5-5-5', 'M20 9H9.5a5.5 5.5 0 0 0 0 11H13']} {...props} />;
+}
+
 /** Two arrows in a circle: download a file again from its URL. */
 export function RefreshIcon(props: SVGProps<SVGSVGElement>) {
   return (

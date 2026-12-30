@@ -8,7 +8,7 @@
  * with `tb_`, which is reserved for internal use. Pure.
  */
 
-import { ACCEPTED_FILES_TEXT, folderForUpload } from './fileKinds';
+import { ACCEPTED_FILES_TEXT, folderForUpload, isMemoryFile } from './fileKinds';
 
 /** The start of a file name that is reserved for internal use. */
 export const RESERVED_PREFIX = 'tb_';
@@ -39,6 +39,15 @@ export function fileNameRefusal(name: string, existingNames: readonly string[]):
   if (isReserved(name)) return RESERVED_PREFIX_REASON;
   if (isTaken(name, existingNames)) return existsReason(name);
   return undefined;
+}
+
+/** Bytes do not become code by a new name, nor code bytes. */
+export const KIND_CHANGE_REASON = 'A memory file keeps the extension .hex, and only a memory file can have it.';
+
+/** Why `current` may not be renamed to `name`, or `undefined` if it may. */
+export function renameRefusal(current: string, name: string, otherNames: readonly string[]): string | undefined {
+  if (isMemoryFile({ name: current }) !== isMemoryFile({ name })) return KIND_CHANGE_REASON;
+  return fileNameRefusal(name, otherNames);
 }
 
 export const NOT_SOURCE_REASON = `Only ${ACCEPTED_FILES_TEXT} files can be added.`;

@@ -417,7 +417,7 @@ export function entryFileRefusal(name: string): string | undefined {
   return undefined;
 }
 
-export const NOT_SOURCE_ENTRY = 'Not a VHDL or Verilog file (.vhd / .vhdl / .v / .vh), so it is not opened in Files.';
+export const NOT_SOURCE_ENTRY = 'Not a VHDL, Verilog or memory file (.vhd / .vhdl / .v / .vh / .hex), so it is not opened in Files.';
 
 export const MISSING_LOCAL_FILE =
   'Not found: it is stored in the project folder. Choose the project folder, or upload it together with the project file.';
