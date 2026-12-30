@@ -100,7 +100,7 @@ const CATALOGUE: readonly ExampleEntry[] = [
     title: 'ROM to LEDs',
     description: 'Shows the bytes of a memory file, pattern.hex, on the LEDs; the switches choose the address. Open pattern.hex to change them.',
     role: 'design',
-    files: { vhdl: ['rom_to_leds', 'pattern_hex'], verilog: ['rom_to_leds_v', 'pattern_hex'] },
+    files: { vhdl: ['rom_to_leds', 'pattern_hex', 'pattern_pkg'], verilog: ['rom_to_leds_v', 'pattern_hex'] },
   },
   {
     key: 'key_uart_tx',

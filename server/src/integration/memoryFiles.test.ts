@@ -25,7 +25,15 @@ const skip = ghdl.skip || icarus.skip;
 const fixture = (directory: FixtureDirectory, name: string): VhdlFileInput => ({ name, content: readFixture(directory, name) });
 
 const PATTERN = fixture('memory', 'pattern.hex');
-const EXAMPLES = [fixture('vhdl', 'romToLeds.vhdl'), fixture('verilog', 'romToLeds.v')];
+/** The files of the ROM to LEDs example, the design first. */
+const EXAMPLES = [
+  [fixture('vhdl', 'romToLeds.vhdl'), PATTERN, fixture('vhdl', 'pattern_pkg.vhd')],
+  [fixture('verilog', 'romToLeds.v'), PATTERN],
+];
+/** A student's own VHDL that reads the memory file with TEXTIO. */
+const LOAD_HEX = fixture('memory', 'load_hex.vhd');
+/** The designs that read the memory file themselves, in each language. */
+const READERS = [LOAD_HEX, fixture('verilog', 'romToLeds.v')];
 /** Three addresses of pattern.hex and the LEDs that show their bytes. */
 const STEPS = [
   { name: 'address 0', sw: '0000000000', key: '1111', expect: { ledr: '0000000001' } },
@@ -46,7 +54,8 @@ const generated: Readonly<Record<string, VhdlFileInput[]>> = {
       name: 'rom.vhd',
       content: `${VHDL_HEAD}use work.pattern_pkg.all;\n${VHDL_ENTITY}architecture rtl of rom is\nsignal pattern_mem : pattern_mem_t := PATTERN_DATA;\n${VHDL_BODY}`,
     },
-    ...['pattern_pkg.vhd', 'one_pkg.vhd', 'short_pkg.vhd'].map((name) => fixture('memory', name)),
+    fixture('vhdl', 'pattern_pkg.vhd'),
+    ...['one_pkg.vhd', 'short_pkg.vhd'].map((name) => fixture('memory', name)),
   ],
 };
 
@@ -61,17 +70,20 @@ describe('memory files', { skip }, () => {
 
   const withSession = (body: (client: WsTestClient) => Promise<void>) => withSessionOn(backend.port, body);
 
-  for (const example of EXAMPLES) {
-    test(`the example ${example.name} shows the bytes`, () =>
+  for (const files of [...EXAMPLES, [LOAD_HEX, PATTERN]]) {
+    const top = files[0]?.name ?? '';
+    test(`${top} shows the bytes`, () =>
       withSession(async (client) => {
-        await startRun(client, [example, PATTERN], example.name);
+        await startRun(client, files, top);
         await playBoardScenario(client, STEPS);
       }));
+  }
 
-    test(`${example.name} does not find a file that was deleted after the last run`, () =>
+  for (const design of READERS) {
+    test(`${design.name} does not find a file that was deleted after the last run`, () =>
       withSession(async (client) => {
-        await startRun(client, [example, PATTERN], example.name);
-        client.run([example], example.name);
+        await startRun(client, [design, PATTERN], design.name);
+        client.run([design], design.name);
         await client.until((frame) => /(cannot open file|unable to open)[^\n]*pattern\.hex/i.test('text' in frame ? String(frame.text) : ''));
       }));
   }
@@ -95,10 +107,8 @@ describe('memory files', { skip }, () => {
 
   test('the synthesis check finds the memory file load_hex reads', () =>
     withSession(async (client) => {
-      const [example] = EXAMPLES;
-      assert.ok(example);
-      client.sendFrame({ verb: 'SYNTH-CHECK', id: 2, top: 'romToLeds', files: [example.name] });
-      await startRun(client, [example, PATTERN], example.name);
+      client.sendFrame({ verb: 'SYNTH-CHECK', id: 2, top: 'romToLeds', files: [LOAD_HEX.name] });
+      await startRun(client, [LOAD_HEX, PATTERN], LOAD_HEX.name);
       const result = await client.until((frame) => frame.verb === 'SYNTH-RESULT');
       assert.ok(result.verb === 'SYNTH-RESULT' && !/cannot open|not found/i.test(result.text), JSON.stringify(result));
     }));

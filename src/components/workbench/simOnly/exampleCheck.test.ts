@@ -13,8 +13,8 @@ const board = (id: string): BoardDefinition => BUILT_IN_BOARDS.find((b) => b.id 
 const simOnlyIds = (b: BoardDefinition, mode: 'synthesis' | 'simulation' = 'synthesis') => [...simOnlyExamples(examplesFor(b), b, mode).keys()].sort();
 
 describe('which example cards are SIM-only', () => {
-  test('on the Default board: two clocks, the slow clock of the blink example, and VHDL that reads a file', () => {
-    expect(simOnlyIds(DEFAULT_BOARD)).toEqual(['blink_verilog', 'blink_vhdl', 'key_counter_two_clocks_verilog', 'key_counter_two_clocks_vhdl', 'rom_to_leds_vhdl']);
+  test('on the Default board: two clocks, and the slow clock of the blink example', () => {
+    expect(simOnlyIds(DEFAULT_BOARD)).toEqual(['blink_verilog', 'blink_vhdl', 'key_counter_two_clocks_verilog', 'key_counter_two_clocks_vhdl']);
   });
 
   test('the two-clocks example, for its flip-flop template', () => {

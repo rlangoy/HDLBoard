@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'vitest';
 import { EXAMPLE_FILES } from '../files';
 import { entryFileRefusal } from '../projectFile';
-import { verilogLoadCode } from './hdlSnippets';
+import { packageSignalCode, packageUseCode, verilogLoadCode } from './hdlSnippets';
 import { readHex } from './hexText';
 import { isPackageOf, memoryPackage, packageFileName } from './memoryPackage';
 import { memoryNames } from './memoryNames';
@@ -17,9 +17,15 @@ const pattern = patternReading.kind === 'bytes' ? patternReading.bytes : new Uin
 
 describe('the generated code is what the integration tests run', () => {
   test('Verilog $readmemh', () => expect(verilogLoadCode('pattern.hex', pattern.length)).toMatchFileSnapshot(`${FIXTURES}/readmemh.v`));
-  test('VHDL package', () => expect(memoryPackage('pattern.hex', pattern)).toMatchFileSnapshot(`${FIXTURES}/pattern_pkg.vhd`));
+  test('VHDL package', () => expect(memoryPackage('pattern.hex', pattern)).toMatchFileSnapshot('../../../../tests/fixtures/vhdl/pattern_pkg.vhd'));
   test('a VHDL package of a single byte', () => expect(memoryPackage('one.hex', Uint8Array.of(0x5a))).toMatchFileSnapshot(`${FIXTURES}/one_pkg.vhd`));
   test('a VHDL package that ends in 00', () => expect(memoryPackage('short.hex', Uint8Array.of(1, 2, 0, 0))).toMatchFileSnapshot(`${FIXTURES}/short_pkg.vhd`));
+});
+
+test('the VHDL ROM to LEDs example has the lines and the package Generate HDL gives', () => {
+  expect(contentOf('rom_to_leds')).toContain(`\n${packageUseCode('pattern.hex')}\n`);
+  expect(contentOf('rom_to_leds')).toContain(`    ${packageSignalCode('pattern.hex')}\n`);
+  expect(contentOf('pattern_pkg')).toBe(memoryPackage('pattern.hex', pattern));
 });
 
 test('the Verilog ROM to LEDs example has the code Generate HDL copies', () => {

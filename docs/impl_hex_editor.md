@@ -76,7 +76,7 @@ when the bytes change the editor says that it is out of date, with *Update*. A f
 that HDLBoard did not write is never changed.
 
 There is no choice that copies a VHDL `load_hex` function: it works in simulation only, and is hard to use for
-a beginner. Code that has such a function still runs, as the VHDL *ROM to LEDs* example does (§ 7). It can be
+a beginner. Code that has such a function still runs (`tests/fixtures/memory/load_hex.vhd`). It can be
 short because a run sends one byte per line (§ 5).
 
 ## 5. A run
@@ -101,9 +101,10 @@ Not in this version: insert and delete in the middle, find, 16- and 32-bit words
 ## 7. Example and tests
 
 *ROM to LEDs*, in both languages and for every board with examples: the switches choose an address of
-`pattern.hex`, the LEDs show the byte. The VHDL card is SIM-only, as it reads a file.
+`pattern.hex`, the LEDs show the byte. The VHDL one uses the package, `pattern_pkg.vhd`, which comes
+with it; a test keeps that file equal to what *Generate HDL* writes.
 
-The generated code is stored in `tests/fixtures/memory/`. A unit test keeps it equal to what the
+The generated code is stored in `tests/fixtures/memory/` and `tests/fixtures/vhdl/pattern_pkg.vhd`. A unit test keeps it equal to what the
 generator writes (`generatedCode.test.ts`), and the server's `integration/memoryFiles.test.ts` compiles
 and runs it in GHDL and Icarus. Quartus has not been run on it.
 
