@@ -10,7 +10,7 @@
 
 import { browserTokenStore, desktopTokenStore, type TokenStore } from '../../github/tokenStore';
 import type { AuthorizationCallback } from '../../github/webFlow';
-import { FOLDER_ORDER, filesInFolderOrder } from './fileKinds';
+import { FOLDER_ORDER, filesInFolderOrder, isMemoryFile } from './fileKinds';
 import type { VhdlFile } from './files';
 import { parseStoredProject, type OpenProject } from './projectFile';
 import { parseSimModels } from './simOnly/simModels';
@@ -169,7 +169,7 @@ export function parseWorkspace(json: string | null | undefined): Workspace | und
 
   // Up to 1.3.0 the shown file was the active tab, `activeTabId`; the tabs, `openTabs`, are gone.
   const activeFileId = [r.activeFileId, r.activeTabId].find(known) ?? filesInFolderOrder(files)[0]?.id ?? null;
-  const topFileId = known(r.topFileId) ? r.topFileId : null;
+  const topFileId = known(r.topFileId) && !files.some((f) => f.id === r.topFileId && isMemoryFile(f)) ? r.topFileId : null;
   const topUnit = topFileId !== null && typeof r.topUnit === 'string' ? r.topUnit : null;
   return {
     files: files.map(({ id, name, folder, content }) => ({ id, name, folder, content })),

@@ -133,7 +133,7 @@ function FileMenuItem({ row, onPick }: { row: FileRow; onPick: () => void }) {
 }
 
 /** ↑ ↓ Home End move between the items; Tab leaves the menu (usePopover handles Escape). */
-function handleMenuKey(e: KeyboardEvent<HTMLDivElement>, onDismiss: () => void) {
+export function handleMenuKey(e: KeyboardEvent<HTMLDivElement>, onDismiss: () => void) {
   if (e.key === 'Tab') {
     e.preventDefault();
     onDismiss();
@@ -153,7 +153,7 @@ function nextItemIndex(key: string, current: number, count: number): number | un
 }
 
 /** Opening puts focus on the shown file, the menu button pattern's checked item. */
-function useFocusShownItem(menuRef: RefObject<HTMLDivElement>) {
+export function useFocusShownItem(menuRef: RefObject<HTMLDivElement>) {
   useEffect(() => {
     const menu = menuRef.current;
     const shown = menu?.querySelector<HTMLElement>('[aria-checked="true"]');
@@ -162,7 +162,7 @@ function useFocusShownItem(menuRef: RefObject<HTMLDivElement>) {
 }
 
 /** A menu opened near the editor's right edge moves left, so it never covers the Board I/O pane. */
-function useKeepInsideEditor(menuRef: RefObject<HTMLDivElement>) {
+export function useKeepInsideEditor(menuRef: RefObject<HTMLDivElement>) {
   useLayoutEffect(() => {
     const menu = menuRef.current;
     const editor = menu?.closest('.wb-editor');

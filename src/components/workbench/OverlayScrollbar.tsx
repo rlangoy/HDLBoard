@@ -76,7 +76,13 @@ export function useScrollMetrics(targetRef: RefObject<HTMLElement>): BothAxes {
     }
     measure();
   });
-  useEffect(() => () => attached.current?.detach(), []);
+  useEffect(
+    () => () => {
+      attached.current?.detach();
+      attached.current = null; // StrictMode runs the effects again: it must then attach again
+    },
+    [],
+  );
 
   return metrics;
 }

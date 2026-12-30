@@ -28,6 +28,8 @@ export interface CodeEditorProps {
    * docs/cleanup_file_tabs.md F3); none while nothing is shown.
    */
   split?: SplitEditorProps;
+  /** The HEX editor, in place of the panes while a memory file is shown (docs/impl_hex_editor.md). */
+  memory?: ReactNode;
   /** Shown instead of panes while the project has no files (docs/cleanup_file_tabs.md § 5.6). */
   emptyProject?: ReactNode;
   /** Every file of the project, for the questions a pasted architecture raises. */
@@ -88,6 +90,7 @@ export function CodeEditor({
   onDismissDiagnostics,
   onShowLineDiagnostics,
   split,
+  memory,
   emptyProject,
   projectFiles,
 }: CodeEditorProps) {
@@ -95,11 +98,12 @@ export function CodeEditor({
   return (
     <div className={cx('wb-editor', drop.dragging && 'is-drag-over')} {...drop.handlers}>
       {drop.dragging && <DropHint />}
-      {split ? (
-        <SplitEditor {...split} diagnostics={diagnostics} onChange={onChange} onDismissDiagnostics={onDismissDiagnostics} onShowLineDiagnostics={onShowLineDiagnostics} projectFiles={projectFiles} />
-      ) : (
-        emptyProject
-      )}
+      {memory ??
+        (split ? (
+          <SplitEditor {...split} diagnostics={diagnostics} onChange={onChange} onDismissDiagnostics={onDismissDiagnostics} onShowLineDiagnostics={onShowLineDiagnostics} projectFiles={projectFiles} />
+        ) : (
+          emptyProject
+        ))}
     </div>
   );
 }

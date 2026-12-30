@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { sourceFilesOf } from '../workbench/fileKinds';
 import type { VhdlFile } from '../workbench/files';
 import type { WaveClientHandlers } from '../workbench/hdlClient';
 import { filesOfRun, findDeclaration, scopeFileName, type DeclarationTarget } from './declarations';
@@ -265,7 +266,7 @@ export function useWaveformView(input: WaveformViewInput): WaveformView {
   const { files } = input;
   // The files of the run whose waveform is on screen – not the newest run's, which may still be loading.
   const shownOrigin = originOf(runs.origins, waveform.state.dataRun);
-  const runFiles = useCallback(() => filesOf(shownOrigin, files()), [shownOrigin, files]);
+  const runFiles = useCallback(() => filesOf(shownOrigin, sourceFilesOf(files())), [shownOrigin, files]);
   const open = () => (state === 'empty' ? setDialogOpen(true) : runs.showView());
   const openAt = (fs: number) => {
     setFocus((previous) => ({ fs, id: (previous?.id ?? 0) + 1 }));

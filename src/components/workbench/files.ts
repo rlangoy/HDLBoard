@@ -9,11 +9,14 @@
  * which copies one into the Files panel when it is opened.
  * ------------------------------------------------------------------ */
 
+/** The folders of the file tree: designs by language, VHDL testbenches kept out of runs, and memory files. */
+export type FileFolder = 'vhdl' | 'verilog' | 'work' | 'memory';
+
 export interface VhdlFile {
   id: string;
   name: string;
   /** Folder the file tree groups it under. */
-  folder: 'vhdl' | 'verilog' | 'work';
+  folder: FileFolder;
   content: string;
 }
 
@@ -281,6 +284,93 @@ module blinkTest (
     assign HEX4_N = 7'b1111111;
     assign HEX5_N = 7'b1111111;
 endmodule
+`;
+
+/** ROM to LEDs: a memory file read as Generate HDL writes it (docs/impl_hex_editor.md § 7). */
+const ROM_TO_LEDS_VHD = `library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+-- A ROM with 16 bytes from pattern.hex: SW(3 downto 0) chooses the address,
+-- LEDR(7 downto 0) shows the byte. Open pattern.hex in Files, change a byte
+-- and press Start again.
+entity romToLeds is
+    port (
+        SW   : in  std_logic_vector(9 downto 0);
+        LEDR : out std_logic_vector(9 downto 0)
+    );
+end entity romToLeds;
+
+architecture rtl of romToLeds is
+    use std.textio.all;
+    type pattern_mem_t is array (0 to 15) of std_logic_vector(7 downto 0);
+
+    -- Reads one byte per line from a memory file (simulation only).
+    -- For the FPGA, open pattern.hex and choose Generate HDL,
+    -- Create VHDL memory package.
+    impure function load_hex(file_name : string) return pattern_mem_t is
+        file     hex_file : text open read_mode is file_name;
+        variable row      : line;
+        variable value    : std_logic_vector(7 downto 0);
+        variable is_hex   : boolean;
+        variable memory   : pattern_mem_t := (others => x"00");
+        variable address  : natural := 0;
+    begin
+        while not endfile(hex_file) and address < memory'length loop
+            readline(hex_file, row);
+            hread(row, value, is_hex);
+            assert is_hex report file_name & ": no hex byte for address " & integer'image(address) severity failure;
+            memory(address) := value;
+            address := address + 1;
+        end loop;
+        assert endfile(hex_file) report file_name & " has more bytes than the memory" severity warning;
+        return memory;
+    end function;
+
+    signal pattern_mem : pattern_mem_t := load_hex("pattern.hex");
+
+begin
+
+    LEDR(7 downto 0) <= pattern_mem(to_integer(unsigned(SW(3 downto 0))));
+    LEDR(9 downto 8) <= (others => '0');           -- unused LEDs off
+
+end architecture rtl;
+`;
+
+const ROM_TO_LEDS_V = `// A ROM with 16 bytes from pattern.hex: SW[3:0] chooses the address,
+// LEDR[7:0] shows the byte. Open pattern.hex in Files, change a byte
+// and press Start again.
+module romToLeds (
+    input  wire [9:0]  SW,
+    output wire [9:0]  LEDR
+);
+    reg [7:0] pattern_mem [0:15];
+
+    initial begin
+        $readmemh("pattern.hex", pattern_mem);
+    end
+
+    assign LEDR[7:0] = pattern_mem[SW[3:0]];
+    assign LEDR[9:8] = 0;          // unused LEDs off
+endmodule
+`;
+
+const PATTERN_HEX = `01
+02
+04
+08
+10
+20
+40
+80
+81
+42
+24
+18
+18
+24
+42
+81
 `;
 
 const KEY_COUNTER_2_LED_V = `// KEY_N[0] counts up, KEY_N[1] resets; the count is shown on LEDR[7:0].
@@ -1952,6 +2042,7 @@ endmodule
 `;
 
 export const EXAMPLE_FILES: VhdlFile[] = [
+  { id: 'pattern_hex', name: 'pattern.hex', folder: 'memory', content: PATTERN_HEX },
   { id: 'de1_soc', name: 'DE1_SoC.vhdl', folder: 'vhdl', content: DE1_SOC_VHD },
   { id: 'blink_test', name: 'blinkTest.vhdl', folder: 'vhdl', content: BLINK_TEST_VHD },
   { id: 'key_counter_2_led', name: 'keyCouter2Led.vhdl', folder: 'vhdl', content: KEY_COUNTER_2_LED_VHD },
@@ -1960,6 +2051,7 @@ export const EXAMPLE_FILES: VhdlFile[] = [
   { id: 'and_gate', name: 'and_gate.vhdl', folder: 'vhdl', content: AND_GATE_VHD },
   { id: 'and_gate_tb', name: 'and_gate_tb.vhd', folder: 'vhdl', content: AND_GATE_TB_VHD },
   { id: 'and_gate_truthtable_tb', name: 'and_gate_truthtable_tb.vhd', folder: 'vhdl', content: AND_GATE_TRUTHTABLE_TB_VHD },
+  { id: 'rom_to_leds', name: 'romToLeds.vhdl', folder: 'vhdl', content: ROM_TO_LEDS_VHD },
   { id: 'key_uart_tx', name: 'keyUartTx.vhdl', folder: 'vhdl', content: KEY_UART_TX_VHD },
   { id: 'uart_tx', name: 'UART_Tx.vhdl', folder: 'vhdl', content: UART_TX_VHD },
   { id: 'uart_tx_tb', name: 'UART_Tx_tb.vhd', folder: 'vhdl', content: UART_TX_TB_VHD },
@@ -1974,6 +2066,7 @@ export const EXAMPLE_FILES: VhdlFile[] = [
   { id: 'and_gate_v', name: 'and_gate.v', folder: 'verilog', content: AND_GATE_V },
   { id: 'and_gate_tb_v', name: 'and_gate_tb.v', folder: 'verilog', content: AND_GATE_TB_V },
   { id: 'and_gate_truthtable_tb_v', name: 'and_gate_truthtable_tb.v', folder: 'verilog', content: AND_GATE_TRUTHTABLE_TB_V },
+  { id: 'rom_to_leds_v', name: 'romToLeds.v', folder: 'verilog', content: ROM_TO_LEDS_V },
   { id: 'key_uart_tx_v', name: 'keyUartTx.v', folder: 'verilog', content: KEY_UART_TX_V },
   { id: 'uart_tx_v', name: 'UART_Tx.v', folder: 'verilog', content: UART_TX_V },
   { id: 'uart_tx_tb_v', name: 'UART_Tx_tb.v', folder: 'verilog', content: UART_TX_TB_V },

@@ -132,15 +132,23 @@ const readsSimulatorClock = (label: string) => SIMULATOR_CLOCK_EXAMPLES.some((p)
 
 /** The example that shows two clocks, SIM-only on purpose. */
 const isTwoClocksExample = (name: string) => name.startsWith('keyCounterTwoClocks');
+
+/** The VHDL example that reads a memory file: Quartus needs the package instead (docs/impl_hex_editor.md § 7). */
+const isFileExample = (name: string) => name === 'romToLeds.vhdl';
+
 const offTheBoard = (name: string, content: string) => checkOf([source(name, content)]).findings.filter((f) => f.tier !== 'quiet');
 
 describe('the examples', () => {
-  test.each(DESIGNS.filter(([label, name]) => !readsSimulatorClock(label) && !isTwoClocksExample(name)))('%s has no finding that keeps it off the board', (_label, name, content) => {
+  test.each(DESIGNS.filter(([label, name]) => !readsSimulatorClock(label) && !isTwoClocksExample(name) && !isFileExample(name)))('%s has no finding that keeps it off the board', (_label, name, content) => {
     expect(checkOf([source(name, content)]).findings.filter((f) => f.tier !== 'quiet')).toEqual([]);
   });
 
   test.each(DESIGNS.filter(([, name]) => isTwoClocksExample(name)))('%s is SIM-only for its two clocks, and nothing else', (_label, name, content) => {
     expect(offTheBoard(name, content).map((f) => f.register?.kind)).toEqual(['two-clocks']);
+  });
+
+  test.each(DESIGNS.filter(([, name]) => isFileExample(name)))('%s is SIM-only for the file it reads, and nothing else', (_label, name, content) => {
+    expect(new Set(offTheBoard(name, content).map((f) => f.construct))).toEqual(new Set(['vhdl-file-io']));
   });
 
   test.each(DESIGNS.filter(([label]) => readsSimulatorClock(label)))('%s is SIM-only for its simulator clock, and nothing else', (_label, name, content) => {

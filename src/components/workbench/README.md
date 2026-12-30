@@ -378,10 +378,10 @@ another element over the panel is inert.
 owns file-reading (`Workbench`'s `readAndAddFiles`, shared with the `<input
 type="file">` picker) — `FileExplorer` does no reading itself. This matters
 beyond not repeating code: a native file picker's
-`accept=".vhd,.vhdl,.v,.vh"` only filters what the *dialog* shows, never
+`accept` (`UPLOAD_ACCEPT`: `.vhd,.vhdl,.v,.vh,.hex,.zip,.json`) only filters what the *dialog* shows, never
 what a drop can deliver, so `readAndAddFiles` is where other files actually
 get rejected (a red console line, `Skipped <name>: not a .vhd / .vhdl / .v /
-.vh file.`), regardless of which path they arrived by. Which folder a file
+.vh / .hex file.`), regardless of which path they arrived by. Which folder a file
 lands in is `folderForUpload` in `fileKinds.ts` (see below), not this
 component.
 
@@ -727,7 +727,8 @@ Pure modules, so `Workbench` and `FileExplorer` never look at a file name
 themselves, and covered by vitest (`npm test`):
 
 - `folderForUpload(name)` — `.v`/`.vh` go to `verilog/`, `.vhd`/`.vhdl` to
-  `vhdl/`, a VHDL `tb_*` to `work/`, anything else is refused. A Verilog
+  `vhdl/`, a VHDL `tb_*` to `work/`, a memory file (`.hex`, docs/impl_hex_editor.md) to `memory/`,
+  anything else is refused. A Verilog
   testbench stays in `verilog/` because it is compiled with its design.
 - `sourceFolderFor(top)` — which folder a run sends.
 - `folderAfterRename(current, newName)` — a rename that changes the language

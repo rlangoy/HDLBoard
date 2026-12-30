@@ -79,6 +79,7 @@ const NEW_CODE = [
   // The values at a runtime error (docs/impl_values_at_error.md).
   'src/values/**/*.ts',
   'src/integration/valuesAtError.test.ts',
+  'src/integration/memoryFiles.test.ts',
 ];
 
 const MAX_FUNCTION_LINES = 40;

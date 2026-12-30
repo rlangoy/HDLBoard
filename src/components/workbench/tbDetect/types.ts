@@ -7,6 +7,7 @@
  */
 
 import type { Language } from '../fileKinds';
+import type { FileFolder } from '../files';
 
 export type { Language };
 
@@ -98,7 +99,7 @@ export interface TestbenchRegion {
 export interface FileAnalysis {
   readonly fileId: string;
   readonly name: string;
-  readonly folder: 'vhdl' | 'verilog' | 'work';
+  readonly folder: FileFolder;
   /** The content this result was computed from — the cache key. */
   readonly content: string;
   readonly language: Language;

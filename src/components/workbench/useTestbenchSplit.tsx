@@ -7,6 +7,7 @@ import {
   narrowView, paneOf, pairKey, resolveView, showsSuggestion, withCurrentUnit,
   type EditorView, type PairEvent, type PaneRole, type WorkingPane,
 } from './editorView';
+import { isMemoryFile } from './fileKinds';
 import type { VhdlFile } from './files';
 import { roleConflict, testbenchesFor, withPair, withRole, withoutContradictedPairs, withoutFile, type TestbenchChoice } from './splitModel';
 import { RoleConflictDialog } from './RoleConflictDialog';
@@ -121,6 +122,8 @@ export function useTestbenchSplit(options: TestbenchSplitOptions): TestbenchSpli
   const [pendingRole, setPendingRole] = useState<PendingRoleChange | null>(null);
   const displayRef = useRef(display);
   displayRef.current = display;
+  const filesRef = useRef(files);
+  filesRef.current = files;
   const pins = useRef(new Map<string, EditorView>());
   const recentFileIds = useRef<string[]>([]);
   const split = useEditorSplit({ onCollapse: (pane) => pinView(otherPane(pane)), onCollapseByKeyboard: focusRoleBadge });
@@ -129,6 +132,12 @@ export function useTestbenchSplit(options: TestbenchSplitOptions): TestbenchSpli
 
   const showFile = useCallback(
     (fileId: string, event: PairEvent, opts: ShowOptions = {}) => {
+      // A memory file has no panes: the HEX editor takes their place, and the pins wait for the way back.
+      if (filesRef.current.some((file) => file.id === fileId && isMemoryFile(file))) {
+        setActiveFileId(fileId);
+        setDisplay(null);
+        return;
+      }
       const pair = findPair(fileId, analysis.flush(), overrides.ref.current, recentFileIds.current);
       const view = resolveView(pair, preferenceRef.current, pins.current.get(pairKey(pair)), event);
       recentFileIds.current = [fileId, ...recentFileIds.current.filter((id) => id !== fileId)];
@@ -237,7 +246,7 @@ export function useTestbenchSplit(options: TestbenchSplitOptions): TestbenchSpli
     restoreOverrides: overrides.set,
     shownTestbench: shownTestbenchOf(display, split.canSplit, analysis.current, overrides.value),
     workingPane: workingPaneOf(display, split.canSplit, analysis.current, overrides.value),
-    shownFileIds: display ? shownFileIds(display, narrowView(display.view, display.focusedPane, split.canSplit)) : [],
+    shownFileIds: display ? shownFileIds(display, narrowView(display.view, display.focusedPane, split.canSplit)) : shownMemoryIds(activeFileId, files),
     roleOf: (fileId) => effectiveFile(analysis.current, overrides.value, fileId)?.role,
     setPairOverride: (designId, tbId) => overrides.set(withPair(overrides.ref.current, designId, tbId)),
     shownFileAnalysis: (fileId) => effectiveFile(analysis.current, overrides.value, fileId),
@@ -307,6 +316,10 @@ function useOverrides() {
   return { value, ref, set };
 }
 
+/** The memory file in the HEX editor, which has no pane. */
+const shownMemoryIds = (activeFileId: string | null, files: readonly VhdlFile[]): string[] =>
+  files.filter((f) => f.id === activeFileId && isMemoryFile(f)).map((f) => f.id);
+
 const shownFileIds = (d: EditorDisplay, view: EditorView = d.view): string[] => {
   const tb = view === 'rtl' ? undefined : d.pair.tb?.fileId;
   const rtl = view === 'tb' ? undefined : d.pair.rtl?.fileId;
@@ -355,7 +368,7 @@ function useFollowActiveFile(
   showFileRef.current = showFile;
   useEffect(() => {
     const d = displayRef.current;
-    if (activeFileId === null) {
+    if (activeFileId === null || files.some((f) => f.id === activeFileId && isMemoryFile(f))) {
       if (d) setDisplay(null);
       return;
     }

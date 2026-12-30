@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Rune Langøy
 
 import { describe, expect, it } from 'vitest';
+import { sourceFilesOf } from '../components/workbench/fileKinds';
 import { EXAMPLE_FILES, STARTER_FILES } from '../components/workbench/files';
 import { languageOf } from './boards.testSupport';
 import { BUILT_IN_BOARDS, builtInBoard, DEFAULT_BOARD } from './boardCatalog';
@@ -159,7 +160,7 @@ describe('keepColumn', () => {
 });
 
 describe('translateFromDefault', () => {
-  const sources = [...EXAMPLE_FILES, ...STARTER_FILES];
+  const sources = sourceFilesOf([...EXAMPLE_FILES, ...STARTER_FILES]);
 
   it.each(BUILT_IN_BOARDS.filter((board) => isDefaultShape(board.ports)).map((board) => [board.name, board] as const))(
     'translates every built-in source to %s, a board of the Default shape, without a conflict, and back again exactly',

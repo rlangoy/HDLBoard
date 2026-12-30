@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Rune Langøy
 
 import { describe, expect, test } from 'vitest';
-import { freeUntitledName, newFileContent, newFileName, newFileNameError } from './newFile';
+import { freeUntitledName, memoryFileName, memoryFileNameError, newFileContent, newFileName, newFileNameError, suggestedMemoryName } from './newFile';
 import { DEFAULT_BOARD } from '../../boards/boardCatalog';
 
 describe('newFileName', () => {
@@ -15,6 +15,23 @@ describe('newFileName', () => {
     expect(newFileName(' counter.v ', 'vhdl')).toBe('counter.vhd');
     expect(newFileName('counter.vhdl', 'verilog')).toBe('counter.v');
     expect(newFileName('counter.v', 'verilog')).toBe('counter.v');
+  });
+});
+
+describe('a new memory file', () => {
+  test('gets .hex, once', () => {
+    expect([memoryFileName('program'), memoryFileName(' program.hex '), memoryFileName('program.vhd')]).toEqual(['program.hex', 'program.hex', 'program.hex']);
+  });
+
+  test('needs a free name that can name a signal', () => {
+    expect(memoryFileNameError('program', ['cpu.vhd'])).toBeUndefined();
+    expect(memoryFileNameError('program', ['Program.hex'])).toBeDefined();
+    for (const name of ['', '.hex', '7seg', 'my program', 'a__b']) expect(memoryFileNameError(name, []), name).toBeDefined();
+  });
+
+  test('is called program while that is free', () => {
+    expect(suggestedMemoryName('untitled1', [])).toBe('program');
+    expect(suggestedMemoryName('untitled1', ['program.hex'])).toBe('untitled1');
   });
 });
 

@@ -26,6 +26,8 @@ export interface CompiledRun {
   readonly engine: SimEngine;
   readonly prepared: PrepareResult;
   readonly files: readonly VhdlFileInput[];
+  /** The run's memory files: the check's folder holds them, its command never names them. */
+  readonly memory?: readonly VhdlFileInput[];
 }
 
 const SKIPPED: SynthOutcome = { kind: 'skipped' };
@@ -83,14 +85,14 @@ export class SessionSynthCheck {
   }
 
   /** The command and files of a check, or why it cannot run: the run did not compile, a file it names was not sent, no check for this language. */
-  private launchOf(request: SynthCheckRequest, { engine, prepared, files }: CompiledRun) {
+  private launchOf(request: SynthCheckRequest, { engine, prepared, files, memory = [] }: CompiledRun) {
     if (!prepared.ok) return SKIPPED;
     const sent = new Map(files.map((file) => [file.name, file]));
     const chosen = request.files.flatMap((name) => sent.get(name) ?? []);
     if (chosen.length !== request.files.length) return { kind: 'refused' } as const;
     const inputs = prepared.plan.synth;
     if (inputs === undefined || engine.synthCommand === undefined) return { kind: 'unavailable' } as const;
-    return { command: engine.synthCommand(inputs, { top: request.top, files: request.files }), files: chosen };
+    return { command: engine.synthCommand(inputs, { top: request.top, files: request.files }), files: [...chosen, ...memory] };
   }
 
   private answer(request: SynthCheckRequest | null, outcome: SynthOutcome, text = ''): void {

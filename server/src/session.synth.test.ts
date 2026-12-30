@@ -7,6 +7,8 @@
  */
 
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { PrepareResult, RunPlan, SimEngine, SynthCommand } from './engines/types.js';
 import type { ServerFrame, SynthCheckRequest } from './protocol.js';
@@ -72,6 +74,38 @@ async function waitForResult(frames: readonly ServerFrame[], count = 1): Promise
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+describe('the memory files of a run', () => {
+  /** The files each compile was given, and whether program.hex was in the folder by then. */
+  function recordingEngine() {
+    const compiles: Array<{ files: string[]; hasMemory: boolean }> = [];
+    const { engine } = engineOf();
+    const prepare: SimEngine['prepare'] = (request) => {
+      compiles.push({ files: request.files.map((file) => file.name), hasMemory: existsSync(join(request.dir, 'program.hex')) });
+      return engine.prepare(request);
+    };
+    return { engine: { ...engine, prepare }, compiles };
+  }
+
+  test('are in the folder and not among the sources, and are gone in a run without them', async () => {
+    const { engine, compiles } = recordingEngine();
+    const { session } = sessionWith(engine);
+    await session.handleRun([...FILES, { name: 'program.hex', content: '41' }], 'top_tb.vhd');
+    await session.handleRun(FILES, 'top_tb.vhd');
+    session.destroy();
+    const files = FILES.map((file) => file.name);
+    assert.deepEqual(compiles, [{ files, hasMemory: true }, { files, hasMemory: false }]);
+  });
+
+  test('cannot be the top file', async () => {
+    const { engine, compiles } = recordingEngine();
+    const { session, frames } = sessionWith(engine);
+    await session.handleRun([...FILES, { name: 'program.hex', content: '41' }], 'program.hex');
+    session.destroy();
+    assert.deepEqual(compiles, []);
+    assert.match(JSON.stringify(frames), /program\.hex/);
+  });
+});
+
 describe('the synthesis check of a run', () => {
   test('answers after READY, with the tool\'s exit code and text', async () => {
     const { engine } = engineOf({ tool: nodeTool("console.error('top.vhd:4:5:error: latch infered');process.exit(1)") });
@@ -93,6 +127,17 @@ describe('the synthesis check of a run', () => {
     await waitForResult(frames);
     session.destroy();
     assert.deepEqual(asked, [{ top: 'top', files: ['top.vhd'] }]);
+  });
+
+  test('has the memory files in its folder, but not among the files it checks', async () => {
+    const { engine, asked } = engineOf({ tool: nodeTool("console.log(require('fs').readFileSync('program.hex','utf8'))") });
+    const { session, frames } = sessionWith(engine);
+    session.handleSynthCheck(CHECK);
+    await session.handleRun([...FILES, { name: 'program.hex', content: '41' }], 'top_tb.vhd');
+    await waitForResult(frames);
+    session.destroy();
+    assert.deepEqual(asked, [{ top: 'top', files: ['top.vhd'] }]);
+    assert.match(JSON.stringify(results(frames)[0]), /"text":"41"/);
   });
 
   test('holds for one RUN only: the next runs unchecked', async () => {
