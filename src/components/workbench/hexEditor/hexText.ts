@@ -3,7 +3,7 @@
 
 /**
  * The text of a memory file (docs/impl_hex_editor.md § 3): RAW HEX, one byte per line, as
- * `$readmemh` and the generated `load_hex` read it. Reading is more forgiving than writing:
+ * `$readmemh` and the `load_hex` of the ROM to LEDs example read it. Reading is more forgiving than writing:
  * several bytes on a line, blank lines and CRLF are fine. Pure.
  */
 

@@ -286,7 +286,7 @@ module blinkTest (
 endmodule
 `;
 
-/** ROM to LEDs: a memory file read as Generate HDL writes it (docs/impl_hex_editor.md § 7). */
+/** ROM to LEDs: a memory file read when the simulation starts (docs/impl_hex_editor.md § 7). */
 const ROM_TO_LEDS_VHD = `library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

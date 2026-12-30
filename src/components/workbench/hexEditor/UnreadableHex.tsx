@@ -40,7 +40,7 @@ function Problem({ reading, text, onConvert, onShowBytes }: ProblemProps) {
   if (reading.kind === 'unreadable') return <p>Line {reading.line}: {reading.reason} Correct the text here to edit it as bytes.</p>;
   const intel = readIntelHex(text);
   if (!intel.ok) return <p>This is an Intel HEX file, but line {intel.line} is wrong: {intel.reason}</p>;
-  return <Offer message="This is an Intel HEX file. load_hex and $readmemh cannot read it; RAW HEX has the same bytes." action="Convert to RAW HEX" onAccept={() => onConvert(intel.bytes)} />;
+  return <Offer message="This is an Intel HEX file. Your HDL code cannot read it; RAW HEX has the same bytes." action="Convert to RAW HEX" onAccept={() => onConvert(intel.bytes)} />;
 }
 
 function Offer({ message, action, onAccept }: { message: string; action: string; onAccept: () => void }) {

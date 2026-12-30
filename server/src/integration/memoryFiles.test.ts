@@ -40,7 +40,6 @@ const VERILOG_ENDS = ['module rom (input wire [9:0] SW, output wire [9:0] LEDR);
 
 /** The generated code, pasted where its first line says. */
 const generated: Readonly<Record<string, VhdlFileInput[]>> = {
-  'VHDL load_hex': [{ name: 'rom.vhd', content: `${VHDL_HEAD}${VHDL_ENTITY}architecture rtl of rom is\n${readFixture('memory', 'load_hex.vhd')}${VHDL_BODY}` }, PATTERN],
   'Verilog $readmemh': [{ name: 'rom.v', content: VERILOG_ENDS.join(readFixture('memory', 'readmemh.v')) }, PATTERN],
   'the VHDL package, which needs no memory file': [
     {

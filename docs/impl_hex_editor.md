@@ -1,10 +1,11 @@
 # HEX editor and memory files
 
 GitHub issue #54. A student who builds a CPU, a ROM or a lookup table puts its bytes in a
-memory file (`program.hex`), edits them in a HEX editor, and loads them with one line:
+memory file (`program.hex`), edits them in a HEX editor, and loads them with one line. In VHDL the bytes
+come from the package that *Generate HDL* makes (§ 4), in Verilog from the file:
 
 ```vhdl
-signal program_mem : program_mem_t := load_hex("program.hex");
+signal program_mem : program_mem_t := PROGRAM_DATA;
 ```
 ```verilog
 $readmemh("program.hex", program_mem);
@@ -63,7 +64,6 @@ A `.hex` file cannot be renamed to an HDL file or the other way, and is never th
 
 | Choice | Works in |
 |---|---|
-| Copy VHDL `load_hex` function | Simulation only |
 | Copy Verilog `$readmemh` code | Simulation and FPGA |
 | Create VHDL memory package | Simulation and FPGA |
 
@@ -71,7 +71,9 @@ Quartus does not read a file with TEXTIO, so the package is the VHDL way to the 
 when the bytes change the editor says that it is out of date, with *Update*. A file of the same name
 that HDLBoard did not write is never changed.
 
-The VHDL function is short enough to read because a run sends one byte per line (§ 5).
+There is no choice that copies a VHDL `load_hex` function: it works in simulation only, and is hard to use for
+a beginner. Code that has such a function still runs, as the VHDL *ROM to LEDs* example does (§ 7). It can be
+short because a run sends one byte per line (§ 5).
 
 ## 5. A run
 

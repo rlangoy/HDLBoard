@@ -5,14 +5,13 @@ import type { ReactNode } from 'react';
 import { copyText } from '../clipboard';
 import { downloadBlob } from '../download';
 import { CodeIcon, DownloadIcon, RedoIcon, UndoIcon } from '../icons';
-import { vhdlLoadCode, verilogLoadCode } from './hdlSnippets';
+import { verilogLoadCode } from './hdlSnippets';
 import { formatHex } from './hexText';
 import { HexMenu, type HexMenuItem } from './HexMenu';
 import { formatIntelHex } from './intelHex';
 import type { HexEditing } from './useHexEditor';
 import type { MemoryPackages } from './useMemoryPackages';
 
-const SIMULATION_ONLY = 'Works in simulation only';
 const SIMULATION_AND_FPGA = 'Works in simulation and on the FPGA';
 
 export interface HexToolbarProps {
@@ -37,11 +36,6 @@ function hdlItems({ fileName, editing, packages }: HexToolbarProps): HexMenuItem
     say((await copyText(code)) ? `Copied. Paste it ${where}.` : 'The code could not be copied: the browser did not allow it.');
   };
   return [
-    {
-      label: 'Copy VHDL load_hex function',
-      detail: SIMULATION_ONLY,
-      onChoose: copy(vhdlLoadCode(fileName, bytes.length), 'between “architecture … is” and “begin”'),
-    },
     {
       label: 'Copy Verilog $readmemh code',
       detail: SIMULATION_AND_FPGA,

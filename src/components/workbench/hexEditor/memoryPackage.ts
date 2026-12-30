@@ -8,7 +8,6 @@
 
 import { hexByte } from '../uart/uartBytes';
 import { BYTES_PER_ROW } from '../uart/uartTable';
-import { memoryType } from './hdlSnippets';
 import { memoryNames } from './memoryNames';
 
 const REST_IS_ZERO = '        others => x"00"';
@@ -49,7 +48,7 @@ library ieee;
 use ieee.std_logic_1164.all;
 
 package ${names.package} is
-    ${memoryType(names, bytes.length)}
+    type ${names.type} is array (0 to ${bytes.length - 1}) of std_logic_vector(7 downto 0);
 
     constant ${names.constant} : ${names.type} := (
 ${aggregateLines(bytes)}
