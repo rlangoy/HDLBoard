@@ -1755,6 +1755,12 @@ module hdl_board_tb;
 endmodule
 ```
 
+**Changed 2026-12-31:** the state is now published 1 ps after the inputs are applied, in the GHDL testbench too.
+Above, both happen in one instant, before the design's outputs have followed: the first state with a new sequence
+number still had the old LEDs, until the next poll. Inputs are applied at the same times as before
+(`server/src/integration/firstState.test.ts`). While a timed input holds, a poll that cannot open the input file tries
+again at once: Windows refuses it at the moment the backend replaces it, and the next step came a whole poll late.
+
 How it maps to the GHDL testbench: the queue grammar (`<seq> <SW10><KEY4>`),
 the output (`<52 bits> <seq>`), the dwell rule and the heartbeat number are
 identical to `tbTemplate.ts`; `input_file`/`output_file`/… are plusargs instead

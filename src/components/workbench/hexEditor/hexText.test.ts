@@ -44,5 +44,9 @@ describe('formatHex', () => {
 
 describe('memoryTextForRun', () => {
   test('puts one byte on each line, as load_hex reads them', () => expect(memoryTextForRun('41 42\r\n\r\nf')).toBe('41\n42\n0F\n'));
+  test.each([
+    ['an empty first line', '\n41\n42\n'],
+    ['a byte order mark, which Icarus refuses', '\ufeff41\n42\n'],
+  ])('starts with the first byte, without %s', (_name, text) => expect(memoryTextForRun(text)).toBe('41\n42\n'));
   test('leaves what only $readmemh understands', () => expect(memoryTextForRun('@10 41 // x')).toBe('@10 41 // x'));
 });

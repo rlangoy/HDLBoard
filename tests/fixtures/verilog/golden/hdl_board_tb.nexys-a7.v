@@ -81,21 +81,26 @@ module hdl_board_tb;
   // 80-bit board state whenever it (or the applied sequence number) changes.
   reg [79:0] board_bits;
   integer fin, fout, scan_count, seq, applied_seq = 0, last_seq = -1;
-  integer hold_ns, dwell_ns, wait_ns;
+  integer hold_ns, dwell_ns, wait_ns, tries;
   reg [21:0] rec;
   reg [8*80-1:0] in_line;
   reg [79:0] last_bits = 80'bx;
   time applied_at = 0;
-  reg applied_one;
+  reg applied_one, step_due = 0;
   initial begin
     #1;
     dwell_ns = min_dwell_ns;
-    wait_ns = poll_interval_ns;
+    #(poll_interval_ns * 1);
     forever begin
-      #(wait_ns * 1);
       wait_ns = poll_interval_ns;
       if (input_file != 0 && ($time - applied_at) >= dwell_ns) begin
         fin = $fopen(input_file, "r");
+        // Windows refuses to open the file at the moment the backend replaces it. An ordinary
+        // input can wait for the next poll, but the step after a timed one is due now.
+        for (tries = 0; fin == 0 && step_due && tries < 1000; tries = tries + 1) begin
+          fin = $fopen(input_file, "r");
+        end
+        step_due = 0;
         if (fin != 0) begin
           applied_one = 0;
           while (!applied_one && $fgets(in_line, fin) != 0) begin
@@ -111,6 +116,7 @@ module hdl_board_tb;
               if (hold_ns > 0) begin
                 dwell_ns = hold_ns;
                 wait_ns = hold_ns;
+                step_due = 1;
               end else begin
                 dwell_ns = min_dwell_ns;
               end
@@ -119,6 +125,9 @@ module hdl_board_tb;
           $fclose(fin);
         end
       end
+      // The design's outputs follow its inputs later in the same instant: publish 1 ps on,
+      // when they have, or the state would be the old one with the new sequence number.
+      #0.001;
       board_bits = {ledr_sig, display_word(0), display_word(1), display_word(2), display_word(3), display_word(4), display_word(5), display_word(6), display_word(7)};
       if (output_file != 0 && (board_bits !== last_bits || applied_seq != last_seq)) begin
         fout = $fopen(output_file, "w");
@@ -127,6 +136,7 @@ module hdl_board_tb;
         last_bits = board_bits;
         last_seq = applied_seq;
       end
+      #(wait_ns - 0.001);
     end
   end
 endmodule

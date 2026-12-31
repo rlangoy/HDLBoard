@@ -56,6 +56,10 @@ Text in `VhdlFile.content`, folder kind `memory`; on disk in the source folder l
 Written as **RAW HEX**: two capital digits per line. Read more freely: several bytes on a line, blank
 lines, one digit, CRLF. The text is rewritten only when a byte is edited.
 
+- The file starts with its first byte, not with an empty line. IEEE 1364-2005 § 17.2.9 counts a line break as
+  white space between numbers, so `$readmemh` accepts an empty first line, with LF or CRLF (tried in Icarus), but has
+  no use for it. A byte order mark is another matter: Icarus refuses the file and leaves the memory `x`. When the
+  file is plain bytes a run sends neither, as it writes the bytes anew (§ 5); any other file goes as it is.
 - **Intel HEX** is recognised and converted when the student asks (`intelHex.ts`), never silently.
 - Anything else (comments, `@address`, 16-bit words) is shown as text, with the first line that is
   not a byte. `$readmemh` may still read it, so a run sends it unchanged.
