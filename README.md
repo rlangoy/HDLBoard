@@ -235,7 +235,7 @@ HDLBoard is a learning and simulation tool, not a replacement for an FPGA toolch
 - It does **not** do synthesis, place-and-route, timing analysis or bitstream generation. To run on real hardware, add pin assignments and build with the appropriate vendor toolchain, such as Quartus or Vivado.
 - The virtual boards model selected inputs and outputs, not every peripheral on the physical boards. Built-in profiles cover **DE1-SoC**, **DE10-Lite**, **Basys 3** and **Nexys A7**, as well as a generic Default board.
 - A design that divides the real 50 MHz `CLOCK_50` down to a visible blink needs millions of simulated cycles, which is too slow to watch. For blinking and counting designs, declare the simulator-only `CLOCK_500Hz` port instead, and remove it before you build for the real board. See [Design_Description.md § 10](docs/Design_Description.md#10-known-limitations).
-- In the browser, work is not saved automatically. Save the project to a folder, download a ZIP or save to GitHub before you close the page. The desktop app can keep your project between sessions: turn it on in **Settings › General**.
+- In the browser, work is not saved automatically. Save the project to a folder, download a ZIP or save to GitHub before you close the page. The desktop app keeps your files between sessions, unless you turn that off in **Settings › General**.
 
 ## FAQ
 
