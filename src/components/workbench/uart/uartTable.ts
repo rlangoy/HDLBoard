@@ -57,8 +57,9 @@ export interface ByteSelection {
 
 export const formatAddress = (address: number): string => address.toString(HEX_RADIX).toUpperCase().padStart(ADDRESS_DIGITS, '0');
 
-export const asciiOf = (value: number): string =>
-  value >= FIRST_PRINTABLE && value <= LAST_PRINTABLE ? String.fromCharCode(value) : UNPRINTABLE;
+export const isPrintable = (value: number): boolean => value >= FIRST_PRINTABLE && value <= LAST_PRINTABLE;
+
+export const asciiOf = (value: number): string => (isPrintable(value) ? String.fromCharCode(value) : UNPRINTABLE);
 
 function cellOf(frame: ReceivedFrame, address: number): TableCell {
   if (frame.kind === 'unknown') return { address, hex: '??', ascii: UNPRINTABLE, error: 'unknown' };

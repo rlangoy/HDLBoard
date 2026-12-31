@@ -80,6 +80,7 @@ const NEW_CODE = [
   'src/values/**/*.ts',
   'src/integration/valuesAtError.test.ts',
   'src/integration/memoryFiles.test.ts',
+  'src/integration/firstState.test.ts',
 ];
 
 const MAX_FUNCTION_LINES = 40;

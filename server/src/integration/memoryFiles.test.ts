@@ -20,20 +20,30 @@ import type { WsTestClient } from '../testSupport/WsTestClient.js';
 
 const ghdl = requireTool('ghdl');
 const icarus = icarusForTests();
-const skip = ghdl.skip || icarus.skip;
+/** Skips a test whose design needs a compiler that is not here. */
+const skipFor = ({ name }: VhdlFileInput) => (name.endsWith('.v') ? icarus.skip : ghdl.skip);
 
 const fixture = (directory: FixtureDirectory, name: string): VhdlFileInput => ({ name, content: readFixture(directory, name) });
 
 const PATTERN = fixture('memory', 'pattern.hex');
-/** The files of the ROM to LEDs example, the design first. */
-const EXAMPLES = [
-  [fixture('vhdl', 'romToLeds.vhdl'), PATTERN, fixture('vhdl', 'pattern_pkg.vhd')],
-  [fixture('verilog', 'romToLeds.v'), PATTERN],
-];
 /** A student's own VHDL that reads the memory file with TEXTIO. */
 const LOAD_HEX = fixture('memory', 'load_hex.vhd');
+const VERILOG_EXAMPLE = fixture('verilog', 'romToLeds.v');
 /** The designs that read the memory file themselves, in each language. */
-const READERS = [LOAD_HEX, fixture('verilog', 'romToLeds.v')];
+const READERS = [LOAD_HEX, VERILOG_EXAMPLE];
+
+/** A design and the files it needs. */
+interface Design {
+  readonly top: VhdlFileInput;
+  readonly others: readonly VhdlFileInput[];
+}
+
+/** The ROM to LEDs example in each language, and the student's own reader. */
+const DESIGNS: readonly Design[] = [
+  { top: fixture('vhdl', 'romToLeds.vhdl'), others: [PATTERN, fixture('vhdl', 'pattern_pkg.vhd')] },
+  { top: VERILOG_EXAMPLE, others: [PATTERN] },
+  { top: LOAD_HEX, others: [PATTERN] },
+];
 /** Three addresses of pattern.hex and the LEDs that show their bytes. */
 const STEPS = [
   { name: 'address 0', sw: '0000000000', key: '1111', expect: { ledr: '0000000001' } },
@@ -46,20 +56,21 @@ const VHDL_ENTITY = 'entity rom is port (SW : in std_logic_vector(9 downto 0); L
 const VHDL_BODY = 'begin\nLEDR <= "00" & pattern_mem(to_integer(unsigned(SW(3 downto 0))));\nend architecture;\n';
 const VERILOG_ENDS = ['module rom (input wire [9:0] SW, output wire [9:0] LEDR);\n', "assign LEDR = {2'b00, pattern_mem[SW[3:0]]};\nendmodule\n"];
 
-/** The generated code, pasted where its first line says. */
-const generated: Readonly<Record<string, VhdlFileInput[]>> = {
-  'Verilog $readmemh': [{ name: 'rom.v', content: VERILOG_ENDS.join(readFixture('memory', 'readmemh.v')) }, PATTERN],
-  'the VHDL package, which needs no memory file': [
-    {
-      name: 'rom.vhd',
-      content: `${VHDL_HEAD}use work.pattern_pkg.all;\n${VHDL_ENTITY}architecture rtl of rom is\nsignal pattern_mem : pattern_mem_t := PATTERN_DATA;\n${VHDL_BODY}`,
-    },
-    fixture('vhdl', 'pattern_pkg.vhd'),
-    ...['one_pkg.vhd', 'short_pkg.vhd'].map((name) => fixture('memory', name)),
-  ],
+/** The generated Verilog, pasted where its first line says. */
+const GENERATED_VERILOG: Design = {
+  top: { name: 'rom.v', content: VERILOG_ENDS.join(readFixture('memory', 'readmemh.v')) },
+  others: [PATTERN],
+};
+/** The generated package in use; it needs no memory file. */
+const GENERATED_VHDL: Design = {
+  top: {
+    name: 'rom.vhd',
+    content: `${VHDL_HEAD}use work.pattern_pkg.all;\n${VHDL_ENTITY}architecture rtl of rom is\nsignal pattern_mem : pattern_mem_t := PATTERN_DATA;\n${VHDL_BODY}`,
+  },
+  others: [fixture('vhdl', 'pattern_pkg.vhd'), fixture('memory', 'one_pkg.vhd'), fixture('memory', 'short_pkg.vhd')],
 };
 
-describe('memory files', { skip }, () => {
+describe('memory files', () => {
   let backend: TestBackend;
 
   before(async () => {
@@ -70,17 +81,16 @@ describe('memory files', { skip }, () => {
 
   const withSession = (body: (client: WsTestClient) => Promise<void>) => withSessionOn(backend.port, body);
 
-  for (const files of [...EXAMPLES, [LOAD_HEX, PATTERN]]) {
-    const top = files[0]?.name ?? '';
-    test(`${top} shows the bytes`, () =>
+  for (const { top, others } of [...DESIGNS, GENERATED_VERILOG, GENERATED_VHDL]) {
+    test(`${top.name} shows the bytes`, { skip: skipFor(top) }, () =>
       withSession(async (client) => {
-        await startRun(client, files, top);
+        await startRun(client, [top, ...others], top.name);
         await playBoardScenario(client, STEPS);
       }));
   }
 
   for (const design of READERS) {
-    test(`${design.name} does not find a file that was deleted after the last run`, () =>
+    test(`${design.name} does not find a file that was deleted after the last run`, { skip: skipFor(design) }, () =>
       withSession(async (client) => {
         await startRun(client, [design, PATTERN], design.name);
         client.run([design], design.name);
@@ -88,28 +98,17 @@ describe('memory files', { skip }, () => {
       }));
   }
 
-  for (const [name, files] of Object.entries(generated)) {
-    test(`${name} loads the bytes`, () =>
+  const synthesised = [
+    { name: 'accepts the package', design: GENERATED_VHDL, unit: 'rom', sources: [GENERATED_VHDL.top, ...GENERATED_VHDL.others] },
+    { name: 'finds the memory file load_hex reads', design: { top: LOAD_HEX, others: [PATTERN] }, unit: 'romToLeds', sources: [LOAD_HEX] },
+  ];
+  for (const { name, design, unit, sources } of synthesised) {
+    test(`the synthesis check ${name}`, { skip: ghdl.skip }, () =>
       withSession(async (client) => {
-        await startRun(client, files, files[0]?.name ?? '');
-        await playBoardScenario(client, STEPS);
+        client.sendFrame({ verb: 'SYNTH-CHECK', id: 1, top: unit, files: sources.map((file) => file.name) });
+        await startRun(client, [design.top, ...design.others], design.top.name);
+        const result = await client.until((frame) => frame.verb === 'SYNTH-RESULT');
+        assert.ok(result.verb === 'SYNTH-RESULT' && result.outcome.kind === 'exit' && result.outcome.code === 0, JSON.stringify(result));
       }));
   }
-
-  test('the synthesis check accepts the package', () =>
-    withSession(async (client) => {
-      const files = generated['the VHDL package, which needs no memory file'] ?? [];
-      client.sendFrame({ verb: 'SYNTH-CHECK', id: 1, top: 'rom', files: files.map((file) => file.name) });
-      await startRun(client, files, 'rom.vhd');
-      const result = await client.until((frame) => frame.verb === 'SYNTH-RESULT');
-      assert.ok(result.verb === 'SYNTH-RESULT' && result.outcome.kind === 'exit' && result.outcome.code === 0, JSON.stringify(result));
-    }));
-
-  test('the synthesis check finds the memory file load_hex reads', () =>
-    withSession(async (client) => {
-      client.sendFrame({ verb: 'SYNTH-CHECK', id: 2, top: 'romToLeds', files: [LOAD_HEX.name] });
-      await startRun(client, [LOAD_HEX, PATTERN], LOAD_HEX.name);
-      const result = await client.until((frame) => frame.verb === 'SYNTH-RESULT');
-      assert.ok(result.verb === 'SYNTH-RESULT' && !/cannot open|not found/i.test(result.text), JSON.stringify(result));
-    }));
 });

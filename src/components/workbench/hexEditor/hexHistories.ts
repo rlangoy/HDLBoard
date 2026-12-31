@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Rune Langøy
 
+import type { VhdlFile } from '../files';
 import { NO_HISTORY, type EditHistory } from './byteEdits';
 
 interface KeptHistory {
@@ -23,8 +24,9 @@ export class HexHistories {
     this.byFile.set(fileId, kept);
   }
 
-  /** Forgets the files that are gone: a history can hold megabytes. */
-  keepOnly(fileIds: ReadonlySet<string>): void {
-    for (const fileId of [...this.byFile.keys()]) if (!fileIds.has(fileId)) this.byFile.delete(fileId);
+  /** Forgets the files that are gone or were replaced: a history can hold megabytes, and must not come back with its old text. */
+  keepOnly(files: readonly Pick<VhdlFile, 'id' | 'content'>[]): void {
+    const textOf = new Map(files.map((file) => [file.id, file.content]));
+    for (const [fileId, { text }] of this.byFile) if (textOf.get(fileId) !== text) this.byFile.delete(fileId);
   }
 }

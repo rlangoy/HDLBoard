@@ -17,6 +17,16 @@ test('a file keeps its undo steps while its text is as they left it', () => expe
 test('a file replaced from outside has none', () => expect(keptFor('a').of('a', 'BB\n')).toBe(NO_HISTORY));
 test('a file that is gone is forgotten', () => {
   const histories = keptFor('a');
-  histories.keepOnly(new Set(['b']));
+  histories.keepOnly([{ id: 'b', content: 'AA\n' }]);
+  expect(histories.of('a', 'AA\n')).toBe(NO_HISTORY);
+});
+test('a file that is as its undo steps left it is kept', () => {
+  const histories = keptFor('a');
+  histories.keepOnly([{ id: 'a', content: 'AA\n' }]);
+  expect(histories.of('a', 'AA\n')).toBe(history);
+});
+test('a file replaced from outside has no steps when its old text comes back either', () => {
+  const histories = keptFor('a');
+  histories.keepOnly([{ id: 'a', content: 'BB\n' }]);
   expect(histories.of('a', 'AA\n')).toBe(NO_HISTORY);
 });

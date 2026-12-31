@@ -5,9 +5,9 @@ import { useEffect, useState } from 'react';
 import type { VhdlFile } from '../files';
 import { HexHistories } from './hexHistories';
 
-/** The undo steps of the project's memory files, for as long as each file is there. */
+/** The undo steps of the project's memory files, for as long as each file is there and is changed only here. */
 export function useHexHistories(files: readonly VhdlFile[]): HexHistories {
   const [histories] = useState(() => new HexHistories());
-  useEffect(() => histories.keepOnly(new Set(files.map((file) => file.id))), [histories, files]);
+  useEffect(() => histories.keepOnly(files), [histories, files]);
   return histories;
 }

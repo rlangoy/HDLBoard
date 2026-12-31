@@ -77,7 +77,7 @@ import { EmptyProject } from './EmptyProject';
 import { SimulationCard, type SimStatus } from './SimulationCard';
 import { ConsoleOutput, type ConsoleLine, type ConsoleLink } from './ConsoleOutput';
 import { appendCapped } from './consoleLines';
-import { UPLOAD_ACCEPT, folderAfterRename, folderForUpload, isMemoryFile, sourceFilesOf, topAfterDelete } from './fileKinds';
+import { UPLOAD_ACCEPT, folderAfterRename, findMemoryFile, folderForUpload, isMemoryFile, sourceFilesOf, topAfterDelete } from './fileKinds';
 import { HexEditor } from './hexEditor/HexEditor';
 import { formatHex } from './hexEditor/hexText';
 import { missingMemoryWarnings } from './hexEditor/missingMemory';
@@ -2126,7 +2126,7 @@ export function Workbench() {
   const fileMenu: FileMenuProps = { rows, onPick: handlePickFile, onNewFile: handleNewFile };
   const hexHistories = useHexHistories(files);
   const memoryPackages = useMemoryPackages({ files, addFile: (name, content) => insertFile(name, content, 'vhdl'), onChange: handleContentChange, log: appendLog });
-  const shownMemory = files.find((f) => f.id === activeFileId && isMemoryFile(f));
+  const shownMemory = findMemoryFile(files, activeFileId);
 
   const projectUnsaved = project !== null && hasUnsavedChanges(project, files);
   const gitHubSync = gitHubSyncState(project, files);

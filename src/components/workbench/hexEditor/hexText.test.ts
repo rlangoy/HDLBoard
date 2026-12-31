@@ -13,7 +13,7 @@ describe('readHex', () => {
   test.each([
     ['one byte per line', '41\n42\n'],
     ['several on a line', '41 42'],
-    ['CRLF, blank lines, one digit, lower case', '\r\n41\r\n\r\n 42 \r\n'],
+    ['CRLF and blank lines', '\r\n41\r\n\r\n 42 \r\n'],
   ])('%s', (_name, text) => expect(bytesOf(text)).toEqual([0x41, 0x42]));
 
   test('a single digit and small letters are bytes too', () => expect(bytesOf('a\nff')).toEqual([0x0a, 0xff]));
@@ -29,20 +29,24 @@ describe('readHex', () => {
     expect(readHex(text)).toMatchObject({ kind: 'unreadable', line, reason: expect.stringContaining(reason) });
   });
 
-  test('reads up to the largest memory and no further', () => {
-    const full = '00\n'.repeat(MAX_MEMORY_BYTES);
-    expect(readHex(full).kind).toBe('bytes');
-    expect(readHex(`${full}00`)).toMatchObject({ kind: 'unreadable', line: MAX_MEMORY_BYTES + 1 });
-  });
+  const largest = '00\n'.repeat(MAX_MEMORY_BYTES);
+  test('reads the largest memory', () => expect(readHex(largest).kind).toBe('bytes'));
+  test('reads no larger one', () => expect(readHex(`${largest}00`)).toMatchObject({ kind: 'unreadable', line: MAX_MEMORY_BYTES + 1 }));
 });
 
-test('formatHex writes two capital digits per line, and reads back the same', () => {
-  const bytes = Uint8Array.from({ length: 256 }, (_, at) => at);
-  expect(formatHex(bytes.subarray(9, 11))).toBe('09\n0A\n');
-  expect(bytesOf(formatHex(bytes))).toEqual([...bytes]);
+describe('formatHex', () => {
+  test('writes two capital digits per line', () => expect(formatHex(Uint8Array.of(9, 10))).toBe('09\n0A\n'));
+  test('writes what reads back the same', () => {
+    const everyByte = Array.from({ length: 256 }, (_, value) => value);
+    expect(bytesOf(formatHex(Uint8Array.from(everyByte)))).toEqual(everyByte);
+  });
 });
 
 describe('memoryTextForRun', () => {
   test('puts one byte on each line, as load_hex reads them', () => expect(memoryTextForRun('41 42\r\n\r\nf')).toBe('41\n42\n0F\n'));
+  test.each([
+    ['an empty first line', '\n41\n42\n'],
+    ['a byte order mark, which Icarus refuses', '\ufeff41\n42\n'],
+  ])('starts with the first byte, without %s', (_name, text) => expect(memoryTextForRun(text)).toBe('41\n42\n'));
   test('leaves what only $readmemh understands', () => expect(memoryTextForRun('@10 41 // x')).toBe('@10 41 // x'));
 });

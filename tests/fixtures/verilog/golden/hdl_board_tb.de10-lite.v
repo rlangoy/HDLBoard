@@ -44,21 +44,26 @@ module hdl_board_tb;
   // 58-bit board state whenever it (or the applied sequence number) changes.
   wire [57:0] board_bits = {ledr_sig, hex0_sig, hex1_sig, hex2_sig, hex3_sig, hex4_sig, hex5_sig};
   integer fin, fout, scan_count, seq, applied_seq = 0, last_seq = -1;
-  integer hold_ns, dwell_ns, wait_ns;
+  integer hold_ns, dwell_ns, wait_ns, tries;
   reg [11:0] rec;
   reg [8*80-1:0] in_line;
   reg [57:0] last_bits = 58'bx;
   time applied_at = 0;
-  reg applied_one;
+  reg applied_one, step_due = 0;
   initial begin
     #1;
     dwell_ns = min_dwell_ns;
-    wait_ns = poll_interval_ns;
+    #(poll_interval_ns * 1);
     forever begin
-      #(wait_ns * 1);
       wait_ns = poll_interval_ns;
       if (input_file != 0 && ($time - applied_at) >= dwell_ns) begin
         fin = $fopen(input_file, "r");
+        // Windows refuses to open the file at the moment the backend replaces it. An ordinary
+        // input can wait for the next poll, but the step after a timed one is due now.
+        for (tries = 0; fin == 0 && step_due && tries < 1000; tries = tries + 1) begin
+          fin = $fopen(input_file, "r");
+        end
+        step_due = 0;
         if (fin != 0) begin
           applied_one = 0;
           while (!applied_one && $fgets(in_line, fin) != 0) begin
@@ -73,6 +78,7 @@ module hdl_board_tb;
               if (hold_ns > 0) begin
                 dwell_ns = hold_ns;
                 wait_ns = hold_ns;
+                step_due = 1;
               end else begin
                 dwell_ns = min_dwell_ns;
               end
@@ -81,6 +87,9 @@ module hdl_board_tb;
           $fclose(fin);
         end
       end
+      // The design's outputs follow its inputs later in the same instant: publish 1 ps on,
+      // when they have, or the state would be the old one with the new sequence number.
+      #0.001;
       if (output_file != 0 && (board_bits !== last_bits || applied_seq != last_seq)) begin
         fout = $fopen(output_file, "w");
         $fdisplay(fout, "%b %0d", board_bits, applied_seq);
@@ -88,6 +97,7 @@ module hdl_board_tb;
         last_bits = board_bits;
         last_seq = applied_seq;
       end
+      #(wait_ns - 0.001);
     end
   end
 endmodule

@@ -1,5 +1,7 @@
 # HEX editor and memory files
 
+The guide for students is [MEMORY_FILES.md](MEMORY_FILES.md); this page is about how it is built.
+
 GitHub issue #54. A student who builds a CPU, a ROM or a lookup table puts its bytes in a
 memory file (`program.hex`), edits them in a HEX editor, and loads them with one line. In VHDL the bytes
 come from the package that *Generate HDL* makes (§ 4), in Verilog from the file:
@@ -28,7 +30,11 @@ Open and Save buttons: Upload File and Save project do that for every file.
 
 ## 2. The editor
 
-- Eight bytes to a row: address, bytes, characters.
+- Address, bytes, characters. 16 bytes to a row, 00 to 0F, with a gap between 07 and 08, when the editor is wide
+  enough; 8 to a row when it is not (`rowLayout.ts`). The width that counts is the editor's, not the screen's: it
+  changes when a pane is dragged. The 16 cells are a little narrower, so that they fit beside the board on a
+  1920-pixel screen at 125 %. Home, End and the arrows follow the rows on the screen. The generated package keeps
+  8 values per line in either view, or a wider window would make it out of date.
 - The ASCII column is edited too, for text such as a UART message. Click a character and type: each key writes
   one byte. The column that is typed in has the framed cursor; the other marks the same byte. Ctrl+Space
   switches column. Backspace takes back the last character. Copy and paste are text there: `41` pastes as `34 31`.
@@ -52,6 +58,10 @@ Text in `VhdlFile.content`, folder kind `memory`; on disk in the source folder l
 Written as **RAW HEX**: two capital digits per line. Read more freely: several bytes on a line, blank
 lines, one digit, CRLF. The text is rewritten only when a byte is edited.
 
+- The file starts with its first byte, not with an empty line. IEEE 1364-2005 § 17.2.9 counts a line break as
+  white space between numbers, so `$readmemh` accepts an empty first line, with LF or CRLF (tried in Icarus), but has
+  no use for it. A byte order mark is another matter: Icarus refuses the file and leaves the memory `x`. When the
+  file is plain bytes a run sends neither, as it writes the bytes anew (§ 5); any other file goes as it is.
 - **Intel HEX** is recognised and converted when the student asks (`intelHex.ts`), never silently.
 - Anything else (comments, `@address`, 16-bit words) is shown as text, with the first line that is
   not a byte. `$readmemh` may still read it, so a run sends it unchanged.
@@ -123,6 +133,11 @@ and runs it in GHDL and Icarus. Quartus has not been run on it.
 - ASCII column (Codex): Backspace after the last byte takes back that byte; keys that wait for a letter;
   AltGr only for characters; the column typed in is scrolled into view; copied text also carries its exact
   bytes, since the clipboard may change line breaks.
+- 16 bytes to a row, and a clean-code review of the whole feature (Codex, `temp/clean_code.md`): the package's
+  state is told in one place; undo steps no longer return when a replaced file gets its old text back; an Intel HEX end,
+  base or start record of a wrong length is refused; only a drag that began on a byte selects; the synthesis tests ask
+  for a successful check. Not taken: looking for `.hex` names only in `$readmemh`, `load_hex` and file opens
+  (`missingMemory.ts`), since a student's function can have any name, and a constant may hold the file's.
 - Chrome: `useScrollMetrics` stopped listening in development (StrictMode), which left the grid blank after a scroll;
   the *out of date* line moved below the grid, where it does not move the bytes; Enter in Size
   no longer answers the question it opens.

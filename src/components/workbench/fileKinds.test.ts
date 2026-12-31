@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Rune Langøy
 
 import { describe, expect, test } from 'vitest';
-import { folderAfterRename, folderForUpload, hasTopDot, isMemoryFile, languageOfName, sourceFilesOf, sourceFolderFor, topAfterDelete } from './fileKinds';
+import { findMemoryFile, folderAfterRename, folderForUpload, hasTopDot, isMemoryFile, languageOfName, sourceFilesOf, sourceFolderFor, topAfterDelete } from './fileKinds';
 
 describe('folderForUpload', () => {
   test.each(['a.v', 'A.V', 'defs.vh'])('K-1: %s goes to verilog/', (name) => {
@@ -28,17 +28,17 @@ describe('folderForUpload', () => {
 });
 
 describe('memory files', () => {
-  test('go to memory/ and have no language', () => {
-    expect([folderForUpload('program.hex'), folderForUpload('DATA.HEX')]).toEqual(['memory', 'memory']);
-    expect(languageOfName('program.hex')).toBeUndefined();
-    expect(isMemoryFile({ name: 'hex.vhd' })).toBe(false);
+  test.each(['program.hex', 'DATA.HEX'])('%s goes to memory/', (name) => expect(folderForUpload(name)).toBe('memory'));
+  test('have no language', () => expect(languageOfName('program.hex')).toBeUndefined());
+  test('are known by the extension alone', () => expect(isMemoryFile({ name: 'hex.vhd' })).toBe(false));
+  test('are not among the files that hold code', () => {
+    expect(sourceFilesOf([{ name: 'a.vhd' }, { name: 'a.hex' }, { name: 'a.v' }])).toEqual([{ name: 'a.vhd' }, { name: 'a.v' }]);
   });
+  test('cannot be the top', () => expect(hasTopDot('memory')).toBe(false));
 
-  test('are not among the files that hold code, and cannot be the top', () => {
-    const files = [{ name: 'a.vhd' }, { name: 'a.hex' }, { name: 'a.v' }];
-    expect(sourceFilesOf(files)).toEqual([{ name: 'a.vhd' }, { name: 'a.v' }]);
-    expect(hasTopDot('memory')).toBe(false);
-  });
+  const files = [{ id: 'm', name: 'a.hex' }, { id: 'v', name: 'a.vhd' }];
+  test.each([['m', files[0]], ['v', undefined], ['gone', undefined], [null, undefined]])('findMemoryFile of the id %s', (id, expected) =>
+    expect(findMemoryFile(files, id)).toBe(expected));
 });
 
 describe('sourceFolderFor', () => {

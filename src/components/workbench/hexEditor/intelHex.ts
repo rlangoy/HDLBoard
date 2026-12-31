@@ -20,7 +20,14 @@ const RECORD = /^:((?:[0-9A-Fa-f]{2})+)$/;
 const RECORD_TYPE = { data: 0, end: 1, segmentBase: 2, segmentStart: 3, linearBase: 4, linearStart: 5 } as const;
 /** How far the 16-bit base of each base record is shifted. */
 const BASE_SHIFT: Readonly<Record<number, number>> = { [RECORD_TYPE.segmentBase]: 4, [RECORD_TYPE.linearBase]: 16 };
-const START_TYPES: readonly number[] = [RECORD_TYPE.segmentStart, RECORD_TYPE.linearStart];
+/** How many data bytes each kind of record has; a data record has any number. */
+const DATA_LENGTH: Readonly<Record<number, number>> = {
+  [RECORD_TYPE.end]: 0,
+  [RECORD_TYPE.segmentBase]: 2,
+  [RECORD_TYPE.segmentStart]: 4,
+  [RECORD_TYPE.linearBase]: 2,
+  [RECORD_TYPE.linearStart]: 4,
+};
 
 export type IntelReading =
   | { readonly ok: true; readonly bytes: Uint8Array }
@@ -58,14 +65,12 @@ class IntelMemory {
   /** Applies one record, or says why it cannot. */
   apply(record: IntelRecord): string | undefined {
     if (record.type === RECORD_TYPE.data) return this.store(record);
-    if (record.type === RECORD_TYPE.end) {
-      this.ended = true;
-      return undefined;
-    }
-    if (START_TYPES.includes(record.type)) return undefined;
+    const length = DATA_LENGTH[record.type];
+    if (length === undefined) return 'this kind of Intel HEX record is not known.';
+    if (record.data.length !== length) return 'the record has another length than its kind has.';
+    this.ended = record.type === RECORD_TYPE.end;
     const shift = BASE_SHIFT[record.type];
-    if (shift === undefined || record.data.length !== 2) return 'this kind of Intel HEX record is not known.';
-    this.base = (record.data[0] * BYTE_RANGE + record.data[1]) * 2 ** shift;
+    if (shift !== undefined) this.base = (record.data[0] * BYTE_RANGE + record.data[1]) * 2 ** shift;
     return undefined;
   }
 

@@ -132,8 +132,10 @@ begin
     -- A timed queue entry (a bouncing button's step) holds exactly hold_ns,
     -- shorter than min_dwell_ns if it says so, and the next poll comes then.
     variable hold_ns  : integer;
+    variable step_due : boolean := false;
+    variable tries    : integer;
     variable dwell_ns : integer := min_dwell_ns;
-    variable wait_ns  : integer := poll_interval_ns;
+    variable wait_ns  : integer;
     variable last : string(1 to 52) := (others => ' ');
     variable last_seq : integer := -1;
     variable now_bits : string(1 to 52);
@@ -171,12 +173,12 @@ begin
       end if;
       wait;
     end if;
+    -- A plain time-based wait, not clock edges (§ 5.8) — this process
+    -- has nothing to do with whatever clock, if any, the DUT itself
+    -- runs on; tying it to CLOCK_50's own 20 ns period was what made a
+    -- CLOCK_500Hz-only (or clockless) design pay CLOCK_50's cost anyway.
+    wait for poll_interval_ns * 1 ns;
     loop
-      -- A plain time-based wait, not clock edges (§ 5.8) — this process
-      -- has nothing to do with whatever clock, if any, the DUT itself
-      -- runs on; tying it to CLOCK_50's own 20 ns period was what made a
-      -- CLOCK_500Hz-only (or clockless) design pay CLOCK_50's cost anyway.
-      wait for wait_ns * 1 ns;
       wait_ns := poll_interval_ns;
 
       -- A queue of `<seq> <SW9..SW0 KEY3..KEY0>` lines, oldest first
@@ -191,6 +193,15 @@ begin
       -- session) is not an error — inputs keep their declared defaults.
       if input_file'length > 0 and now - applied_at >= dwell_ns * 1 ns then
         file_open(status, fin, input_file, read_mode);
+        -- Windows refuses to open the file at the moment the backend
+        -- replaces it. An ordinary input can wait for the next poll, but
+        -- the step after a timed one is due now.
+        tries := 0;
+        while status /= open_ok and step_due and tries < 1000 loop
+          file_open(status, fin, input_file, read_mode);
+          tries := tries + 1;
+        end loop;
+        step_due := false;
         if status = open_ok then
           while not endfile(fin) loop
             readline(fin, lin);
@@ -225,6 +236,7 @@ begin
             if hold_ns > 0 then
               dwell_ns := hold_ns;
               wait_ns := hold_ns;
+              step_due := true;
             else
               dwell_ns := min_dwell_ns;
             end if;
@@ -233,6 +245,11 @@ begin
           file_close(fin);
         end if;
       end if;
+
+      -- The design's outputs follow its inputs some delta cycles later:
+      -- publish 1 ps on, when they have, or the state would be the old
+      -- one with the new sequence number.
+      wait for 1 ps;
 
       -- STATE's own wire format (§ 6.4): LEDR then HEX0..HEX5, 52 bits,
       -- then the last applied input seq — the Node side's acknowledgement.
@@ -252,6 +269,7 @@ begin
         last := now_bits;
         last_seq := applied_seq;
       end if;
+      wait for wait_ns * 1 ns - 1 ps;
     end loop;
   end process;
 

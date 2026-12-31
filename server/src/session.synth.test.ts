@@ -20,6 +20,8 @@ const FILES = [
   { name: 'top.vhd', content: 'entity top' },
   { name: 'top_tb.vhd', content: 'entity top_tb' },
 ];
+/** Long enough to start a process on a busy computer. */
+const SYNTH_TIMEOUT_MS = 10_000;
 const CHECK: SynthCheckRequest = { id: 7, top: 'top', files: ['top.vhd'] };
 
 const planOf = (dir: string): RunPlan => ({
@@ -60,16 +62,18 @@ function engineOf({ tool = nodeTool(''), compiles = true }: EngineSetup = {}) {
 function sessionWith(engine: SimEngine, options: { synthTimeoutMs?: number; slots?: number } = {}) {
   const frames: ServerFrame[] = [];
   const session = new Session((frame) => frames.push(frame), () => engine, {
-    synthTimeoutMs: options.synthTimeoutMs ?? 10_000,
+    synthTimeoutMs: options.synthTimeoutMs ?? SYNTH_TIMEOUT_MS,
     synthSlots: new SynthSlots(options.slots ?? 2),
   });
   return { session, frames };
 }
 
-const results = (frames: readonly ServerFrame[]) => frames.filter((frame) => frame.verb === 'SYNTH-RESULT');
+const results = (frames: readonly ServerFrame[]) =>
+  frames.filter((frame): frame is Extract<ServerFrame, { verb: 'SYNTH-RESULT' }> => frame.verb === 'SYNTH-RESULT');
 
 async function waitForResult(frames: readonly ServerFrame[], count = 1): Promise<void> {
-  for (let i = 0; i < 400 && results(frames).length < count; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  const deadline = Date.now() + SYNTH_TIMEOUT_MS;
+  while (Date.now() < deadline && results(frames).length < count) await pause(10);
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -96,13 +100,20 @@ describe('the memory files of a run', () => {
     assert.deepEqual(compiles, [{ files, hasMemory: true }, { files, hasMemory: false }]);
   });
 
-  test('cannot be the top file', async () => {
+  /** A run with the memory file marked as the top file. */
+  async function runWithMemoryTop() {
     const { engine, compiles } = recordingEngine();
     const { session, frames } = sessionWith(engine);
     await session.handleRun([...FILES, { name: 'program.hex', content: '41' }], 'program.hex');
     session.destroy();
-    assert.deepEqual(compiles, []);
-    assert.match(JSON.stringify(frames), /program\.hex/);
+    return { compiles, frames };
+  }
+
+  test('as the top file are not compiled', async () => assert.deepEqual((await runWithMemoryTop()).compiles, []));
+
+  test('as the top file are refused by name', async () => {
+    const { frames } = await runWithMemoryTop();
+    assert.ok(frames.some((frame) => 'text' in frame && String(frame.text).includes('program.hex is a memory file')), JSON.stringify(frames));
   });
 });
 
@@ -129,15 +140,21 @@ describe('the synthesis check of a run', () => {
     assert.deepEqual(asked, [{ top: 'top', files: ['top.vhd'] }]);
   });
 
-  test('has the memory files in its folder, but not among the files it checks', async () => {
+  /** A checked run with a memory file, which the tool prints. */
+  async function checkWithMemory() {
     const { engine, asked } = engineOf({ tool: nodeTool("console.log(require('fs').readFileSync('program.hex','utf8'))") });
     const { session, frames } = sessionWith(engine);
     session.handleSynthCheck(CHECK);
     await session.handleRun([...FILES, { name: 'program.hex', content: '41' }], 'top_tb.vhd');
     await waitForResult(frames);
     session.destroy();
-    assert.deepEqual(asked, [{ top: 'top', files: ['top.vhd'] }]);
-    assert.match(JSON.stringify(results(frames)[0]), /"text":"41"/);
+    return { asked, result: results(frames)[0] };
+  }
+
+  test('has the memory files in its folder', async () => assert.equal((await checkWithMemory()).result?.text, '41'));
+
+  test('is not asked to check the memory files', async () => {
+    assert.deepEqual((await checkWithMemory()).asked, [{ top: 'top', files: ['top.vhd'] }]);
   });
 
   test('holds for one RUN only: the next runs unchecked', async () => {

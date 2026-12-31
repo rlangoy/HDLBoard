@@ -5,8 +5,8 @@ import { describe, expect, test } from 'vitest';
 import { movedCursor } from './gridKeys';
 import { commandOf, isComposed, isWrongCharacter } from './keyCommands';
 
-/** 20 bytes: rows 0-7, 8-15 and 16-19. */
-const from = (cursor: number, key: string, ctrl = false) => movedCursor({ key, ctrl }, { cursor, size: 20, pageRows: 2 });
+/** 20 bytes, 8 to a row: 0-7, 8-15 and 16-19. */
+const from = (cursor: number, key: string, ctrl = false) => movedCursor({ key, ctrl }, { cursor, size: 20, bytesPerRow: 8, pageRows: 2 });
 
 describe('movedCursor', () => {
   test.each([
@@ -23,27 +23,35 @@ describe('movedCursor', () => {
   });
 });
 
-test('commandOf knows the editing keys', () => {
-  const press = (key: string, ctrl = false, shift = false) => commandOf({ key, ctrl, shift }, 'hex');
-  expect([press('Delete'), press('Escape'), press('z', true), press('Z', true, true), press('y', true), press('a', true)])
-    .toEqual(['clear', 'cancel', 'undo', 'redo', 'redo', 'selectAll']);
-  expect([press('z'), press('s', true)]).toEqual([undefined, undefined]);
+test.each([
+  [9, 'Home', 0], [9, 'End', 15], [1, 'ArrowDown', 17], [9, 'ArrowDown', 9], [17, 'ArrowUp', 1],
+])('with 16 bytes to a row: %i %s → %i', (cursor, key, expected) => {
+  expect(movedCursor({ key, ctrl: false }, { cursor, size: 20, bytesPerRow: 16, pageRows: 2 })).toBe(expected);
 });
+
+const PLAIN = { ctrl: false, shift: false };
+const CTRL = { ctrl: true, shift: false };
+const CTRL_SHIFT = { ctrl: true, shift: true };
+
+test.each([
+  ['Delete', PLAIN, 'clear'], ['Escape', PLAIN, 'cancel'], ['z', CTRL, 'undo'], ['Z', CTRL_SHIFT, 'redo'], ['y', CTRL, 'redo'], ['a', CTRL, 'selectAll'],
+  ['z', PLAIN, undefined], ['s', CTRL, undefined],
+])('%s with %o is the command %s', (key, modifiers, command) => expect(commandOf({ key, ...modifiers }, 'hex')).toBe(command));
 
 test('Backspace takes back a character in the ASCII column, and clears the byte in the other', () => {
   const backspace = { key: 'Backspace', ctrl: false, shift: false };
   expect([commandOf(backspace, 'ascii'), commandOf(backspace, 'hex')]).toEqual(['eraseBack', 'clear']);
 });
 
-test('signs written with AltGr or Option are typed, menu keys are not', () => {
-  expect(isComposed('{', { alt: true, ctrl: true, meta: false, altGraph: true })).toBe(true);
-  expect(isComposed('{', { alt: true, ctrl: false, meta: false, altGraph: false })).toBe(true);
-  expect(isComposed('Dead', { alt: true, ctrl: true, meta: false, altGraph: true })).toBe(true);
-  expect(isComposed('Dead', { alt: true, ctrl: false, meta: false, altGraph: false })).toBe(true);
-  expect(isComposed('Delete', { alt: true, ctrl: true, meta: false, altGraph: true })).toBe(false);
-  expect(isComposed('{', { alt: true, ctrl: false, meta: true, altGraph: false })).toBe(false);
-  expect(isComposed('f', { alt: true, ctrl: false, meta: false, altGraph: false })).toBe(false);
-  expect(isComposed('{', { alt: false, ctrl: false, meta: false, altGraph: false })).toBe(false);
+describe('isComposed: a sign that Alt helps to write', () => {
+  const NONE = { alt: false, ctrl: false, meta: false, altGraph: false };
+  const ALT_GR = { alt: true, ctrl: true, meta: false, altGraph: true };
+  const OPTION = { ...NONE, alt: true };
+
+  test.each([['{', ALT_GR], ['{', OPTION], ['Dead', ALT_GR], ['Dead', OPTION]])('%s with %o is typed', (key, modifiers) =>
+    expect(isComposed(key, modifiers)).toBe(true));
+  test.each([['Delete', ALT_GR], ['{', { ...OPTION, meta: true }], ['f', OPTION], ['{', NONE]])('%s with %o is not', (key, modifiers) =>
+    expect(isComposed(key, modifiers)).toBe(false));
 });
 
 test('only a character that writes nothing gets the hint', () => {

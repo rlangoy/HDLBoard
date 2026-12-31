@@ -49,6 +49,9 @@ export interface NewFileDialogProps {
   initialBoard: string;
 }
 
+/** What Create makes. A project comes with its top file. */
+type Creating = 'file' | 'project' | 'memory';
+
 /**
  * Asked by New File (the Files panel button and the editor's + tab): a name, VHDL or
  * Verilog, and the board. The extension follows the language, and the name has to be a
@@ -63,25 +66,34 @@ export function NewFileDialog(props: NewFileDialogProps) {
   const { suggestedName, existingNames, onCreate, onClose, initialLanguage = 'vhdl', subtitle, onCreateMemory, onCreateProject, boards, initialBoard } = props;
   const [name, setName] = useState(suggestedName);
   const [language, setLanguage] = useState<NewFileLanguage>(initialLanguage);
-  const [asProject, setAsProject] = useState(false);
-  const [asMemory, setAsMemory] = useState(false);
+  const [creating, setCreating] = useState<Creating>('file');
   const [sizeText, setSizeText] = useState(String(DEFAULT_MEMORY_BYTES));
   const [board, setBoard] = useState(initialBoard);
   const formId = useId();
 
   const size = parseSize(sizeText);
-  const nameError = asProject ? projectNameError(name) : newFileNameError(name, language, existingNames);
-  const error = asMemory ? memoryFileNameError(name, existingNames) : nameError;
+  const asProject = creating === 'project';
+  const asMemory = creating === 'memory';
+  const nameErrors: Readonly<Record<Creating, () => string | undefined>> = {
+    file: () => newFileNameError(name, language, existingNames),
+    project: () => projectNameError(name),
+    memory: () => memoryFileNameError(name, existingNames),
+  };
+  const error = nameErrors[creating]();
   const cannotCreate = error !== undefined || (asMemory && size === undefined);
   const chooseLanguage = (chosen: NewFileLanguage) => {
     setLanguage(chosen);
-    setAsMemory(false);
+    if (asMemory) setCreating('file');
   };
   const chooseMemory = () => {
-    setAsMemory(true);
-    setAsProject(false);
+    setCreating('memory');
     setBoard(initialBoard);
     if (name === suggestedName) setName(suggestedMemoryName(suggestedName, existingNames));
+  };
+  const chooseProject = () => setCreating('project');
+  const chooseFile = () => {
+    setCreating('file');
+    setBoard(initialBoard);
   };
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -92,6 +104,11 @@ export function NewFileDialog(props: NewFileDialogProps) {
     else onCreate(newFileName(name, language), language, board);
   };
 
+  const hint = asMemory ? (
+    <MemoryHint name={name} size={size} error={error} />
+  ) : (
+    <Hint {...props} name={name} language={language} board={board} asProject={asProject} error={error} />
+  );
   return (
     <Dialog
       open
@@ -102,14 +119,11 @@ export function NewFileDialog(props: NewFileDialogProps) {
       footer={<CreateButtons formId={formId} disabled={cannotCreate} onClose={onClose} />}
     >
       <form id={formId} className="wb-newfile" onSubmit={handleSubmit}>
-        <NameField formId={formId} name={name} onName={setName} asProject={asProject} hint={asMemory ? <MemoryHint name={name} size={size} error={error} /> : <Hint {...props} name={name} language={language} board={board} asProject={asProject} error={error} />} error={error} />
+        <NameField formId={formId} name={name} onName={setName} asProject={asProject} hint={hint} error={error} />
         <LanguageChoice formId={formId} language={asMemory ? 'memory' : language} onLanguage={chooseLanguage} onMemory={onCreateMemory && chooseMemory} />
         {onCreateProject && !asMemory && (
           <label className="wb-newfile__radio wb-newfile__project">
-            <input type="checkbox" checked={asProject} onChange={(e) => {
-                setAsProject(e.target.checked);
-                if (!e.target.checked) setBoard(initialBoard);
-              }} />
+            <input type="checkbox" checked={asProject} onChange={asProject ? chooseFile : chooseProject} />
             Create project <span className="wb-newfile__ext">.hdlboard.json</span>
           </label>
         )}

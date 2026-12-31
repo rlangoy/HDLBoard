@@ -124,6 +124,9 @@ describe('copyExample', () => {
   });
 });
 
+/** A memory file's extension is no display. */
+const withoutMemoryNames = (code: string): string => code.replace(/\.hex\b/g, '');
+
 describe('examples written for Basys 3, Nexys A7 and DE10-Lite', () => {
   const boards = ['basys3', 'nexys-a7', 'de10-lite'].map((id) => builtInBoard(id));
 
@@ -149,7 +152,7 @@ describe('examples written for Basys 3, Nexys A7 and DE10-Lite', () => {
       for (const e of examplesFor(board).filter((entry) => !entry.usesHex)) {
         const result = copyExample(e, [], idSequence(), board);
         expect(result.untranslated).toEqual([]);
-        for (const f of result.added) expect(f.content, `${board.name}: ${f.name}`).not.toMatch(/\bHEX|\b[Ss]eg(ment)?/);
+        for (const f of result.added) expect(withoutMemoryNames(f.content), `${board.name}: ${f.name}`).not.toMatch(/\bHEX|\bseg/i);
         const names = result.added.map((f) => f.name);
         expect(new Set(names).size).toBe(names.length);
       }

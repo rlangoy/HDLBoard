@@ -7,7 +7,7 @@ import {
   narrowView, paneOf, pairKey, resolveView, showsSuggestion, withCurrentUnit,
   type EditorView, type PairEvent, type PaneRole, type WorkingPane,
 } from './editorView';
-import { isMemoryFile } from './fileKinds';
+import { findMemoryFile } from './fileKinds';
 import type { VhdlFile } from './files';
 import { roleConflict, testbenchesFor, withPair, withRole, withoutContradictedPairs, withoutFile, type TestbenchChoice } from './splitModel';
 import { RoleConflictDialog } from './RoleConflictDialog';
@@ -133,7 +133,7 @@ export function useTestbenchSplit(options: TestbenchSplitOptions): TestbenchSpli
   const showFile = useCallback(
     (fileId: string, event: PairEvent, opts: ShowOptions = {}) => {
       // A memory file has no panes: the HEX editor takes their place, and the pins wait for the way back.
-      if (filesRef.current.some((file) => file.id === fileId && isMemoryFile(file))) {
+      if (findMemoryFile(filesRef.current, fileId) !== undefined) {
         setActiveFileId(fileId);
         setDisplay(null);
         return;
@@ -317,8 +317,10 @@ function useOverrides() {
 }
 
 /** The memory file in the HEX editor, which has no pane. */
-const shownMemoryIds = (activeFileId: string | null, files: readonly VhdlFile[]): string[] =>
-  files.filter((f) => f.id === activeFileId && isMemoryFile(f)).map((f) => f.id);
+function shownMemoryIds(activeFileId: string | null, files: readonly VhdlFile[]): string[] {
+  const shown = findMemoryFile(files, activeFileId);
+  return shown === undefined ? [] : [shown.id];
+}
 
 const shownFileIds = (d: EditorDisplay, view: EditorView = d.view): string[] => {
   const tb = view === 'rtl' ? undefined : d.pair.tb?.fileId;
@@ -368,7 +370,7 @@ function useFollowActiveFile(
   showFileRef.current = showFile;
   useEffect(() => {
     const d = displayRef.current;
-    if (activeFileId === null || files.some((f) => f.id === activeFileId && isMemoryFile(f))) {
+    if (activeFileId === null || findMemoryFile(files, activeFileId) !== undefined) {
       if (d) setDisplay(null);
       return;
     }

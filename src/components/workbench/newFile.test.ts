@@ -19,20 +19,15 @@ describe('newFileName', () => {
 });
 
 describe('a new memory file', () => {
-  test('gets .hex, once', () => {
-    expect([memoryFileName('program'), memoryFileName(' program.hex '), memoryFileName('program.vhd')]).toEqual(['program.hex', 'program.hex', 'program.hex']);
-  });
+  test.each(['program', ' program.hex ', 'program.vhd'])('%j becomes program.hex', (typed) => expect(memoryFileName(typed)).toBe('program.hex'));
 
-  test('needs a free name that can name a signal', () => {
-    expect(memoryFileNameError('program', ['cpu.vhd'])).toBeUndefined();
-    expect(memoryFileNameError('program', ['Program.hex'])).toBeDefined();
-    for (const name of ['', '.hex', '7seg', 'my program', 'a__b']) expect(memoryFileNameError(name, []), name).toBeDefined();
-  });
+  test('may have a free name', () => expect(memoryFileNameError('program', ['cpu.vhd'])).toBeUndefined());
+  test('may not have a name in use, in any case', () => expect(memoryFileNameError('program', ['Program.hex'])).toBeDefined());
+  test.each(['', '.hex', '7seg', 'my program', 'a__b'])('may not be called %j, which cannot name a signal', (name) =>
+    expect(memoryFileNameError(name, [])).toBeDefined());
 
-  test('is called program while that is free', () => {
-    expect(suggestedMemoryName('untitled1', [])).toBe('program');
-    expect(suggestedMemoryName('untitled1', ['program.hex'])).toBe('untitled1');
-  });
+  test('is called program while that is free', () => expect(suggestedMemoryName('untitled1', [])).toBe('program'));
+  test('keeps the suggested name when program is taken', () => expect(suggestedMemoryName('untitled1', ['program.hex'])).toBe('untitled1'));
 });
 
 describe('newFileNameError', () => {
