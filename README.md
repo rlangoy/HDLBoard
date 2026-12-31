@@ -129,6 +129,7 @@ Built for **students and teachers** in first digital-logic and FPGA courses, and
 - **Real boards, real pin names:** choose **DE1-SoC**, **DE10-Lite**, **Basys 3** or **Nexys A7** in Settings and the virtual board takes that board's parts and the vendor's own pin names — 16 switches and a 4-digit multiplexed display on the Basys 3, a button cross and a reset button on the Nexys A7, decimal points on the DE10-Lite — so your design is a starting point for Quartus or Vivado. Or keep **Default** (`KEY_N`, `HEX0_N`), which shows the active-low ports in their names. Changing the board renames the ports in your files where it can and lists what to change by hand, and you can design your own board, with the course's own parts and names, right in the app ([docs/BOARDS.md](docs/BOARDS.md)).
 - **Real-time pacing:** an LED meant to blink once a second blinks once a second.
 - **Real simulators:** [GHDL](https://github.com/ghdl/ghdl) (VHDL-2008) and [Icarus Verilog](https://github.com/steveicarus/iverilog), not a JavaScript approximation.
+- **Memories you can edit:** put the bytes of a ROM, a CPU program or a table in a `.hex` file, change them in the built-in HEX editor, and load them in VHDL or Verilog.
 - **Testbenches side by side:** a self-checking testbench opens next to the design it drives, and its reports appear live in the console.
 - **Waveforms ready for a report:** see what every signal did after a testbench run, jump straight to the first error, and save the traces as a print-ready figure for a lab report.
 
@@ -164,11 +165,14 @@ Typical uses:
 - **Design your own board.** Open **Settings › Board & I/O › Manage boards** to make an editable copy of any board and shape it with the board editor: switches, pushbuttons, LEDs and 7-segment displays (any of them can be left out), their port names and polarities, and the clock frequency. The Board pane previews your changes as you type. Built-in boards stay read-only. Boards can also be added in a JSON file; see [BOARDS.md](docs/BOARDS.md).
 - Inputs go to the simulation while it runs, and the design's outputs drive the board.
 - **Real-time pacing:** simulated time follows the clock on your wall, so an LED meant to blink once a second blinks once a second.
+- **RS232 terminal.** Test your own UART without a testbench or a USB adapter: type text or hex bytes, and see what the design sends back, at 115200 baud (8N1). Turn it on in **Settings › Board & I/O**, or open the example *Key to UART Tx* or *UART Rx to LEDs*.
 
 ### Real simulation, readable errors
 - **VHDL** runs on GHDL (VHDL-2008). **Verilog** runs on Icarus Verilog.
 - The simulator's own messages, including testbench `report`/`assert` and `$display` output, appear live in the console.
-- Compiles in under a second. Errors are marked where they occur in your code, with a message that explains the likely cause and suggests a fix.
+- Compiles in under a second. Errors are marked where they occur in your code, with a message that explains the likely cause and suggests a fix. Many have a **Quick Fix** that changes the code for you.
+- **See the values when it stopped.** After a VHDL runtime error, hover a signal in the editor to see its last recorded value, when there is one. (Not after a run that received RS232 input.)
+- **Design check.** Code that simulates but will not work on an FPGA, such as `wait for 10 ns;` in a design, is marked `SIM-only` with a warning on the line. It is a help, not a synthesis tool; turn it off in **Settings › Simulation**.
 
 ### Testbenches side by side
 
@@ -177,6 +181,27 @@ Typical uses:
 When you open a testbench, the editor splits: the testbench is on the left and the design it drives is on the right. Each pane has its own Play button.
 
 A design without a testbench offers **Create testbench**. In one click it makes `<design>_tb` with a signal for each of the design's ports, the design already connected to them, and comments that show where to write the test. If that name is already taken, it asks for another; if the design's ports cannot be read (for example, a port width set by a macro), the testbench starts empty, with the design to connect shown as a comment.
+
+### Memory files and the HEX editor
+A CPU, a ROM or a lookup table needs data. Put it in a **memory file** (`.hex`), from HDLBoard 1.10.0.
+
+1. Press **+** (New File) in Files, choose **Memory .hex**, and give it a name and a size (up to 65,536 bytes).
+2. Click a byte and type two hex digits, or type text in the ASCII column.
+3. Choose **Generate HDL**. For VHDL it makes a package with the bytes; for Verilog it copies the `$readmemh` code. A box shows what to paste, and where.
+4. Press **Start**.
+
+The file is plain text with one byte per line, as two hex digits. The first byte is address 0:
+
+```text
+01
+02
+04
+08
+```
+
+Start the file with the first byte, not with an empty line. Intel HEX files (lines that start with `:`) can be converted, and you can export both formats. To see it work, open **Examples › ROM to LEDs**.
+
+Full guide: [MEMORY_FILES.md](docs/MEMORY_FILES.md)
 
 ### Waveforms of testbench runs
 **Waveform** beside Clear shows what every signal did, in place of the code. If the testbench on screen has not been run yet, the button runs it first and opens the waveform when it is ready.
@@ -210,7 +235,7 @@ HDLBoard is a learning and simulation tool, not a replacement for an FPGA toolch
 - It does **not** do synthesis, place-and-route, timing analysis or bitstream generation. To run on real hardware, add pin assignments and build with the appropriate vendor toolchain, such as Quartus or Vivado.
 - The virtual boards model selected inputs and outputs, not every peripheral on the physical boards. Built-in profiles cover **DE1-SoC**, **DE10-Lite**, **Basys 3** and **Nexys A7**, as well as a generic Default board.
 - A design that divides the real 50 MHz `CLOCK_50` down to a visible blink needs millions of simulated cycles, which is too slow to watch. For blinking and counting designs, declare the simulator-only `CLOCK_500Hz` port instead, and remove it before you build for the real board. See [Design_Description.md § 10](docs/Design_Description.md#10-known-limitations).
-- Work is not saved automatically. Save the project to a folder, download a ZIP or save to GitHub before you close the page.
+- In the browser, work is not saved automatically. Save the project to a folder, download a ZIP or save to GitHub before you close the page. The desktop app can keep your project between sessions: turn it on in **Settings › General**.
 
 ## FAQ
 
@@ -230,6 +255,10 @@ The DE1-SoC is a Terasic development board with an Intel (Altera) Cyclone V FPGA
 
 Yes. That is what it was built for. Send students a `?project=` link so everyone starts from the same exercise. You can also [host your own copy](docs/HOSTING.md) for a lab, or install the Windows app on lab PCs.
 
+### Can I load a `.hex` file into a ROM or RAM?
+
+Yes. Verilog reads it with `$readmemh`, and for VHDL HDLBoard makes a package with the same bytes. [MEMORY_FILES.md](docs/MEMORY_FILES.md) shows both, and describes the file format.
+
 ### Will my design run on a real FPGA?
 
 HDLBoard does not do synthesis. Because it uses the board's real pin names, though, a working design is a good starting point: add pin assignments and build in Quartus or Vivado, as appropriate for the board.
@@ -241,6 +270,7 @@ HDLBoard does not do synthesis. Because it uses the board's real pin names, thou
 - [BUILDING.md](docs/BUILDING.md) — build from source, run the dev server, package the Windows app
 - [HOSTING.md](docs/HOSTING.md) — self-host with Docker on Linux, macOS or Windows (WSL)
 - [PROJECTS.md](docs/PROJECTS.md) — create, open, edit, save and publish projects
+- [MEMORY_FILES.md](docs/MEMORY_FILES.md) — `.hex` memory files: the format, the HEX editor, and how to use them in VHDL and Verilog
 - [GITHUB.md](docs/GITHUB.md) — GitHub sign-in, Gist storage, syncing, and OAuth App settings for hosts
 - [Design_Description.md](docs/Design_Description.md) — how the board components are built, features and known limitations
 - [ghdl_implementation_plan.md](docs/ghdl_implementation_plan.md) — how the GHDL backend works
@@ -248,6 +278,7 @@ HDLBoard does not do synthesis. Because it uses the board's real pin names, thou
 - [Impl_project_file_and_online_storage.md](docs/Impl_project_file_and_online_storage.md) — the `.hdlboard.json` project format
 - [waveform_viewer_spec.md](docs/waveform_viewer_spec.md) — the waveform viewer: requirements, formats and implementation
 - [winInstaller/README.md](winInstaller/README.md) — the Windows desktop build
+- [macDmg/README.md](macDmg/README.md) — the macOS build
 - [linuxAppImage/README.md](linuxAppImage/README.md) — the Linux AppImage build
 - [linuxSnap/README.md](linuxSnap/README.md) — the Linux snap build
 

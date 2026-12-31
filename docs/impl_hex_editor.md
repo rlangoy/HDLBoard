@@ -1,5 +1,7 @@
 # HEX editor and memory files
 
+The guide for students is [MEMORY_FILES.md](MEMORY_FILES.md); this page is about how it is built.
+
 GitHub issue #54. A student who builds a CPU, a ROM or a lookup table puts its bytes in a
 memory file (`program.hex`), edits them in a HEX editor, and loads them with one line. In VHDL the bytes
 come from the package that *Generate HDL* makes (§ 4), in Verilog from the file:
