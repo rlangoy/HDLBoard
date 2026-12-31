@@ -4,20 +4,19 @@
 /** The words of the status bar: a byte spelled out, and the two number fields. Pure. */
 
 import { hexByte } from '../uart/uartBytes';
-import { asciiOf, UNPRINTABLE } from '../uart/uartTable';
+import { isPrintable } from '../uart/uartTable';
 import { MAX_MEMORY_BYTES } from './hexText';
 
 const HEX_RADIX = 16;
 const BINARY_RADIX = 2;
 const BITS = 8;
-const DOT = UNPRINTABLE.charCodeAt(0);
 
 /** `0x41 = 65 = 0100 0001 = 'A'`; a byte with no printable character ends after its bits. */
 export function describeByte(value: number): string {
   const bits = value.toString(BINARY_RADIX).padStart(BITS, '0');
-  const character = asciiOf(value);
-  const isPrintable = character !== UNPRINTABLE || value === DOT;
-  return [`0x${hexByte(value)}`, value, `${bits.slice(0, BITS / 2)} ${bits.slice(BITS / 2)}`, ...(isPrintable ? [`'${character}'`] : [])].join(' = ');
+  const nibbles = `${bits.slice(0, BITS / 2)} ${bits.slice(BITS / 2)}`;
+  const character = isPrintable(value) ? [`'${String.fromCharCode(value)}'`] : [];
+  return [`0x${hexByte(value)}`, value, nibbles, ...character].join(' = ');
 }
 
 /** The address typed, in hex as the grid shows addresses; undefined when it is not one in the memory. */

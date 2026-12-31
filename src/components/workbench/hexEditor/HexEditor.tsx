@@ -45,7 +45,7 @@ export function HexEditor(props: HexEditorProps) {
   return (
     <div className="wb-hex">
       <HexHeader {...props} summary="Not RAW HEX" />
-      <UnreadableHex fileName={file.name} text={file.content} onChange={changeText} onShowBytes={() => setAsText(false)} />
+      <UnreadableHex fileName={file.name} text={file.content} reading={reading} onChange={changeText} onShowBytes={() => setAsText(false)} />
     </div>
   );
 }
@@ -70,12 +70,12 @@ function BytesEditor(props: HexEditorProps & { readonly bytes: Uint8Array }) {
       </HexHeader>
       <HexGrid editing={editing} fileName={file.name} />
       {/* Below the grid: it comes while typing, and must not move the bytes. */}
-      {isOutdated && <OutdatedPackage name={packageFileName(file.name)} onUpdate={() => editing.say(packages.save(file.name, bytes))} />}
+      {isOutdated && <OutdatedPackage name={packageFileName(file.name)} onUpdate={() => editing.say(packages.save(file.name, bytes).notice)} />}
       <p className="wb-hex__notice" role="status">
         {editing.notice || HINTS[editing.column]}
       </p>
       <HexStatusBar editing={editing} />
-      {editing.pendingSize !== null && <ShrinkDialog fileName={file.name} from={bytes.length} to={editing.pendingSize} onAnswer={editing.answerSize} />}
+      {editing.pendingSize !== null && <ShrinkDialog fileName={file.name} from={bytes.length} to={editing.pendingSize} onConfirm={editing.confirmSize} onCancel={editing.cancelSize} />}
       <PasteHelpDialog fileName={file.name} generate={generate} />
     </div>
   );

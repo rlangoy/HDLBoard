@@ -6,14 +6,12 @@
  * one byte, and a character that has none, such as æ, is refused rather than guessed. Pure.
  */
 
+import { isPrintable } from '../uart/uartTable';
 import { fittedPaste, rangeOf, type Paste, type Selection } from './byteEdits';
 
-const FIRST_PRINTABLE = 0x20;
-const LAST_PRINTABLE = 0x7e;
 /** Tab, line feed and carriage return: text too, though the column shows them as dots. */
 const LAYOUT_CHARACTERS = '\t\n\r';
 
-const isPrintable = (code: number): boolean => code >= FIRST_PRINTABLE && code <= LAST_PRINTABLE;
 const isText = (code: number): boolean => isPrintable(code) || LAYOUT_CHARACTERS.includes(String.fromCodePoint(code));
 
 export const notAsciiReason = (character: string): string =>

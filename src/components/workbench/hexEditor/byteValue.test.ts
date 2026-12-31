@@ -4,11 +4,11 @@
 import { expect, test } from 'vitest';
 import { describeByte, parseAddress, parseSize } from './byteValue';
 
-test('describeByte spells the byte out', () => {
-  expect(describeByte(0x41)).toBe("0x41 = 65 = 0100 0001 = 'A'");
-  expect(describeByte(0x2e)).toContain("'.'");
-  expect(describeByte(0)).toBe('0x00 = 0 = 0000 0000');
-});
+test.each([
+  ['a letter', 0x41, "0x41 = 65 = 0100 0001 = 'A'"],
+  ['a real dot', 0x2e, "0x2E = 46 = 0010 1110 = '.'"],
+  ['a byte that is no character', 0, '0x00 = 0 = 0000 0000'],
+])('describeByte spells out %s', (_name, value, expected) => expect(describeByte(value)).toBe(expected));
 
 test('an address is hex, inside the memory', () => {
   expect([parseAddress('10', 256), parseAddress('0xff', 256), parseAddress('100', 256), parseAddress('x', 256)]).toEqual([16, 255, undefined, undefined]);

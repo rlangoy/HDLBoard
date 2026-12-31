@@ -8,24 +8,25 @@ export interface ShrinkDialogProps {
   readonly fileName: string;
   readonly from: number;
   readonly to: number;
-  readonly onAnswer: (resize: boolean) => void;
+  readonly onConfirm: () => void;
+  readonly onCancel: () => void;
 }
 
 /** A smaller size would drop bytes that are not 00: ask first. */
-export function ShrinkDialog({ fileName, from, to, onAnswer }: ShrinkDialogProps) {
+export function ShrinkDialog({ fileName, from, to, onConfirm, onCancel }: ShrinkDialogProps) {
   return (
     <Dialog
       open
-      onClose={() => onAnswer(false)}
+      onClose={onCancel}
       title="Make the memory smaller?"
       subtitle={fileName}
       icon={<AlertIcon />}
       footer={
         <div className="wb-dialog__actions">
-          <button type="button" className="wb-dialog__secondary" autoFocus onClick={() => onAnswer(false)}>
+          <button type="button" className="wb-dialog__secondary" autoFocus onClick={onCancel}>
             Cancel
           </button>
-          <button type="button" className="wb-dialog__close" onClick={() => onAnswer(true)}>
+          <button type="button" className="wb-dialog__close" onClick={onConfirm}>
             Make smaller
           </button>
         </div>

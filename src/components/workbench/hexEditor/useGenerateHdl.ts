@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { copyText } from '../clipboard';
 import { verilogLoadCode } from './hdlSnippets';
 import type { SavedPackage } from './PastePackageDialog';
-import { packageState, type MemoryPackages } from './useMemoryPackages';
+import type { MemoryPackages } from './useMemoryPackages';
 
 /** What *Generate HDL* just did, while the dialog with the steps that are left is open. */
 export type PasteHelp =
@@ -33,8 +33,8 @@ export function useGenerateHdl({ fileName, bytes, packages, say }: GenerateHdlOp
     help,
     closeHelp: () => setHelp(null),
     createPackage: () => {
-      const before = packageState(packages.files, fileName, bytes);
-      say(packages.save(fileName, bytes));
+      const { before, notice } = packages.save(fileName, bytes);
+      say(notice);
       if (before !== 'taken') setHelp({ kind: 'package', before });
     },
     copyVerilog: async () => {

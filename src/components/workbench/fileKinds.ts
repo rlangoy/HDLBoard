@@ -63,6 +63,10 @@ export function isMemoryFile({ name }: { readonly name: string }): boolean {
   return MEMORY_NAME.test(name);
 }
 
+export function findMemoryFile<T extends { readonly id: string; readonly name: string }>(files: readonly T[], id: string | null): T | undefined {
+  return files.find((file) => file.id === id && isMemoryFile(file));
+}
+
 /** The files that hold code, which is all a compiler or a check of the code reads. */
 export function sourceFilesOf<T extends { readonly name: string }>(files: readonly T[]): T[] {
   return files.filter((file) => !isMemoryFile(file));

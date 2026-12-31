@@ -22,10 +22,10 @@ describe('the generated code is what the integration tests run', () => {
   test('a VHDL package that ends in 00', () => expect(memoryPackage('short.hex', Uint8Array.of(1, 2, 0, 0))).toMatchFileSnapshot(`${FIXTURES}/short_pkg.vhd`));
 });
 
-test('the VHDL ROM to LEDs example has the lines and the package Generate HDL gives', () => {
-  expect(contentOf('rom_to_leds')).toContain(`\n${packageUseCode('pattern.hex')}\n`);
-  expect(contentOf('rom_to_leds')).toContain(`    ${packageSignalCode('pattern.hex')}\n`);
-  expect(contentOf('pattern_pkg')).toBe(memoryPackage('pattern.hex', pattern));
+describe('the VHDL ROM to LEDs example', () => {
+  test.each([packageUseCode('pattern.hex'), `    ${packageSignalCode('pattern.hex')}`])('has the line Generate HDL shows: %s', (line) =>
+    expect(contentOf('rom_to_leds')).toContain(`\n${line}\n`));
+  test('has the package Generate HDL makes', () => expect(contentOf('pattern_pkg')).toBe(memoryPackage('pattern.hex', pattern)));
 });
 
 test('the Verilog ROM to LEDs example has the code Generate HDL copies', () => {
@@ -54,10 +54,11 @@ test('a package of all 00 needs no list', () => {
   expect(memoryPackage('z.hex', new Uint8Array(65_536))).toContain(':= (\n        others => x"00"\n    );');
 });
 
-test('knows its own packages from a file of the same name', () => {
-  expect(packageFileName('program.hex')).toBe('program_pkg.vhd');
-  expect(isPackageOf('program.hex', memoryPackage('program.hex', pattern))).toBe(true);
-  expect(isPackageOf('Program.hex', memoryPackage('program.hex', pattern))).toBe(true);
-  expect(isPackageOf('program.hex', memoryPackage('other.hex', pattern))).toBe(false);
-  expect(isPackageOf('program.hex', 'package program_pkg is')).toBe(false);
-});
+test('the package file is named after the memory file', () => expect(packageFileName('program.hex')).toBe('program_pkg.vhd'));
+
+test.each([
+  { of: 'its own package', fileName: 'program.hex', content: memoryPackage('program.hex', pattern), expected: true },
+  { of: 'its own, after a rename in case only', fileName: 'Program.hex', content: memoryPackage('program.hex', pattern), expected: true },
+  { of: "another file's package", fileName: 'program.hex', content: memoryPackage('other.hex', pattern), expected: false },
+  { of: "the student's own package", fileName: 'program.hex', content: 'package program_pkg is', expected: false },
+])('isPackageOf for $of', ({ fileName, content, expected }) => expect(isPackageOf(fileName, content)).toBe(expected));

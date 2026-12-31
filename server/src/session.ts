@@ -655,7 +655,7 @@ export class Session {
     this.send({ verb: 'WAVE-READY', run: wave.run, format: wave.format, bytes, status, ...(endFs !== undefined && { endFs }), ...limit });
   }
 
-  /** Ends the run there is, for a new one that compiles now; returns the new one's number. */
+  /** Stops the last run and returns the number of the new one. */
   private replaceRun(): number {
     // Cleared first: the run being replaced is not offered, its waveform is obsolete (W10).
     this.clearWave();

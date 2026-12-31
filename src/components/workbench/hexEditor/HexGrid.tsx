@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Rune Langøy
 
-import { useEffect, useId, useRef, type ClipboardEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { useEffect, useId, useRef, type CSSProperties, type RefObject } from 'react';
 import { cx } from '../../board';
 import { OverlayScrollbar, useScrollMetrics } from '../OverlayScrollbar';
+import type { ScrollMetrics } from '../scrollThumb';
 import { hexByte } from '../uart/uartBytes';
-import { asciiOf, BYTES_PER_ROW, formatAddress } from '../uart/uartTable';
-import { selectedText } from './asciiText';
-import { rangeOf, selectedHex, selectOnly } from './byteEdits';
-import { movedCursor } from './gridKeys';
-import { commandOf, isCharacter, isComposed, isHexDigit, isWrongCharacter, type GridColumn, type KeyPress } from './keyCommands';
+import { asciiOf, formatAddress } from '../uart/uartTable';
+import { rangeOf } from './byteEdits';
+import { useGridInput } from './gridInput';
+import type { GridColumn } from './keyCommands';
+import { bytesPerRowIn, startsGroup, WIDE_ROW_BYTES } from './rowLayout';
 import type { HexEditing } from './useHexEditor';
 
-/** Keep in step with --wb-hex-row-h in HexEditor.css. */
 const ROW_HEIGHT_PX = 24;
+const ROW_HEIGHT_STYLE = { '--wb-hex-row-h': `${ROW_HEIGHT_PX}px` } as CSSProperties;
 /** Rows drawn above and below the view, so a fast scroll does not show gaps. */
 const EXTRA_ROWS = 8;
 /** The header is the grid's first row for a screen reader. */
 const HEADER_ROWS = 1;
-const COLUMNS = Array.from({ length: BYTES_PER_ROW }, (_, column) => column);
 
 export interface HexGridProps {
   readonly editing: HexEditing;
@@ -27,27 +27,33 @@ export interface HexGridProps {
 }
 
 /**
- * The bytes: address, eight bytes and their characters to a row (docs/impl_hex_editor.md § 2).
+ * The bytes: address, bytes and their characters, 16 to a row or 8 in a narrow editor
+ * (docs/impl_hex_editor.md § 2).
  * One tab stop that keeps the focus itself (`aria-activedescendant`), since only the rows in
  * view are drawn and a focused cell would disappear when scrolled away.
  */
 export function HexGrid({ editing, fileName }: HexGridProps) {
   const id = useId();
+  const gridRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  // The grid's own width: what is inside it is never narrower than its rows.
+  const gridWidth = useScrollMetrics(gridRef).x.viewSize;
+  const bytesPerRow = bytesPerRowIn(gridWidth);
   const { y } = useScrollMetrics(viewportRef);
   const { bytes, selection } = editing;
-  const rowCount = Math.ceil(bytes.length / BYTES_PER_ROW);
-  const first = Math.max(Math.floor(y.position / ROW_HEIGHT_PX) - EXTRA_ROWS, 0);
-  const last = Math.min(Math.ceil((y.position + y.viewSize) / ROW_HEIGHT_PX) + EXTRA_ROWS, rowCount);
-  const cursorRow = Math.floor(selection.cursor / BYTES_PER_ROW);
+  const rowCount = Math.ceil(bytes.length / bytesPerRow);
+  const drawn = drawnRows(y, rowCount);
   // Scrolled away, the cursor's cell is not drawn and cannot be pointed at.
-  const isCursorDrawn = cursorRow >= first && cursorRow < last;
-  useCursorInView(viewportRef, editing);
-  useColumnInView(headingId(id, editing.column === 'ascii' ? 'ascii' : selection.cursor % BYTES_PER_ROW), selection.cursor);
-  const handlers = gridInput(editing, Math.max(Math.floor(y.viewSize / ROW_HEIGHT_PX) - 1, 1));
+  const isCursorDrawn = drawn.includes(Math.floor(selection.cursor / bytesPerRow));
+  useCursorInView(viewportRef, editing, bytesPerRow);
+  useColumnInView(cursorHeadingId(id, editing, bytesPerRow), selection.cursor, gridWidth);
+  const pageRows = Math.max(Math.floor(y.viewSize / ROW_HEIGHT_PX) - 1, 1);
+  const handlers = useGridInput(editing, { bytesPerRow, pageRows });
   return (
     <div
-      className={cx('wb-hexgrid', editing.column === 'ascii' && 'is-text')}
+      ref={gridRef}
+      className={cx('wb-hexgrid', bytesPerRow === WIDE_ROW_BYTES && 'is-wide', editing.column === 'ascii' && 'is-text')}
+      style={ROW_HEIGHT_STYLE}
       role="grid"
       tabIndex={0}
       aria-label={`Bytes of ${fileName}`}
@@ -56,13 +62,11 @@ export function HexGrid({ editing, fileName }: HexGridProps) {
       aria-activedescendant={isCursorDrawn ? cellId(id, editing.column, selection.cursor) : undefined}
       {...handlers}
     >
-      <HeaderRow gridId={id} />
+      <HeaderRow gridId={id} bytesPerRow={bytesPerRow} />
       <div className="wb-hexgrid__body" role="presentation">
         <div className="wb-hexgrid__viewport wb-scrollbar-host" role="presentation" ref={viewportRef}>
           <div className="wb-hexgrid__rows" role="rowgroup" style={{ height: rowCount * ROW_HEIGHT_PX }}>
-            {Array.from({ length: Math.max(last - first, 0) }, (_, at) => (
-              <ByteRow key={first + at} gridId={id} row={first + at} editing={editing} />
-            ))}
+            {drawn.map((row) => <ByteRow key={row} gridId={id} row={row} bytesPerRow={bytesPerRow} editing={editing} />)}
           </div>
         </div>
         <OverlayScrollbar targetRef={viewportRef} axis="y" metrics={y} />
@@ -71,42 +75,85 @@ export function HexGrid({ editing, fileName }: HexGridProps) {
   );
 }
 
+/** The rows to draw: those in view and a few on each side. */
+function drawnRows({ position, viewSize }: ScrollMetrics, rowCount: number): number[] {
+  const first = Math.max(Math.floor(position / ROW_HEIGHT_PX) - EXTRA_ROWS, 0);
+  const end = Math.min(Math.ceil((position + viewSize) / ROW_HEIGHT_PX) + EXTRA_ROWS, rowCount);
+  return Array.from({ length: Math.max(end - first, 0) }, (_, at) => first + at);
+}
+
 const cellId = (gridId: string, column: GridColumn, address: number): string => `${gridId}-${column}-${address}`;
 
 /** `heading`: the position of a byte's column, or the ASCII column. */
 const headingId = (gridId: string, heading: number | 'ascii'): string => `${gridId}-heading-${heading}`;
 
-function HeaderRow({ gridId }: { gridId: string }) {
+/** The heading over the column that is typed in. */
+const cursorHeadingId = (gridId: string, { column, selection }: HexEditing, bytesPerRow: number): string =>
+  headingId(gridId, column === 'ascii' ? 'ascii' : selection.cursor % bytesPerRow);
+
+/** The class of a byte, or of its heading, in `column` of the row. */
+const byteClass = (column: number): string => cx('wb-hexgrid__byte', startsGroup(column) && 'is-group-start');
+
+function HeaderRow({ gridId, bytesPerRow }: { gridId: string; bytesPerRow: number }) {
+  const columns = Array.from({ length: bytesPerRow }, (_, column) => column);
   return (
     <div className="wb-hexgrid__row is-header" role="row" aria-rowindex={1}>
       <span role="columnheader" className="wb-hexgrid__address">Addr</span>
-      {COLUMNS.map((column) => (
-        <span key={column} id={headingId(gridId, column)} role="columnheader" className="wb-hexgrid__byte">{hexByte(column)}</span>
+      {columns.map((column) => (
+        <span key={column} id={headingId(gridId, column)} role="columnheader" className={byteClass(column)}>{hexByte(column)}</span>
       ))}
-      <span id={headingId(gridId, 'ascii')} role="columnheader" aria-colspan={BYTES_PER_ROW} className="wb-hexgrid__ascii">ASCII</span>
+      <span id={headingId(gridId, 'ascii')} role="columnheader" aria-colspan={bytesPerRow} className="wb-hexgrid__ascii">ASCII</span>
     </div>
   );
 }
 
-function ByteRow({ gridId, row, editing }: { gridId: string; row: number; editing: HexEditing }) {
-  const start = row * BYTES_PER_ROW;
-  const { from, to } = rangeOf(editing.selection);
-  const cells = Array.from(editing.bytes.subarray(start, start + BYTES_PER_ROW), (value, column) => {
+/** What the row at `start` shows: a hex cell and a character for each of its bytes. */
+function cellsOf({ bytes, selection, digit }: HexEditing, start: number, bytesPerRow: number) {
+  const { from, to } = rangeOf(selection);
+  return Array.from(bytes.subarray(start, start + bytesPerRow), (value, column) => {
     const address = start + column;
-    const isCursor = address === editing.selection.cursor;
-    return { value, address, look: cx(address >= from && address < to && 'is-selected', isCursor && 'is-cursor'), typed: isCursor ? editing.digit : null };
+    const isCursor = address === selection.cursor;
+    const isSelected = address >= from && address < to;
+    const stateClass = cx(isSelected && 'is-selected', isCursor && 'is-cursor');
+    return { value, address, isSelected, stateClass, typed: isCursor ? digit : null };
   });
+}
+
+interface ByteRowProps {
+  readonly gridId: string;
+  readonly row: number;
+  readonly bytesPerRow: number;
+  readonly editing: HexEditing;
+}
+
+function ByteRow({ gridId, row, bytesPerRow, editing }: ByteRowProps) {
+  const start = row * bytesPerRow;
+  const cells = cellsOf(editing, start, bytesPerRow);
   return (
     <div className="wb-hexgrid__row" role="row" aria-rowindex={row + 1 + HEADER_ROWS} style={{ top: row * ROW_HEIGHT_PX }}>
       <span role="rowheader" className="wb-hexgrid__address">{formatAddress(start)}</span>
-      {cells.map(({ value, address, look, typed }) => (
-        <span key={address} id={cellId(gridId, 'hex', address)} role="gridcell" aria-selected={look !== ''} data-address={address} className={cx('wb-hexgrid__byte', look, typed !== null && 'is-typing')}>
+      {cells.map(({ value, address, isSelected, stateClass, typed }) => (
+        <span
+          key={address}
+          id={cellId(gridId, 'hex', address)}
+          role="gridcell"
+          aria-selected={isSelected}
+          data-address={address}
+          className={cx(byteClass(address - start), stateClass, typed !== null && 'is-typing')}
+        >
           {typed === null ? hexByte(value) : `${typed}_`}
         </span>
       ))}
       <span role="presentation" className="wb-hexgrid__ascii" data-column="ascii">
-        {cells.map(({ value, address, look }) => (
-          <span key={address} id={cellId(gridId, 'ascii', address)} role="gridcell" aria-selected={look !== ''} data-address={address} className={cx('wb-hexgrid__character', look)}>
+        {cells.map(({ value, address, isSelected, stateClass }) => (
+          <span
+            key={address}
+            id={cellId(gridId, 'ascii', address)}
+            role="gridcell"
+            aria-selected={isSelected}
+            data-address={address}
+            className={cx('wb-hexgrid__character', stateClass)}
+          >
             {asciiOf(value)}
           </span>
         ))}
@@ -115,114 +162,26 @@ function ByteRow({ gridId, row, editing }: { gridId: string; row: number; editin
   );
 }
 
-/** Scrolls just far enough to show the cursor's row when the cursor moves or a byte is typed. */
-function useCursorInView(viewportRef: RefObject<HTMLDivElement>, { selection: { cursor }, digit }: HexEditing) {
+/** Scrolls just far enough to show the cursor's row when the cursor moves, a byte is typed or the rows change length. */
+function useCursorInView(viewportRef: RefObject<HTMLDivElement>, { selection: { cursor }, digit }: HexEditing, bytesPerRow: number) {
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    const top = Math.floor(cursor / BYTES_PER_ROW) * ROW_HEIGHT_PX;
+    const top = Math.floor(cursor / bytesPerRow) * ROW_HEIGHT_PX;
     const lowest = top + ROW_HEIGHT_PX - viewport.clientHeight;
     if (viewport.scrollTop > top) viewport.scrollTop = top;
     else if (viewport.scrollTop < lowest) viewport.scrollTop = lowest;
-  }, [viewportRef, cursor, digit]);
+  }, [viewportRef, cursor, digit, bytesPerRow]);
 }
 
 /**
  * In a narrow editor the grid also scrolls sideways: shows the column that is typed in. By its
  * heading, which is always drawn, and so never moves the rows. Again at each move of the cursor,
- * as the student may have scrolled away since.
+ * as the student may have scrolled away since, and when the grid gets another width.
  */
-function useColumnInView(cursorHeadingId: string, cursor: number) {
+function useColumnInView(shownHeadingId: string, cursor: number, gridWidth: number) {
   useEffect(() => {
     // In braces: newer browsers return a Promise here, which React would take for the effect's cleanup.
-    document.getElementById(cursorHeadingId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [cursorHeadingId, cursor]);
-}
-
-interface CellPlace {
-  readonly address: number;
-  readonly column: GridColumn;
-}
-
-/** The byte under the pointer, and which of its two cells it is. */
-function placeAt(event: PointerEvent): CellPlace | undefined {
-  const cell = (event.target as HTMLElement).closest<HTMLElement>('[data-address]');
-  return cell ? { address: Number(cell.dataset.address), column: cell.closest('[data-column="ascii"]') ? 'ascii' : 'hex' } : undefined;
-}
-
-function gridInput(editing: HexEditing, pageRows: number) {
-  return { ...keyInput(editing, pageRows), ...pointerInput(editing), ...clipboardInput(editing) };
-}
-
-function moveCursor({ selection, select }: HexEditing, cursor: number, extend: boolean): void {
-  select(extend ? { anchor: selection.anchor, cursor } : selectOnly(cursor));
-}
-
-/** Whether the key was one that writes something, right or wrong. */
-function typeKey(editing: HexEditing, key: string): boolean {
-  if (editing.column === 'ascii' && isCharacter(key)) editing.typeText(key);
-  else if (isHexDigit(key)) editing.typeDigit(key);
-  else if (isWrongCharacter(key)) editing.say(`“${key}” is not a hex digit. Use 0-9 and A-F, or click in the ASCII column to type text.`);
-  else return false;
-  return true;
-}
-
-/** The key pressed, or undefined for a shortcut of the browser's menus. */
-function pressOf(event: KeyboardEvent): KeyPress | undefined {
-  const { key, shiftKey: shift, altKey: alt } = event;
-  const composed = isComposed(key, { alt, ctrl: event.ctrlKey, meta: event.metaKey, altGraph: event.getModifierState('AltGraph') });
-  if (alt && !composed) return undefined;
-  return { key, shift, ctrl: !composed && (event.ctrlKey || event.metaKey) };
-}
-
-function keyInput(editing: HexEditing, pageRows: number) {
-  const { bytes, selection, column } = editing;
-  const onKeyDown = (event: KeyboardEvent) => {
-    const press = pressOf(event);
-    if (press === undefined) return;
-    const command = commandOf(press, column);
-    const cursor = bytes.length === 0 ? undefined : movedCursor(press, { cursor: selection.cursor, size: bytes.length, pageRows });
-    if (command !== undefined) editing.run(command);
-    else if (cursor !== undefined) moveCursor(editing, cursor, press.shift);
-    else if (press.ctrl || !typeKey(editing, press.key)) return;
-    event.preventDefault();
-  };
-  return { onKeyDown };
-}
-
-function pointerInput(editing: HexEditing) {
-  const onPointerDown = (event: PointerEvent) => {
-    const place = placeAt(event);
-    if (event.button !== 0 || place === undefined) return;
-    editing.chooseColumn(place.column);
-    moveCursor(editing, place.address, event.shiftKey);
-  };
-  /** A drag stays in the column it began in. */
-  const onPointerMove = (event: PointerEvent) => {
-    const place = placeAt(event);
-    if (event.buttons === 1 && place !== undefined && place.address !== editing.selection.cursor) moveCursor(editing, place.address, true);
-  };
-  return { onPointerDown, onPointerMove };
-}
-
-/** The exact bytes of copied text, as hex: the clipboard's own text may get other line breaks. */
-const BYTES_FORMAT = 'application/x-hdlboard-bytes';
-const NOT_TEXT = 'Nothing was copied: some of the selected bytes are not text. Select them among the hex bytes to copy them.';
-
-function clipboardInput(editing: HexEditing) {
-  const { bytes, selection, column } = editing;
-  const onCopy = (event: ClipboardEvent) => {
-    event.preventDefault();
-    const text = column === 'ascii' ? selectedText(bytes, selection) : selectedHex(bytes, selection);
-    if (text === undefined) return editing.say(NOT_TEXT);
-    event.clipboardData.setData('text/plain', text);
-    if (column === 'ascii') event.clipboardData.setData(BYTES_FORMAT, selectedHex(bytes, selection));
-  };
-  const onPaste = (event: ClipboardEvent) => {
-    event.preventDefault();
-    const exactBytes = column === 'ascii' ? event.clipboardData.getData(BYTES_FORMAT) : '';
-    if (exactBytes !== '') editing.paste(exactBytes, 'hex');
-    else editing.paste(event.clipboardData.getData('text/plain'), column);
-  };
-  return { onCopy, onPaste };
+    document.getElementById(shownHeadingId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [shownHeadingId, cursor, gridWidth]);
 }

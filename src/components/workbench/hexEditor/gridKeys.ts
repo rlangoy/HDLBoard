@@ -3,12 +3,11 @@
 
 /** Moving through the grid with the keyboard, as the ARIA grid pattern describes. Pure. */
 
-import { BYTES_PER_ROW } from '../uart/uartTable';
-
 export interface GridPlace {
   readonly cursor: number;
   /** How many bytes the memory has. */
   readonly size: number;
+  readonly bytesPerRow: number;
   /** How many whole rows are in view: what PageUp and PageDown move. */
   readonly pageRows: number;
 }
@@ -20,14 +19,14 @@ export interface GridKey {
 
 type Move = (place: GridPlace) => number;
 
-const rowStart = (address: number): number => address - (address % BYTES_PER_ROW);
+const rowStart = ({ cursor, bytesPerRow }: GridPlace): number => cursor - (cursor % bytesPerRow);
 
 /** A row up or down, staying put where there is none: the column never changes. */
-function movedRows({ cursor, size }: GridPlace, rows: number): number {
-  const column = cursor % BYTES_PER_ROW;
-  const lastRow = Math.floor((size - 1 - column) / BYTES_PER_ROW);
-  const row = Math.floor(cursor / BYTES_PER_ROW) + rows;
-  return Math.min(Math.max(row, 0), lastRow) * BYTES_PER_ROW + column;
+function movedRows({ cursor, size, bytesPerRow }: GridPlace, rows: number): number {
+  const column = cursor % bytesPerRow;
+  const lastRow = Math.floor((size - 1 - column) / bytesPerRow);
+  const row = Math.floor(cursor / bytesPerRow) + rows;
+  return Math.min(Math.max(row, 0), lastRow) * bytesPerRow + column;
 }
 
 const MOVES: Readonly<Record<string, Move>> = {
@@ -37,8 +36,8 @@ const MOVES: Readonly<Record<string, Move>> = {
   ArrowDown: (place) => movedRows(place, 1),
   PageUp: (place) => movedRows(place, -place.pageRows),
   PageDown: (place) => movedRows(place, place.pageRows),
-  Home: ({ cursor }) => rowStart(cursor),
-  End: ({ cursor }) => rowStart(cursor) + BYTES_PER_ROW - 1,
+  Home: rowStart,
+  End: (place) => rowStart(place) + place.bytesPerRow - 1,
 };
 
 const CTRL_MOVES: Readonly<Record<string, Move>> = { Home: () => 0, End: ({ size }) => size - 1 };

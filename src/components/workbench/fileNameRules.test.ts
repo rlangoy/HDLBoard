@@ -15,12 +15,9 @@ import {
 const PROJECT = ['DE1_SoC.vhdl', 'blinkTest.v'];
 
 describe('renameRefusal', () => {
-  test('a memory file stays one, and nothing else becomes one', () => {
-    expect(renameRefusal('a.hex', 'a.vhd', [])).toBe(KIND_CHANGE_REASON);
-    expect(renameRefusal('a.vhd', 'a.hex', [])).toBe(KIND_CHANGE_REASON);
-    expect(renameRefusal('a.hex', 'b.hex', [])).toBeUndefined();
-    expect(renameRefusal('a.v', 'b.vhd', [])).toBeUndefined();
-  });
+  test.each([['a.hex', 'a.vhd'], ['a.vhd', 'a.hex']])('%s cannot become %s: data is not code', (from, to) =>
+    expect(renameRefusal(from, to, [])).toBe(KIND_CHANGE_REASON));
+  test.each([['a.hex', 'b.hex'], ['a.v', 'b.vhd']])('%s can become %s', (from, to) => expect(renameRefusal(from, to, [])).toBeUndefined());
 });
 
 describe('fileNameRefusal', () => {

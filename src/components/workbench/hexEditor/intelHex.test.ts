@@ -30,15 +30,18 @@ describe('readIntelHex', () => {
     [':zz', 'not an Intel HEX record'],
     [':020000040001F9\n:01000000BB44', 'past the 65536 bytes'],
     [':00000006FA', 'not known'],
+    [':0100000100FE', 'length than its kind'],
+    [':00000005FB', 'length than its kind'],
   ])('refuses %j', (text, reason) => {
     expect(readIntelHex(text)).toMatchObject({ ok: false, line: text.split('\n').length, reason: expect.stringContaining(reason) });
   });
 });
 
 describe('formatIntelHex', () => {
-  test('writes 16 bytes to a record, with checksums and an end record', () => {
-    expect(formatIntelHex(Uint8Array.of(0xbb))).toBe(`:01000000BB44\n${END}\n`);
-    expect(formatIntelHex(new Uint8Array(17)).split('\n')).toHaveLength(4);
+  test('writes a checksum and an end record', () => expect(formatIntelHex(Uint8Array.of(0xbb))).toBe(`:01000000BB44\n${END}\n`));
+  test('writes 16 bytes to a record', () => {
+    const lengths = formatIntelHex(new Uint8Array(17)).split('\n').map((record) => record.slice(1, 3));
+    expect(lengths).toEqual(['10', '01', '00', '']);
   });
   test('reads back the same, up to 64 KiB', () => {
     const bytes = Uint8Array.from({ length: 65_536 }, (_, at) => (at * 7) % 251);

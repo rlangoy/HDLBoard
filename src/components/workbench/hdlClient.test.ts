@@ -121,16 +121,17 @@ describe('HdlClient.run', () => {
     expect(sentNames()).toEqual(['top.vhd']);
   });
 
-  test('the memory files go with every run, one byte per line; what is not plain bytes goes as written', () => {
+  describe.each(['top.vhd', 'DE1_SoC.v'])('the memory files, with %s as the top', (top) => {
     const memory = (name: string, content: string): VhdlFile => ({ id: name, name, folder: 'memory', content });
     const files = [...PROJECT, memory('program.hex', '41 42\r\n'), memory('table.hex', '@4 0F')];
-    for (const top of ['top.vhd', 'DE1_SoC.v']) {
+    beforeEach(() => {
       new HdlClient('ws://test', recordingHandlers()).run(files, top, null, { recordWave: false, board: DEFAULT_BOARD.ports });
       FakeSocket.last?.receive(WELCOME_CURRENT);
-      expect(sentNames()).toEqual(expect.arrayContaining([top, 'program.hex', 'table.hex']));
-      expect(lastFrame()).toContain('@@FILE program.hex@@\n41\n42\n');
-      expect(lastFrame()).toContain('@@FILE table.hex@@\n@4 0F');
-    }
+    });
+
+    test('go with the run', () => expect(sentNames()).toEqual(expect.arrayContaining([top, 'program.hex', 'table.hex'])));
+    test('are sent with one byte per line', () => expect(lastFrame()).toContain('@@FILE program.hex@@\n41\n42\n'));
+    test('are sent as written when they are not plain bytes', () => expect(lastFrame()).toContain('@@FILE table.hex@@\n@4 0F'));
   });
 
   test('K-7: with no top marked, the vhdl/ files are sent as they always were', () => {

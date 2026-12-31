@@ -43,30 +43,41 @@ export interface HexEditing {
   /** A size that would drop data, waiting for the student's answer. */
   readonly pendingSize: number | null;
   readonly requestSize: (size: number) => void;
-  readonly answerSize: (resize: boolean) => void;
+  /** Resizes to the pending size, or keeps the memory as it is. */
+  readonly confirmSize: () => void;
+  readonly cancelSize: () => void;
 }
 
 const resizedNotice = (size: number): string =>
   `The memory is now ${size} ${size === 1 ? 'byte' : 'bytes'}. If your code already loads it, copy the code from Generate HDL again: the size is written in it.`;
 
-/** The cursor, a half-typed byte and the last message, with the one way to change and to restore the bytes. */
-function useByteHistory({ fileId, text, bytes, histories, onChange }: HexEditorOptions) {
-  const [chosen, setSelection] = useState<Selection>(selectOnly(0));
+/** What the last keys left unfinished: the state between two key presses. */
+function useTyping() {
   const [digit, setDigit] = useState<string | null>(null);
-  const [notice, say] = useState('');
   /** The last byte was just written: the cursor stands on it, as there is nothing after it. */
   const [wroteLast, setWroteLast] = useState(false);
   /** An accent key was pressed, and waits for its letter. */
   const [isAccent, setAccent] = useState(false);
+  const endTyping = () => {
+    setDigit(null);
+    setWroteLast(false);
+    setAccent(false);
+  };
+  return { digit, setDigit, wroteLast, setWroteLast, isAccent, setAccent, endTyping };
+}
+
+/** The cursor, a half-typed byte and the last message, with the one way to change and to restore the bytes. */
+function useEditorState({ fileId, text, bytes, histories, onChange }: HexEditorOptions) {
+  const [chosen, setSelection] = useState<Selection>(selectOnly(0));
+  const [notice, say] = useState('');
+  const { endTyping, ...typing } = useTyping();
   const selection = clampSelection(chosen, bytes.length);
   const history = histories.of(fileId, text);
   const now = { bytes, cursor: selection.cursor };
 
   const select = (next: Selection) => {
     setSelection(next);
-    setDigit(null);
-    setWroteLast(false);
-    setAccent(false);
+    endTyping();
     say('');
   };
   const change = (next: Uint8Array, nextHistory: EditHistory) => {
@@ -85,7 +96,7 @@ function useByteHistory({ fileId, text, bytes, histories, onChange }: HexEditorO
     change(step.restored.bytes, step.history);
   };
   return {
-    bytes, selection, digit, setDigit, wroteLast, setWroteLast, isAccent, setAccent, notice, say, select, edit,
+    ...typing, bytes, selection, notice, say, select, edit,
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
     undo: () => restore(undone(history, now)),
@@ -93,11 +104,11 @@ function useByteHistory({ fileId, text, bytes, histories, onChange }: HexEditorO
   };
 }
 
-type ByteHistory = ReturnType<typeof useByteHistory>;
+type EditorState = ReturnType<typeof useEditorState>;
 
 /** Typing and pasting: both overwrite from the selection's first byte on, and leave the cursor after what they wrote. */
-function byteWriter(history: ByteHistory) {
-  const { bytes, selection, digit, setDigit, setWroteLast, say, select, edit } = history;
+function byteWriter(state: EditorState) {
+  const { bytes, selection, digit, setDigit, setWroteLast, say, select, edit } = state;
   const start = rangeOf(selection).from;
   const write = (at: number, values: readonly number[]) => {
     const end = at + values.length;
@@ -112,7 +123,7 @@ function byteWriter(history: ByteHistory) {
       select(selectOnly(start));
       setDigit(typed.toUpperCase());
     },
-    ...textWriter(history, (value) => write(start, [value])),
+    ...textWriter(state, (value) => write(start, [value])),
     finishByte: () => digit !== null && writeByte(digit),
     paste: (text: string, as: GridColumn) => {
       const read = as === 'ascii' ? textPasteOf : pasteOf;
@@ -124,7 +135,7 @@ function byteWriter(history: ByteHistory) {
 }
 
 /** The keys of the ASCII column. */
-function textWriter({ bytes, selection, wroteLast, isAccent, setAccent, say, edit }: ByteHistory, writeByte: (value: number) => void) {
+function textWriter({ bytes, selection, wroteLast, isAccent, setAccent, say, edit }: EditorState, writeByte: (value: number) => void) {
   const { from, to } = rangeOf(selection);
   return {
     typeText: (character: string) => {
@@ -147,7 +158,7 @@ function textWriter({ bytes, selection, wroteLast, isAccent, setAccent, say, edi
 }
 
 /** The Size field: a size that would drop data waits for an answer. */
-function useMemorySize({ bytes, selection, edit, say }: ByteHistory) {
+function useMemorySize({ bytes, selection, edit, say }: EditorState) {
   const [pendingSize, setPendingSize] = useState<number | null>(null);
   const resize = (size: number) => {
     edit(resized(bytes, size), selectOnly(Math.min(selection.cursor, size - 1)));
@@ -160,20 +171,21 @@ function useMemorySize({ bytes, selection, edit, say }: ByteHistory) {
       if (dropsData(bytes, size)) setPendingSize(size);
       else resize(size);
     },
-    answerSize: (accepted: boolean) => {
+    confirmSize: () => {
       setPendingSize(null);
-      if (accepted && pendingSize !== null) resize(pendingSize);
+      if (pendingSize !== null) resize(pendingSize);
     },
+    cancelSize: () => setPendingSize(null),
   };
 }
 
 /** The state and actions of one memory file in the HEX editor (docs/impl_hex_editor.md § 2). */
 export function useHexEditor(options: HexEditorOptions): HexEditing {
-  const history = useByteHistory(options);
+  const state = useEditorState(options);
   const [column, setColumn] = useState<GridColumn>('hex');
-  const memorySize = useMemorySize(history);
-  const { bytes, selection, digit, setDigit, notice, say, select, edit, canUndo, canRedo, undo, redo } = history;
-  const { typeDigit, typeText, accent, eraseBack, finishByte, paste } = byteWriter(history);
+  const memorySize = useMemorySize(state);
+  const { bytes, selection, digit, setDigit, notice, say, select, edit, canUndo, canRedo, undo, redo } = state;
+  const { typeDigit, typeText, accent, eraseBack, finishByte, paste } = byteWriter(state);
   const chooseColumn = (next: GridColumn) => {
     setColumn(next);
     setDigit(null);

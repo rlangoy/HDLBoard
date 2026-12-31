@@ -16,40 +16,54 @@ export interface MemoryPackagesOptions {
 /** `taken`: a file of the package's name that HDLBoard did not write. */
 export type PackageState = 'none' | 'current' | 'outdated' | 'taken';
 
+export interface PackageSaving {
+  /** What the package was before. */
+  readonly before: PackageState;
+  /** What to tell the student. */
+  readonly notice: string;
+}
+
 export interface MemoryPackages {
   /** The project's files, to tell the packages' state from. */
   readonly files: readonly VhdlFile[];
-  /** Creates the package or brings it up to date, and returns what to tell the student. */
-  save(memoryFile: string, bytes: Uint8Array): string;
+  /** Creates the package or brings it up to date; one that is `taken` is left alone. */
+  save(memoryFile: string, bytes: Uint8Array): PackageSaving;
 }
+
+const NOTICES: Readonly<Record<PackageState, (packageName: string) => string>> = {
+  none: (name) => `Added ${name} to Files. Its first lines show how to use it.`,
+  current: (name) => `${name} is up to date.`,
+  outdated: (name) => `${name} is up to date.`,
+  taken: (name) => `${name} is a file of your own, so it was not changed. Rename it to create the package.`,
+};
 
 function packageOf(files: readonly VhdlFile[], memoryFile: string): VhdlFile | undefined {
   const wanted = packageFileName(memoryFile).toLowerCase();
   return files.find((file) => file.name.toLowerCase() === wanted);
 }
 
-export function packageState(files: readonly VhdlFile[], memoryFile: string, bytes: Uint8Array): PackageState {
-  const existing = packageOf(files, memoryFile);
+function stateOf(existing: VhdlFile | undefined, memoryFile: string, bytes: Uint8Array): PackageState {
   if (existing === undefined) return 'none';
   if (!isPackageOf(memoryFile, existing.content)) return 'taken';
   return existing.content.replace(/\r\n/g, '\n') === memoryPackage(memoryFile, bytes) ? 'current' : 'outdated';
 }
 
+export const packageState = (files: readonly VhdlFile[], memoryFile: string, bytes: Uint8Array): PackageState =>
+  stateOf(packageOf(files, memoryFile), memoryFile, bytes);
+
 /** The VHDL packages made from the project's memory files. */
 export function useMemoryPackages({ files, addFile, onChange, log }: MemoryPackagesOptions): MemoryPackages {
-  const create = (memoryFile: string, bytes: Uint8Array): string => {
-    addFile(packageFileName(memoryFile), memoryPackage(memoryFile, bytes));
-    log(`Added ${packageFileName(memoryFile)}. Use it with: ${packageUseCode(memoryFile)} and ${packageSignalCode(memoryFile)}`, 'success');
-    return `Added ${packageFileName(memoryFile)} to Files. Its first lines show how to use it.`;
-  };
-  const save = (memoryFile: string, bytes: Uint8Array): string => {
+  const create = (memoryFile: string, bytes: Uint8Array) => {
     const name = packageFileName(memoryFile);
-    const state = packageState(files, memoryFile, bytes);
-    if (state === 'none') return create(memoryFile, bytes);
-    if (state === 'taken') return `${name} is a file of your own, so it was not changed. Rename it to create the package.`;
+    addFile(name, memoryPackage(memoryFile, bytes));
+    log(`Added ${name}. Use it with: ${packageUseCode(memoryFile)} and ${packageSignalCode(memoryFile)}`, 'success');
+  };
+  const save = (memoryFile: string, bytes: Uint8Array): PackageSaving => {
     const existing = packageOf(files, memoryFile);
-    if (state === 'outdated' && existing) onChange(existing.id, memoryPackage(memoryFile, bytes));
-    return `${name} is up to date.`;
+    const before = stateOf(existing, memoryFile, bytes);
+    if (existing === undefined) create(memoryFile, bytes);
+    else if (before === 'outdated') onChange(existing.id, memoryPackage(memoryFile, bytes));
+    return { before, notice: NOTICES[before](packageFileName(memoryFile)) };
   };
   return { files, save };
 }

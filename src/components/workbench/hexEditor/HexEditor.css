@@ -4,7 +4,6 @@
 /* The HEX editor (docs/impl_hex_editor.md). Colours are the workbench's own tokens, so both themes follow. */
 
 .wb-hex {
-  --wb-hex-row-h: 24px; /* ROW_HEIGHT_PX in HexGrid.tsx */
   flex: 1;
   min-height: 0;
   display: flex;
@@ -107,7 +106,17 @@
 
 /* ---- grid ---- */
 
+/* A row from left to right: margin, address, bytes, gap, characters, margin. Its height, --wb-hex-row-h, is set in HexGrid.tsx. */
 .wb-hexgrid {
+  --wb-hex-bytes: 8;
+  --wb-hex-margin: 14px;
+  --wb-hex-address-w: 74px;
+  --wb-hex-byte-w: 30px;
+  --wb-hex-group-gap: 0px;
+  --wb-hex-character-w: 12px;
+  --wb-hex-ascii-left: calc(var(--wb-hex-margin) + var(--wb-hex-address-w) + var(--wb-hex-bytes) * var(--wb-hex-byte-w) + var(--wb-hex-group-gap) + 16px);
+  --wb-hex-ascii-w: calc(var(--wb-hex-bytes) * var(--wb-hex-character-w));
+  --wb-hex-row-w: calc(var(--wb-hex-ascii-left) + var(--wb-hex-ascii-w) + 4px);
   flex: 1;
   min-height: 0;
   display: flex;
@@ -119,6 +128,15 @@
   touch-action: pan-y;
 }
 
+/* 16 bytes to a row, in smaller cells so that they fit beside the board. WIDE_ROW_PX in rowLayout.ts is its width. */
+.wb-hexgrid.is-wide {
+  --wb-hex-bytes: 16;
+  --wb-hex-address-w: 66px;
+  --wb-hex-byte-w: 26px;
+  --wb-hex-group-gap: 12px;
+  --wb-hex-character-w: 10px;
+}
+
 .wb-hexgrid:focus-visible {
   outline: 2px solid var(--wb-accent);
   outline-offset: -2px;
@@ -127,7 +145,7 @@
 .wb-hexgrid__body {
   position: relative;
   flex: 1;
-  min-width: 458px;
+  min-width: calc(var(--wb-hex-row-w) + 14px); /* SCROLLBAR_PX in OverlayScrollbar.tsx */
   min-height: 0;
 }
 
@@ -148,13 +166,13 @@
   display: flex;
   height: var(--wb-hex-row-h);
   line-height: var(--wb-hex-row-h);
-  padding-left: 14px;
+  padding-left: var(--wb-hex-margin);
 }
 
 .wb-hexgrid__row.is-header {
   position: relative;
   flex: none;
-  min-width: 444px;
+  min-width: var(--wb-hex-row-w);
   border-bottom: 1px solid var(--wb-border);
   background: var(--wb-sidebar-bg);
   color: var(--wb-text-muted);
@@ -162,7 +180,7 @@
 }
 
 .wb-hexgrid__address {
-  width: 74px;
+  width: var(--wb-hex-address-w);
   color: var(--wb-gutter-fg);
 }
 
@@ -171,10 +189,14 @@
 }
 
 .wb-hexgrid__byte {
-  width: 30px;
+  width: var(--wb-hex-byte-w);
   border-radius: 4px;
   text-align: center;
   cursor: pointer;
+}
+
+.wb-hexgrid__byte.is-group-start {
+  margin-left: var(--wb-hex-group-gap);
 }
 
 .is-header .wb-hexgrid__byte {
@@ -184,20 +206,21 @@
 .wb-hexgrid__ascii {
   /* Placed, not in the flow: a short last row has fewer bytes before it. */
   position: absolute;
-  left: 344px;
-  width: 96px;
+  left: var(--wb-hex-ascii-left);
+  width: var(--wb-hex-ascii-w);
   white-space: pre;
 }
 
 .wb-hexgrid__character {
   display: inline-block;
-  width: 12px;
+  width: var(--wb-hex-character-w);
   border-radius: 3px;
   text-align: center;
   cursor: text;
 }
 
-[data-address]:hover {
+/* :where adds no weight, so a selected byte keeps its colour below. */
+:where(.wb-hexgrid) [data-address]:hover {
   background: var(--wb-hover);
 }
 
