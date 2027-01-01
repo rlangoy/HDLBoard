@@ -166,6 +166,7 @@ Typical uses:
 - Inputs go to the simulation while it runs, and the design's outputs drive the board.
 - **Real-time pacing:** simulated time follows the clock on your wall, so an LED meant to blink once a second blinks once a second.
 - **RS232 terminal.** Test your own UART without a testbench or a USB adapter: type text or hex bytes, and see what the design sends back, at 115200 baud (8N1). Turn it on in **Settings › Board & I/O**, or open the example *Key to UART Tx* or *UART Rx to LEDs*.
+- **SPI memory.** Write your own SPI master and watch it read and write a 64 KB memory that behaves like a real chip, the 23LC512. The panel names the last command it understood and says what to check when something is wrong. Turn it on in **Settings › Board & I/O**, or open the example *SPI Memory*: KEY0 reads the next byte, or writes the one on the switches with SW8 on, and the LEDs show it. The HEX editor fills the memory from a `.hex` file. Guide: [spi_memory.md](docs/spi_memory.md)
 
 ### Real simulation, readable errors
 - **VHDL** runs on GHDL (VHDL-2008). **Verilog** runs on Icarus Verilog.

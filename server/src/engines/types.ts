@@ -12,6 +12,8 @@ import type { CompilerOptions } from '../compilerOptions.js';
 import type { ErrorStage, VhdlFileInput, WaveFormat } from '../protocol.js';
 import type { BatchHandle, RunHandle } from '../runtime.js';
 import type { BoardIo } from './boardPorts.js';
+import type { SpiPinNames, SpiRole } from '../spi/spiFrame.js';
+import type { SpiFileNames } from '../spi/spiRun.js';
 import type { UartPinNames } from '../uart/uartFrame.js';
 import type { UartFileNames } from '../uart/uartRun.js';
 
@@ -32,6 +34,8 @@ export interface BoardFiles {
   readonly pacing?: string;
   /** The RS232 terminal's files (docs/impl_rs232_terminal.md § 3); absent when the run has no model. */
   readonly uart?: UartFileNames;
+  /** The SPI memory's files (docs/impl_spi_memory.md § 2); absent when the run has no memory. */
+  readonly spi?: SpiFileNames;
   /** Where the testbench logs each input it applies, with its time, for a replay (docs/impl_values_at_error.md § 4.1). */
   readonly stimLog?: string;
 }
@@ -77,6 +81,11 @@ export interface RunPlan {
    * terminal off.
    */
   readonly uart?: { readonly rx: boolean; readonly tx: boolean };
+  /**
+   * Which of the SPI memory's four pins the design declares; the testbench has the memory when
+   * it has them all. Absent with the memory off, and for a batch run that has no ports for it.
+   */
+  readonly spi?: Readonly<Record<SpiRole, boolean>>;
 }
 
 /** The run's compile as its synthesis check must repeat it (docs/impl_sim_only_warnings.md § 7). */
@@ -140,6 +149,10 @@ export interface PrepareRequest {
   readonly uart?: UartPinNames;
   /** With the terminal off, the pins' names, only for a hint in GHDL's extra-port warning (§ 4.8). */
   readonly uartHint?: UartPinNames;
+  /** The SPI memory's pins, when the run has it on (docs/impl_spi_memory.md § 6). */
+  readonly spi?: SpiPinNames;
+  /** With the memory off, its pins' names, for the same hint. */
+  readonly spiHint?: SpiPinNames;
   /** Aborted when the session ends: every compiler step still running is killed. */
   readonly signal?: AbortSignal;
 }
@@ -175,6 +188,8 @@ export interface ValuesReplay {
   readonly stopTimeMs?: number;
   /** A file for the RS232 receiver model to write into, when the testbench has one. */
   readonly uartLog?: string;
+  /** The run's own starting bytes, and a log and state file for the replay, when the testbench has the SPI memory. */
+  readonly spi?: SpiFileNames;
 }
 
 /** How one start of a batch run is wired. */
@@ -183,4 +198,6 @@ export interface BatchRunOptions {
   readonly timeoutMs: number;
   /** Where the run records its waveform, relative to `plan.dir`, when `plan.wave` is set. */
   readonly waveFile?: string;
+  /** The SPI memory's files, when the testbench has it. */
+  readonly spi?: SpiFileNames;
 }

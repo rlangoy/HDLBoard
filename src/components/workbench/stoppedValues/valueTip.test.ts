@@ -116,6 +116,16 @@ describe('the tooltip on a name after a run stopped on an error', () => {
     expect(shown(tipAt('signal phase', 'phase', recordless))).toEqual(['not recorded']);
   });
 
+  test('in a testbench for the SPI memory, instances are named from the testbench down', () => {
+    const inBench = (path: string) => path.replace(/^uut/, 'de1_soc');
+    const values: StoppedValues = {
+      ...VALUES,
+      scopes: VALUES.scopes.map(({ path, entity }) => ({ path: inBench(path), entity: entity === 'hdl_board_tb' ? 'hdl_spi_tb' : entity })),
+      signals: VALUES.signals.map((signal) => ({ ...signal, path: inBench(signal.path) })),
+    };
+    expect(shown(tipAt('signal inner', 'inner', values))).toEqual(["u1: '1'", "u2: '0'"]);
+  });
+
   test('a testbench run names each instance by its full path', () => {
     const testbench: StoppedValues = { ...VALUES, scopes: [{ path: '', entity: 'tb' }, { path: 'dut', entity: 'de1_soc' }], signals: [{ path: 'dut.antall', type: 'integer', width: 32, value: '11' }] };
     expect(shown(tipAt('antall <= antall - 1', 'antall', testbench))).toEqual(['dut: 3']);

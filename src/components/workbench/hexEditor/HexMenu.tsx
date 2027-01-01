@@ -33,7 +33,7 @@ export function HexMenu({ label, icon, items, primary = false, disabled = false 
     buttonRef.current?.focus();
   };
   return (
-    <span className="wb-hexmenu" ref={popover.rootRef}>
+    <span className={cx('wb-hexmenu', primary && 'is-primary')} ref={popover.rootRef}>
       <button
         ref={buttonRef}
         type="button"

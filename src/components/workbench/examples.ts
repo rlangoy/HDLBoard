@@ -18,6 +18,7 @@ import { translateFromDefault, type Translation } from '../../boards/renamePorts
 import { DEFAULT_BOARD } from '../../boards/boardCatalog';
 import { isDefaultShape } from '../../boards/shapeChange';
 import type { BoardDefinition } from '../../boards/types';
+import type { SavedWaveSignal } from '../../project/types';
 
 export type ExampleLanguage = 'vhdl' | 'verilog';
 
@@ -42,6 +43,18 @@ export interface Example {
   lesson?: string;
   /** The design talks to the RS232 terminal: opening it turns the terminal on (docs/impl_rs232_terminal.md § 12). */
   usesTerminal: boolean;
+  /** The design uses the SPI memory: opening it turns the panel on (docs/impl_spi_memory.md § 8). */
+  usesSpiMemory: boolean;
+  /** The switches and the LEDs hold a byte each: opening it sets their panels to Group by 8 and Hex. */
+  showsHexBytes: boolean;
+  /** A testbench's waveform as it opens the first time: the signals shown, in their order. */
+  waveView?: ExampleWaveView;
+}
+
+export interface ExampleWaveView {
+  /** Names as the Verilog code writes them, the same on every board. */
+  readonly testbench: string;
+  readonly signals: readonly SavedWaveSignal[];
 }
 
 /** One catalogue entry, written once for both languages. */
@@ -51,6 +64,9 @@ interface ExampleEntry {
   description: string;
   usesHex?: boolean;
   usesTerminal?: boolean;
+  usesSpiMemory?: boolean;
+  showsHexBytes?: boolean;
+  waveView?: ExampleWaveView;
   role: Example['role'];
   lesson?: string;
   /** EXAMPLE_FILES ids in each language, the file to open first. */
@@ -139,6 +155,35 @@ const CATALOGUE: readonly ExampleEntry[] = [
     files: { vhdl: ['uart_rx_tb', 'uart_rx'], verilog: ['uart_rx_tb_v', 'uart_rx_v'] },
   },
   {
+    key: 'spi_memory',
+    title: 'SPI Memory',
+    description: 'KEY0 reads a byte from the SPI memory, or writes the byte on the switches when SW8 is on. The LEDs show the byte in hex, and the address goes to the next one; KEY1 goes back to address 00. The first bytes come from spi_data.hex; opening this example turns the memory on and fills it if it is empty.',
+    usesSpiMemory: true,
+    showsHexBytes: true,
+    role: 'design',
+    files: {
+      vhdl: ['spi_memory', 'spi_data_hex'],
+      verilog: ['spi_memory_v', 'spi_data_hex'],
+    },
+  },
+  {
+    key: 'spi_memory_tb',
+    title: 'SPI Memory Testbench',
+    description: 'Shows the letters and the SPI signals in the waveform when the SPI Memory design reads HELLO and writes a ! after it. The memory is the one in the SPI Memory panel, which then shows HELLO!; opening this example turns the panel on and fills it from spi_hello.hex. Copies spiMemory too.',
+    usesSpiMemory: true,
+    waveView: {
+      testbench: 'spiMemory_tb',
+      signals: [
+        { path: 'data', showAs: 'ascii' }, { path: 'SPI_CS_N' }, { path: 'SPI_SCK' }, { path: 'SPI_MOSI' }, { path: 'SPI_MISO' },
+      ],
+    },
+    role: 'testbench',
+    files: {
+      vhdl: ['spi_memory_tb', 'spi_memory', 'spi_hello_hex'],
+      verilog: ['spi_memory_tb_v', 'spi_memory_v', 'spi_hello_hex'],
+    },
+  },
+  {
     key: 'and_gate',
     title: 'AND Gate',
     description: 'Basic AND gate implementation.',
@@ -165,8 +210,8 @@ const CATALOGUE: readonly ExampleEntry[] = [
 ];
 
 /** One card per catalogue entry and language. */
-export const EXAMPLES: readonly Example[] = CATALOGUE.flatMap(({ key, files, usesHex = false, usesTerminal = false, ...text }) =>
-  EXAMPLE_LANGUAGES.map((language) => ({ ...text, key, usesHex, usesTerminal, id: `${key}_${language}`, language, fileIds: files[language] })),
+export const EXAMPLES: readonly Example[] = CATALOGUE.flatMap(({ key, files, usesHex = false, usesTerminal = false, usesSpiMemory = false, showsHexBytes = false, ...text }) =>
+  EXAMPLE_LANGUAGES.map((language) => ({ ...text, key, usesHex, usesTerminal, usesSpiMemory, showsHexBytes, id: `${key}_${language}`, language, fileIds: files[language] })),
 );
 
 /**
@@ -202,12 +247,14 @@ const BOARD_DESCRIPTIONS: Readonly<Record<string, Readonly<Record<string, string
     key_counter_7seg: 'Press btnC to count up on the 7-segment displays (00-99); btnU resets.',
     key_counter_two_clocks: 'btnU counts up, btnD counts down, with two clock edges in one process.',
     key_uart_tx: "Press btnC to send 'A' and btnU to send 'B' over RS-232 (8N1, 115200 baud) on UART_TXD; they appear in the RS232 terminal, which opening this example turns on.",
+    spi_memory: 'btnC reads a byte from the SPI memory, or writes the byte on the switches when sw8 is on. The LEDs show the byte in hex, and the address goes to the next one; btnU goes back to address 00. The first bytes come from spi_data.hex; opening this example turns the memory on and fills it if it is empty.',
     uart_rx_leds: 'Each byte sent from the RS232 terminal (opening this example turns it on) arrives on UART_RXD and shows on led7..led0; led9 toggles at every byte, led8 lights on a framing error. Copies UART_Rx too.',
   },
   'nexys-a7': {
     key_counter_7seg: 'Press BTNC to count up on the 7-segment displays (00-99); BTNU resets.',
     key_counter_two_clocks: 'BTNU counts up, BTND counts down, with two clock edges in one process.',
     key_uart_tx: "Press BTNC to send 'A' and BTNU to send 'B' over RS-232 (8N1, 115200 baud) on UART_TXD; they appear in the RS232 terminal, which opening this example turns on.",
+    spi_memory: 'BTNC reads a byte from the SPI memory, or writes the byte on the switches when SW8 is on. The LEDs show the byte in hex, and the address goes to the next one; BTNU goes back to address 00. The first bytes come from spi_data.hex; opening this example turns the memory on and fills it if it is empty.',
     uart_rx_leds: 'Each byte sent from the RS232 terminal (opening this example turns it on) arrives on UART_RXD and shows on LED7..LED0; LED9 toggles at every byte, LED8 lights on a framing error. Copies UART_Rx too.',
   },
 };
@@ -346,4 +393,21 @@ export function copyExample(example: Example, files: readonly VhdlFile[], newId:
   };
   const [openId] = example.fileIds.map((id) => projectIdOf(exampleFile(id, board)));
   return { added, kept, openId, descriptions, untranslated };
+}
+
+/** The memory file `example` brings, as it is among `files`: a copy, or the student's own of that name. */
+export function memoryFileOf(example: Example, files: readonly VhdlFile[]): VhdlFile | undefined {
+  const source = example.fileIds.map((id) => exampleFile(id)).find(({ folder }) => folder === 'memory');
+  return source && files.find(({ name }) => name.toLowerCase() === source.name.toLowerCase());
+}
+
+/** The console, when opening an example set the switches' and the LEDs' panels. */
+export const HEX_BYTES_SHOWN = 'The switches and the LEDs are shown in groups of 8, with their values in hex. The ••• menus of their panels change it.';
+
+/** The example's waveform view in the names its language's simulator writes: GHDL's are in small letters. */
+export function waveViewFor({ waveView, language }: Example): ExampleWaveView | undefined {
+  if (!waveView) return undefined;
+  const spelled = (name: string) => (language === 'vhdl' ? name.toLowerCase() : name);
+  const signals = waveView.signals.map((signal) => ({ ...signal, path: spelled(signal.path) }));
+  return { testbench: spelled(waveView.testbench), signals };
 }

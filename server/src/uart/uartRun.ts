@@ -12,12 +12,13 @@
  * read again from where it stopped.
  */
 
-import { closeSync, constants, fstatSync, openSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ServerFrame, UartPinState } from '../protocol.js';
+import type { ServerFrame, DevicePinState } from '../protocol.js';
+import { LogLines, readFrom } from '../runFiles.js';
 import type { UartItem } from './uartItems.js';
 import { MAX_UART_RECV_ITEMS, MAX_UART_SEQ, UART_ACK_READ_BYTES, UART_FINAL_READ_BYTES, UART_LOG_READ_BYTES } from './uartLimits.js';
-import { LogLines, parseAck } from './uartLog.js';
+import { parseAck, parseLogLine } from './uartLog.js';
 
 /** The run's files, relative to the session directory. */
 export interface UartFileNames {
@@ -40,8 +41,8 @@ export function uartFileNames(run: number): UartFileNames {
 
 /** Which pins of the design have a model this run. */
 export interface UartRunPins {
-  readonly rx: UartPinState;
-  readonly tx: UartPinState;
+  readonly rx: DevicePinState;
+  readonly tx: DevicePinState;
 }
 
 /** Why a send was not taken (`UART-REFUSED`), or `ok`. */
@@ -67,33 +68,6 @@ interface QueuedByte {
 
 const ACK_BUFFER_BYTES = UART_ACK_READ_BYTES + 1;
 
-/**
- * How the terminal's files are opened: never waiting (a FIFO where a file should be cannot
- * stall the event loop) and never through a link, where the system has the flags (not Windows).
- */
-const READ_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
-
-/** Up to `limit` bytes of `path` from `offset`; `undefined` when it cannot be read now, empty when it does not exist yet. */
-function readFrom(path: string, offset: number, limit: number): Buffer | undefined {
-  let fd: number;
-  try {
-    fd = openSync(path, READ_FLAGS);
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? Buffer.alloc(0) : undefined;
-  }
-  try {
-    // Only what a simulator's file I/O makes: a regular file.
-    if (!fstatSync(fd).isFile()) return undefined;
-    const buffer = Buffer.alloc(limit);
-    const read = readSync(fd, buffer, 0, limit, offset);
-    return buffer.subarray(0, read);
-  } catch {
-    return undefined;
-  } finally {
-    closeSync(fd);
-  }
-}
-
 /** Received items as `UART-RECV` frames of at most MAX_UART_RECV_ITEMS each. */
 function receiveFrames(items: readonly UartItem[]): ServerFrame[] {
   const frames: ServerFrame[] = [];
@@ -109,7 +83,7 @@ export class UartRun {
   private queue: QueuedByte[] = [];
   private queueDirty = false;
   private logOffset = 0;
-  private readonly lines = new LogLines();
+  private readonly lines = new LogLines(parseLogLine);
   private malformed = 0;
 
   constructor(
@@ -134,7 +108,7 @@ export class UartRun {
 
   /** The log, or nothing to read when the tx pin has no model. */
   private readLog(limit: number): Buffer | undefined {
-    return this.pins.tx === 'on' ? readFrom(join(this.dir, this.files.log), this.logOffset, limit) : Buffer.alloc(0);
+    return this.pins.tx === 'on' ? readFrom(join(this.dir, this.files.log), { offset: this.logOffset, limit }) : Buffer.alloc(0);
   }
 
   /** Log lines that were not log lines, so far: told to the server log once a run. */
@@ -185,7 +159,7 @@ export class UartRun {
   private readAck(): ServerFrame[] {
     const sending = this.sending;
     if (sending === null) return [];
-    const text = readFrom(join(this.dir, this.files.ack), 0, ACK_BUFFER_BYTES);
+    const text = readFrom(join(this.dir, this.files.ack), { offset: 0, limit: ACK_BUFFER_BYTES });
     if (text === undefined || text.length > UART_ACK_READ_BYTES) return [];
     const ack = parseAck(text.toString('latin1'), this.lastAck, this.nextSeq - 1);
     if (ack === undefined) return [];

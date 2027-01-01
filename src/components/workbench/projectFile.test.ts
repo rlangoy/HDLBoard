@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Rune Langøy
 
 import { describe, expect, it } from 'vitest';
+import { parsePanelOrder } from '../../project/panelOrder';
 import { ProjectError } from '../../project/parseProject';
 import { fakeFetch, projectJson } from '../../project/testHelpers';
 import {
@@ -22,6 +23,7 @@ import {
   withEntryRenamed,
   withFileLeft,
   withSaved,
+  withFirstWaveView,
   withWaveView,
   parseStoredProject,
 } from './projectFile';
@@ -286,6 +288,17 @@ describe('the compiler options of a project (edited in the project file only)', 
   });
 });
 
+describe('a workspace stored before the board had its newest panel', () => {
+  it('has no unsaved changes after the upgrade', () => {
+    const files = [file('a.vhd')];
+    const order = parsePanelOrder(['switches'], []);
+    const saved = withSaved({ ...newProject('Counter', ['a.vhd'], 'default'), displaySettings: { panelOrder: order } }, files);
+    const withoutNewest = JSON.parse(JSON.stringify(saved).replace(/,[^,]*?"spi\\?"/g, '')) as unknown;
+    const project = parseStoredProject(withoutNewest);
+    expect(project && hasUnsavedChanges(project, files)).toBe(false);
+  });
+});
+
 describe('a workspace stored by HDLBoard 1.5 (project version 1)', () => {
   const files = [file('a.vhd')];
   const asVersion1 = (text: string) => text.replace('"version": 2', '"version": 1').replace('"board": "default"', '"board": "DE1-SoC"');
@@ -302,4 +315,11 @@ describe('a workspace stored by HDLBoard 1.5 (project version 1)', () => {
     const project = parseStoredProject(stored());
     expect(project && hasUnsavedChanges(project, files)).toBe(false);
   });
+});
+
+describe("an example's waveform view", () => {
+  const withView = withFirstWaveView(newProject('Spi', [], 'default'), { testbench: 'spi_tb', signals: [{ path: 'data', showAs: 'ascii' }] });
+
+  it("is the project's first", () => expect(withView.waveViews).toEqual({ spi_tb: { signals: [{ path: 'data', showAs: 'ascii' }] } }));
+  it('does not replace one that is there', () => expect(withFirstWaveView(withView, { testbench: 'spi_tb', signals: [{ path: 'clk' }] })).toBe(withView));
 });

@@ -76,6 +76,15 @@ const NEW_CODE = [
   'src/uart/**/*.ts',
   'src/session.uart.test.ts',
   'src/integration/uart.test.ts',
+  // The SPI memory (docs/impl_spi_memory.md).
+  'src/spi/**/*.ts',
+  'src/runFiles.ts',
+  'src/frameObject.ts',
+  'src/session.spi.test.ts',
+  'src/integration/spi.test.ts',
+  'src/integration/spiExample.test.ts',
+  'src/integration/spiModel.test.ts',
+  'src/integration/spiBench.test.ts',
   // The values at a runtime error (docs/impl_values_at_error.md).
   'src/values/**/*.ts',
   'src/integration/valuesAtError.test.ts',

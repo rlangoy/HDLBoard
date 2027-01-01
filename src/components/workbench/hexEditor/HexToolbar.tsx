@@ -3,7 +3,8 @@
 
 import type { ReactNode } from 'react';
 import { downloadBlob } from '../download';
-import { CodeIcon, DownloadIcon, RedoIcon, UndoIcon } from '../icons';
+import { CodeIcon, DownloadIcon, MemoryChipIcon, RedoIcon, UndoIcon } from '../icons';
+import { FILL_LABEL, STOP_TO_FILL } from './chipFill';
 import { formatHex } from './hexText';
 import { HexMenu, type HexMenuItem } from './HexMenu';
 import { formatIntelHex } from './intelHex';
@@ -11,11 +12,14 @@ import type { HexEditing } from './useHexEditor';
 import type { GenerateHdl } from './useGenerateHdl';
 
 const SIMULATION_AND_FPGA = 'Works in simulation and on the FPGA';
+const FILL_DETAIL = 'Copies these bytes into the SPI memory on the board, from address 0000. The rest becomes 00.';
 
 export interface HexToolbarProps {
   readonly fileName: string;
   readonly editing: HexEditing;
   readonly generate: GenerateHdl;
+  /** Undefined while a simulation is on. */
+  readonly onFillChip: (() => void) | undefined;
 }
 
 const downloadText = (text: string, name: string) => downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), name);
@@ -35,9 +39,9 @@ function hdlItems({ generate }: HexToolbarProps): HexMenuItem[] {
   ];
 }
 
-/** Undo, redo, Export and Generate HDL, at the right end of the HEX editor's header. */
+/** Undo, redo, Fill SPI memory, Export and Generate HDL, at the right end of the HEX editor's header. */
 export function HexToolbar(props: HexToolbarProps) {
-  const { editing } = props;
+  const { editing, onFillChip } = props;
   const isEmpty = editing.bytes.length === 0;
   return (
     <>
@@ -47,6 +51,10 @@ export function HexToolbar(props: HexToolbarProps) {
       <HistoryButton label="Redo" keys="Ctrl+Y" disabled={!editing.canRedo} onClick={() => editing.run('redo')}>
         <RedoIcon aria-hidden="true" />
       </HistoryButton>
+      <button type="button" className="wb-hexhead__button" aria-label={FILL_LABEL} title={onFillChip ? FILL_DETAIL : STOP_TO_FILL} disabled={isEmpty || !onFillChip} onClick={onFillChip}>
+        <MemoryChipIcon aria-hidden="true" />
+        <span className="wb-hexhead__label">{FILL_LABEL}</span>
+      </button>
       <HexMenu label="Export" icon={<DownloadIcon aria-hidden="true" />} items={exportItems(props)} disabled={isEmpty} />
       <HexMenu label="Generate HDL" icon={<CodeIcon aria-hidden="true" />} items={hdlItems(props)} disabled={isEmpty} primary />
     </>

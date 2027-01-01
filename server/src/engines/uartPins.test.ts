@@ -5,12 +5,13 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { resolveUartPins, type UartPortCandidate } from './uartPins.js';
+import type { PortCandidate } from './devicePins.js';
+import { resolveUartPins } from './uartPins.js';
 import { rejectUartFileNames } from './sourceNames.js';
 
 const PINS = { rx: 'UART_RXD', tx: 'UART_TXD' };
 
-const vhdlPort = (name: string, direction: UartPortCandidate['direction'], { type = 'std_logic', width = 1 } = {}): UartPortCandidate => ({
+const vhdlPort = (name: string, direction: PortCandidate['direction'], { type = 'std_logic', width = 1 } = {}): PortCandidate => ({
   name,
   direction,
   width,
@@ -18,9 +19,9 @@ const vhdlPort = (name: string, direction: UartPortCandidate['direction'], { typ
   type,
   location: 'top.vhd:7:5:',
 });
-const verilogPort = (name: string, direction: UartPortCandidate['direction'], width = 1): UartPortCandidate => ({ name, direction, width, logicType: true });
-const vhdlTop = (...ports: UartPortCandidate[]) => ({ name: 'top', language: 'vhdl', ports }) as const;
-const verilogTop = (name: string, ...ports: UartPortCandidate[]) => ({ name, language: 'verilog', ports }) as const;
+const verilogPort = (name: string, direction: PortCandidate['direction'], width = 1): PortCandidate => ({ name, direction, width, logicType: true });
+const vhdlTop = (...ports: PortCandidate[]) => ({ name: 'top', language: 'vhdl', ports }) as const;
+const verilogTop = (name: string, ...ports: PortCandidate[]) => ({ name, language: 'verilog', ports }) as const;
 
 describe('the terminal pins', () => {
   test('both found, as the design spells them', () => {
@@ -47,7 +48,7 @@ describe('the terminal pins', () => {
   });
 
   test('a VHDL pin declared the wrong way is refused at its declaration, with the fix', () => {
-    const cases: Array<[UartPortCandidate, RegExp]> = [
+    const cases: Array<[PortCandidate, RegExp]> = [
       [vhdlPort('UART_TXD', 'in'), /^top\.vhd:7:5:error: `UART_TXD` is an input, but it is mapped as the RS232 terminal's Tx pin.*declare it `UART_TXD : out std_logic`, or change the mapping under ••• › Rx\/Tx signals\.$/],
       [vhdlPort('UART_RXD', 'out'), /`UART_RXD` is an output, but it is mapped as the RS232 terminal's Rx pin.*`UART_RXD : in std_logic`/],
       [vhdlPort('UART_RXD', 'inout'), /is an inout/],

@@ -16,10 +16,10 @@
 import { fetchText, type FetchFn } from '../../project/fetchText';
 import { baseName, fileNameProblem, folderNameProblem, isProjectFileName, nameKey, projectFolderName, sameFileName } from '../../project/fileName';
 import { boardIdOf, parseProject, serializeProject } from '../../project/parseProject';
-import { CURRENT_PROJECT_VERSION, DEFAULT_SOURCE_DIRECTORY, PROJECT_FILE_EXTENSION, type CompilerOptions, type DisplaySettings, type ProjectFileEntry, type SavedWaveView, type SavedWaveViews } from '../../project/types';
+import { CURRENT_PROJECT_VERSION, DEFAULT_SOURCE_DIRECTORY, PROJECT_FILE_EXTENSION, type CompilerOptions, type DisplaySettings, type ProjectFileEntry, type SavedWaveSignal, type SavedWaveView, type SavedWaveViews } from '../../project/types';
 import { parseDisplaySettings } from '../../project/displaySettings';
 import { parseCompilerOptions } from '../../project/compilerOptions';
-import { parseWaveViews, withWaveViewOf } from '../../project/waveViews';
+import { parseWaveViews, waveViewOf, withWaveViewOf } from '../../project/waveViews';
 import { diskPath } from '../../project/resolveSource';
 import { projectDirectoryOf } from './projectLayout';
 import { isHttpUrl } from '../../project/url';
@@ -322,6 +322,12 @@ export function withWaveView(project: OpenProject, testbench: string, view: Save
   if (waveViews === project.waveViews) return project;
   const { waveViews: _old, ...rest } = project;
   return waveViews === undefined ? rest : { ...rest, waveViews };
+}
+
+/** `project` with an example's waveform view, unless the testbench has one: the student's own is kept. */
+export function withFirstWaveView(project: OpenProject, { testbench, signals }: { testbench: string; signals: readonly SavedWaveSignal[] }): OpenProject {
+  if (waveViewOf(project.waveViews, testbench)) return project;
+  return withWaveView(project, testbench, { signals: [...signals] });
 }
 
 /** Files offered on the project settings join the project. */
@@ -644,7 +650,7 @@ export function parseStoredProject(raw: unknown): OpenProject | undefined {
     entries: entries.map(({ name, url, description }) => ({ name, url, description })),
     unloaded: unloaded as Record<string, string>,
     warnings,
-    savedText: r.version === 1 ? savedTextInVersion2(r.savedText as string) : (r.savedText as string),
+    savedText: savedTextAsNow(r.savedText as string),
     ...(gist ? { gist } : {}),
     ...(excluded.length > 0 ? { excluded } : {}),
     ...(savedFiles ? { savedFiles } : {}),
@@ -655,11 +661,11 @@ export function parseStoredProject(raw: unknown): OpenProject | undefined {
 }
 
 /**
- * The saved text of a version-1 project as the same project reads in version 2, so a workspace
- * stored by HDLBoard 1.5 has nothing to save after the upgrade. Text that is not a project
- * file (none was saved yet) is kept as it is.
+ * The saved text as this HDLBoard writes the same project, so a workspace stored by an older one
+ * (a version-1 project, or a panel order without the newest panel) has nothing to save after the
+ * upgrade. Text that is not a project file (none was saved yet) is kept as it is.
  */
-function savedTextInVersion2(savedText: string): string {
+function savedTextAsNow(savedText: string): string {
   try {
     return serializeProject(parseProject(savedText).project);
   } catch {

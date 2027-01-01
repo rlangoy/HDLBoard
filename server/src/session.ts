@@ -35,6 +35,8 @@ import { selectEngine } from './engines/selectEngine.js';
 import { firstUnsafeName } from './engines/sourceNames.js';
 import type { BoardFiles, PrepareRequest, PrepareResult, RunPlan, SimEngine, WaveRequest } from './engines/types.js';
 import { boardPortKeys, DEFAULT_BOARD_IO, type BoardIo } from './engines/boardPorts.js';
+import { SPI_OFF, SPI_ROLES, type DecodedSpi, type SpiPinNames, type SpiSettings } from './spi/spiFrame.js';
+import { SpiRun, type SpiRunPins } from './spi/spiRun.js';
 import { UART_OFF, type DecodedUart, type UartSettings } from './uart/uartFrame.js';
 import { UartRun, type UartRunPins } from './uart/uartRun.js';
 import { DEFAULT_COMPILER_OPTIONS, type CompilerOptions, type DecodedCompilerOptions } from './compilerOptions.js';
@@ -69,6 +71,10 @@ export const RUN_REFUSED_FOR_BOARD = 'RUN refused: the last BOARD frame was not 
 export const RUN_REFUSED_FOR_OPTIONS = 'RUN refused: the compiler options (compilerOptions in the project file) are not valid.';
 /** What a `RUN` after an invalid `UART` frame, or with a pin named like a board port, is told (docs/impl_rs232_terminal.md § 6.1). */
 export const RUN_REFUSED_FOR_UART = 'RUN refused: the RS232 terminal settings are not valid.';
+/** What a `RUN` after an invalid `SPI` frame, or with a pin named like another port of the board, is told (docs/impl_spi_memory.md § 4). */
+export const RUN_REFUSED_FOR_SPI = 'RUN refused: the SPI memory settings are not valid.';
+/** Said once when a run's last read of its memory log could not show everything (docs/impl_spi_memory.md § 6). */
+export const SPI_INCOMPLETE_MESSAGE = 'The SPI memory could not show every byte the design wrote.';
 /** Said once when a run's last read of its terminal log could not show everything (§ 6.3). */
 export const UART_INCOMPLETE_MESSAGE = 'The RS232 terminal could not show everything the design sent at the end of the run.';
 
@@ -200,6 +206,31 @@ function uartRequest(uart: UartSettings): Pick<PrepareRequest, 'uart' | 'uartHin
 /** A board run's pins, as `UART-PINS` says them: `on` where the testbench has a model. */
 function pinStates({ uart }: RunPlan): UartRunPins {
   return { rx: uart?.rx ? 'on' : 'absent', tx: uart?.tx ? 'on' : 'absent' };
+}
+
+/** The prepare request's memory fields, as the terminal's. */
+function spiRequest(spi: SpiSettings): Pick<PrepareRequest, 'spi' | 'spiHint'> {
+  if (spi.enabled) return { spi: spi.pins };
+  return spi.hint === undefined ? {} : { spiHint: spi.hint };
+}
+
+/** A run's memory pins, as `SPI-PINS` says them: a testbench (batch) run uses none, unless they are its ports. */
+function spiPinStates({ mode, spi }: RunPlan): SpiRunPins {
+  const stateOf = (found: boolean | undefined) => (found === true ? 'on' : 'absent');
+  if (mode === 'batch' && spi === undefined) return { cs: 'unused', sck: 'unused', mosi: 'unused', miso: 'unused' };
+  return { cs: stateOf(spi?.cs), sck: stateOf(spi?.sck), mosi: stateOf(spi?.mosi), miso: stateOf(spi?.miso) };
+}
+
+/** The first of the memory's pins whose name the board or the terminal uses, and whose it is. */
+function spiNameClash(pins: SpiPinNames, board: BoardIo, uart: UartSettings): string | undefined {
+  const boardNames = boardPortKeys(board, { legacyReset: true });
+  const uartNames = uart.enabled ? [uart.pins.rx.toLowerCase(), uart.pins.tx.toLowerCase()] : [];
+  for (const role of SPI_ROLES) {
+    const name = pins[role];
+    if (boardNames.has(name.toLowerCase())) return `${JSON.stringify(name)} is one of the board's own port names.`;
+    if (uartNames.includes(name.toLowerCase())) return `${JSON.stringify(name)} is one of the RS232 terminal's pins.`;
+  }
+  return undefined;
 }
 
 /** What a session needs besides its text frames; every field has a production default. */
@@ -370,10 +401,16 @@ export class Session {
   private runUart: UartSettings = UART_OFF;
   /** The run's terminal; null with the terminal off or no run. */
   private uartRun: UartRun | null = null;
-  /** Starts (board, batch, `RESET`), the terminal on or not: the run number `UART-PINS` names (§ 3). */
-  private uartStarts = 0;
+  /** The SPI memory of the next runs (`SPI`, docs/impl_spi_memory.md § 4), its run's snapshot, and the run's memory: as the terminal's. */
+  private decodedSpi: DecodedSpi = { ok: true, settings: SPI_OFF };
+  private runSpi: SpiSettings = SPI_OFF;
+  private spiRun: SpiRun | null = null;
+  /** The file the last board run's memory read its bytes from; it stays until the next start, for a replay. */
+  private spiSeed: string | undefined;
+  /** Starts (board, batch, `RESET`), a device on or not: the run number `UART-PINS` and `SPI-PINS` name (§ 3). */
+  private deviceStarts = 0;
   /** Files of retired runs not yet removed: tried again at each start (§ 7.2). */
-  private uartLeftovers: string[] = [];
+  private deviceLeftovers: string[] = [];
   /** The highest `UART-SEND` id this connection has used; refused ones count too (§ 6.1). */
   private lastUartSendId = 0;
   /** The values at a runtime error, from a replay of the run (docs/impl_values_at_error.md § 4.5). */
@@ -484,10 +521,14 @@ export class Session {
     this.stimLog = null;
   }
 
-  /** The board run's files: the board's, and the terminal's when its testbench has a model (§ 7.2). */
-  private runFiles(plan: RunPlan, uart: UartRun | null): BoardFiles {
-    const files = this.boardFiles(plan);
-    return uart === null || plan.uart === undefined ? files : { ...files, uart: uart.files };
+  /** The board run's files: the board's, and those of the devices its testbench has a model of (§ 7.2). */
+  private runFiles(plan: RunPlan): BoardFiles {
+    const { uartRun, spiRun } = this;
+    return {
+      ...this.boardFiles(plan),
+      ...(uartRun === null || plan.uart === undefined ? {} : { uart: uartRun.files }),
+      ...(spiRun?.hasMemory ? { spi: spiRun.files } : {}),
+    };
   }
 
   /** `WAVE on|off`: whether the next batch run records a waveform (docs/waveform_viewer_spec.md § 7.1). */
@@ -518,6 +559,11 @@ export class Session {
   /** `UART`: the terminal of the next runs. Like `BOARD`, an invalid one is reported by the next RUN. */
   handleUart(decoded: DecodedUart): void {
     this.decodedUart = decoded;
+  }
+
+  /** `SPI`: the memory of the next runs, with its bytes. Like `BOARD`, an invalid one is reported by the next RUN. */
+  handleSpi(decoded: DecodedSpi): void {
+    this.decodedSpi = decoded;
   }
 
   /**
@@ -675,7 +721,7 @@ export class Session {
       this.synthCheck.skip(synth);
       return;
     }
-    const { board, compilerOptions, uart } = settings;
+    const { board, compilerOptions, uart, spi } = settings;
     // Before the first await: a WAVE-LIMIT that comes while this run compiles is for the next one.
     const waveLimit = runWaveLimit(this.waveLimits, this.waveLimitRequest);
 
@@ -698,6 +744,7 @@ export class Session {
       compilerOptions,
       signal: this.compileAbort.signal,
       ...uartRequest(uart),
+      ...spiRequest(spi),
     };
     const prepared = await this.prepareInTurn(engine, request, { prepare, memory });
     // Closed, or superseded by a newer RUN while compiling: starting now would leave a
@@ -707,6 +754,7 @@ export class Session {
       return;
     }
     this.runUart = uart;
+    this.runSpi = spi;
     this.startPrepared(engine, prepared, waveLimit);
     this.synthCheck.start(synth, { engine, prepared, files: sources, memory });
   }
@@ -760,13 +808,29 @@ export class Session {
   }
 
   /** What the frames before a RUN set for it, or undefined after refusing it: the first that is invalid says why. */
-  private settingsForRun(): { board: BoardIo; compilerOptions: CompilerOptions; uart: UartSettings } | undefined {
+  private settingsForRun(): { board: BoardIo; compilerOptions: CompilerOptions; uart: UartSettings; spi: SpiSettings } | undefined {
     const board = this.boardForRun();
     if (board === undefined) return undefined;
     const compilerOptions = this.optionsForRun();
     if (compilerOptions === undefined) return undefined;
     const uart = this.uartForRun(board);
-    return uart === undefined ? undefined : { board, compilerOptions, uart };
+    if (uart === undefined) return undefined;
+    const spi = this.spiForRun(board, uart);
+    return spi === undefined ? undefined : { board, compilerOptions, uart, spi };
+  }
+
+  /** The memory settings the run is for, or undefined after refusing the run, as `uartForRun` does. */
+  private spiForRun(board: BoardIo, uart: UartSettings): SpiSettings | undefined {
+    const decoded = this.decodedSpi;
+    if (!decoded.ok) {
+      this.refuseRun(`${RUN_REFUSED_FOR_SPI}\n${decoded.reason}`);
+      return undefined;
+    }
+    const { settings } = decoded;
+    const clash = settings.enabled ? spiNameClash(settings.pins, board, uart) : undefined;
+    if (clash === undefined) return settings;
+    this.refuseRun(`${RUN_REFUSED_FOR_SPI}\nSPI: ${clash}`);
+    return undefined;
   }
 
   /**
@@ -853,8 +917,8 @@ export class Session {
       execFileSync('mkfifo', [this.pacingPath()]);
       this.pacingFd = openSync(this.pacingPath(), fsConstants.O_RDWR | fsConstants.O_NONBLOCK);
     }
-    const uart = this.beginUart(pinStates(plan));
-    const handle = engine.startBoardRun(plan, this.runFiles(plan, uart));
+    this.beginDevices(plan, pinStates(plan));
+    const handle = engine.startBoardRun(plan, this.runFiles(plan));
     this.run = handle;
     if (plan.pacing === 'fifo') this.startPacing(handle);
     else this.startStdinPacing(handle);
@@ -873,7 +937,7 @@ export class Session {
       this.stopOutputPolling();
       this.stopPacing();
       // The simulator has closed its files: what it wrote last arrives before its DONE (§ 6.3).
-      this.finishUart();
+      this.finishDevices();
       this.endOutput();
       if (!wasRunning) return;
       // A board design that ends the simulation itself (`$finish`, `std.env.finish`)
@@ -889,29 +953,60 @@ export class Session {
     this.beginOutput();
     handle.onOutput((line) => this.forwardOutputLine(line));
     this.setState('running');
-    this.sendUartPins();
+    this.sendDevicePins();
     this.send({ verb: 'READY' });
-    this.startOutputPolling();
+    this.startOutputPolling(() => this.pollOutput());
   }
 
   /**
-   * The run's terminal, when its settings have the terminal on (§ 7.2): a new run number and
-   * files that do not exist yet. Earlier runs' files are removed first, by their recorded
+   * The run's terminal and memory, when its settings have them on (§ 7.2): a new run number
+   * and files that do not exist yet. Earlier runs' files are removed first, by their recorded
    * paths — never by a pattern, as the session folder holds the student's sources too.
    */
-  private beginUart(pins: UartRunPins): UartRun | null {
-    this.retireUart();
-    this.removeUartLeftovers();
-    const run = ++this.uartStarts;
-    if (!this.runUart.enabled) return null;
-    this.uartRun = new UartRun(this.dir, run, pins);
-    return this.uartRun;
+  private beginDevices(plan: RunPlan, uartPins: UartRunPins): void {
+    this.retireDevices();
+    this.removeDeviceLeftovers();
+    const run = ++this.deviceStarts;
+    if (this.runUart.enabled) this.uartRun = new UartRun(this.dir, run, uartPins);
+    if (this.runSpi.enabled) this.spiRun = new SpiRun({ dir: this.dir, run, pins: spiPinStates(plan), bytes: this.runSpi.bytes });
+    this.spiSeed = this.spiRun?.hasMemory ? this.spiRun.files.seed : undefined;
   }
 
-  /** `UART-PINS`, the run boundary (§ 6.3): only for a run with the terminal on. */
-  private sendUartPins(): void {
-    const uart = this.uartRun;
+  /** `UART-PINS` and `SPI-PINS`, the run boundary (§ 6.3): only for a device that is on. */
+  private sendDevicePins(): void {
+    const { uartRun: uart, spiRun: spi } = this;
     if (uart !== null) this.send({ verb: 'UART-PINS', run: uart.run, rx: uart.pins.rx, tx: uart.pins.tx });
+    if (spi !== null) this.send({ verb: 'SPI-PINS', run: spi.run, ...spi.pins });
+  }
+
+  /** The devices' last reads, whose frames come before the run's own end. */
+  private finishDevices(): void {
+    this.finishUart();
+    this.finishSpi();
+  }
+
+  private retireDevices(): void {
+    this.retireUart();
+    this.retireSpi();
+  }
+
+  /** The memory's last bounded read (docs/impl_spi_memory.md § 6); then it is retired. */
+  private finishSpi(): void {
+    const spi = this.spiRun;
+    if (spi === null) return;
+    const { frames, incomplete } = spi.finalRead();
+    for (const frame of frames) this.send(frame);
+    if (incomplete) this.send({ verb: 'LOG', text: SPI_INCOMPLETE_MESSAGE });
+    this.retireSpi();
+  }
+
+  private retireSpi(): void {
+    const spi = this.spiRun;
+    if (spi === null) return;
+    this.spiRun = null;
+    const dropped = spi.malformedLines;
+    if (dropped > 0) console.warn(`SPI memory: ${dropped} line(s) of run ${spi.run}'s log were not log lines and were dropped.`);
+    this.deviceLeftovers.push(...spi.paths);
   }
 
   /** The run's last bounded read of its terminal (§ 6.3), whose frames come before the run's own end; then it is retired. */
@@ -931,12 +1026,12 @@ export class Session {
     this.uartRun = null;
     const dropped = uart.malformedLines;
     if (dropped > 0) console.warn(`RS232 terminal: ${dropped} line(s) of run ${uart.run}'s log were not log lines and were dropped.`);
-    this.uartLeftovers.push(...uart.paths);
+    this.deviceLeftovers.push(...uart.paths);
   }
 
   /** Removes the files of retired runs; a file Windows still holds is tried again at the next start. */
-  private removeUartLeftovers(): void {
-    this.uartLeftovers = this.uartLeftovers.filter((path) => {
+  private removeDeviceLeftovers(): void {
+    this.deviceLeftovers = this.deviceLeftovers.filter((path) => {
       try {
         rmSync(path, { force: true });
         return false;
@@ -946,9 +1041,14 @@ export class Session {
     });
   }
 
-  /** One output poll of the terminal, whatever the board state does (§ 7.2). */
-  private pollUart(): void {
+  /** One output poll of the devices, whatever the board state does (§ 7.2). */
+  private pollDevices(): void {
     for (const frame of this.uartRun?.poll() ?? []) this.send(frame);
+    this.pollSpi();
+  }
+
+  private pollSpi(): void {
+    for (const frame of this.spiRun?.poll() ?? []) this.send(frame);
   }
 
   /**
@@ -995,6 +1095,7 @@ export class Session {
       report,
       inputLog: board ? (this.stimLog ?? undefined) : undefined,
       heartbeat: board ? this.heartbeatName() : undefined,
+      spiSeed: this.spiSeed,
       hadUartInput: board && this.uartInputSent,
     });
   }
@@ -1017,9 +1118,9 @@ export class Session {
     for (const text of lines) this.send({ verb: 'LOG', text });
   }
 
-  private startOutputPolling(): void {
+  private startOutputPolling(poll: () => void): void {
     this.stopOutputPolling();
-    this.outputPollTimer = setInterval(() => this.pollOutput(), OUTPUT_POLL_MS);
+    this.outputPollTimer = setInterval(poll, OUTPUT_POLL_MS);
   }
 
   private stopOutputPolling(): void {
@@ -1050,7 +1151,7 @@ export class Session {
   }
 
   private pollOutput(): void {
-    this.pollUart();
+    this.pollDevices();
     const line = this.readBoardLine();
     if (line === undefined) return;
     this.acknowledge(line.ack);
@@ -1172,18 +1273,21 @@ export class Session {
       if (wave !== null) wave.endFs = laterTime(wave.endFs, line);
     };
     // Before the spawn, as for a board run: the retired runs' files go before the testbench may write a file of that name.
-    this.beginUart({ rx: 'unused', tx: 'unused' });
-    const handle = engine.startBatchRun(plan, { onOutput, timeoutMs: BATCH_TIMEOUT_MS, waveFile: wave?.fileName });
+    this.beginDevices(plan, { rx: 'unused', tx: 'unused' });
+    const spi = this.spiRun?.hasMemory ? this.spiRun.files : undefined;
+    const handle = engine.startBatchRun(plan, { onOutput, timeoutMs: BATCH_TIMEOUT_MS, waveFile: wave?.fileName, spi });
     this.batchRun = handle;
     this.setState('running');
-    this.sendUartPins();
+    this.sendDevicePins();
     this.send({ verb: 'READY' });
     if (wave !== null) this.startWaveWatchdog(wave, handle);
+    if (spi !== undefined) this.startOutputPolling(() => this.pollSpi());
 
     handle.done.then((result) => {
       if (this.destroyed || this.batchRun !== handle) return; // superseded by Stop/Reset/a new RUN
       this.batchRun = null;
-      this.retireUart();
+      this.stopOutputPolling();
+      this.finishDevices();
       const wasRunning = this.state === 'running';
       this.setState('stopped');
       this.endOutput();
@@ -1350,8 +1454,8 @@ export class Session {
   private stopActive(reason: 'stopped' | null): void {
     this.stopOutputPolling();
     this.stopPacing();
-    // What the run's terminal files hold now; whatever the dying simulator writes later is never read.
-    this.finishUart();
+    // What the devices' files hold now; whatever the dying simulator writes later is never read.
+    this.finishDevices();
     this.endOutput();
     // The guard had already stopped this batch run, which had not exited yet: its outcome stands.
     // guardKilled is reset at each batch start, so it never belongs to an earlier run.

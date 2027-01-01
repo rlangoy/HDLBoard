@@ -17,6 +17,13 @@ const NEW_CODE = [
   // The HEX editor and memory files (docs/impl_hex_editor.md).
   'src/components/workbench/hexEditor/**/*.ts',
   'src/components/workbench/hexEditor/**/*.tsx',
+  // The SPI memory (docs/impl_spi_memory.md).
+  'src/components/workbench/useModal.ts',
+  'src/components/workbench/spi/**/*.ts',
+  'src/components/workbench/spi/**/*.tsx',
+  'src/project/pinName.ts',
+  'src/project/spiMemorySettings.ts',
+  'src/project/spiMemorySettings.test.ts',
   // Advice on beginners' mistakes in Verilog (docs/impl_verilog_beginner_mistakes.md).
   'src/components/workbench/verilogMistakes/**/*.ts',
   // The values at a runtime error, in a tooltip (docs/impl_values_at_error.md § 5).

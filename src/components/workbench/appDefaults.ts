@@ -38,6 +38,11 @@ export interface AppDefaults {
    * only when the file sets it — built in, it is off.
    */
   readonly rs232Terminal?: boolean;
+  /**
+   * Settings › Board & I/O › *Show the SPI memory* (docs/impl_spi_memory.md § 3);
+   * only when the file sets it — built in, it is off.
+   */
+  readonly spiMemory?: boolean;
 }
 
 export const BUILT_IN_DEFAULTS: AppDefaults = { bouncyButtons: true };
@@ -59,6 +64,7 @@ const SETTING_TYPES: { readonly [K in keyof AppDefaults]-?: SettingType } = {
   synthesisToolCheck: 'boolean',
   topFileHint: 'boolean',
   rs232Terminal: 'boolean',
+  spiMemory: 'boolean',
 };
 const TYPE_TEXT: Readonly<Record<SettingType, string>> = { boolean: 'true or false', designCheck: '"synthesis" or "simulation"' };
 const IS_TYPE: Readonly<Record<SettingType, (value: unknown) => boolean>> = {

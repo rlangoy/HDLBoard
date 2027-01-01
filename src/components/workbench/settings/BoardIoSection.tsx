@@ -18,10 +18,12 @@ export interface BoardIoSectionProps {
   bouncyButtons: Setting<boolean>;
   /** The board shows the RS232 terminal (uart/useUartOption.ts); off by default. */
   rs232Terminal: Setting<boolean>;
+  /** The board shows the SPI memory (spi/useSpiOption.ts); off by default. */
+  spiMemory: Setting<boolean>;
 }
 
 /** Settings › Board & I/O: which board, how its panels are laid out, and how its buttons behave. */
-export function BoardIoSection({ board, layout, bouncyButtons, rs232Terminal }: BoardIoSectionProps) {
+export function BoardIoSection({ board, layout, bouncyButtons, rs232Terminal, spiMemory }: BoardIoSectionProps) {
   return (
     <>
       <PageCard title={BOARD_TEXT.settingTitle}>
@@ -40,6 +42,13 @@ export function BoardIoSection({ board, layout, bouncyButtons, rs232Terminal }: 
           label="Show the RS232 terminal"
           description="Adds a panel to the board that sends text to one pin of your design and shows what it sends on another, as a serial port at 115200 baud (8N1). Off: the panel is hidden and the simulation has no serial port."
           setting={rs232Terminal}
+        />
+      </PageCard>
+      <PageCard title="SPI memory" wide>
+        <SettingSwitch
+          label="Show the SPI memory"
+          description="Adds a panel to the board with a memory chip (23LC512, 64 KB) that your design reads and writes over SPI, and shows its bytes. Off: the panel is hidden and the simulation has no memory."
+          setting={spiMemory}
         />
       </PageCard>
     </>

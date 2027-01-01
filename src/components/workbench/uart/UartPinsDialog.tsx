@@ -8,7 +8,8 @@
  * and nothing changes until *Apply*.
  */
 
-import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
+import { useId, useState, type MouseEvent } from 'react';
+import { useModal } from '../useModal';
 import { DEFAULT_UART_PINS, hasPinProblem, uartPinProblems, verilogPortLines, vhdlPortLines, type UartPins } from './uartPinNames';
 
 export interface UartPinsDialogProps {
@@ -25,17 +26,9 @@ const FIELDS: ReadonlyArray<{ readonly role: keyof UartPins; readonly label: str
 ];
 
 export function UartPinsDialog({ pins, boardPorts, onCancel, onApply }: UartPinsDialogProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const first = useRef<HTMLInputElement>(null);
+  const dialog = useModal();
   const titleId = useId();
   const [draft, setDraft] = useState<UartPins>(pins);
-  // What had focus when it opened (the menu's ••• button): it gets the focus back on close.
-  const [opener] = useState(() => (typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null)));
-  useEffect(() => {
-    dialog.current?.showModal();
-    first.current?.select();
-    return () => opener?.focus();
-  }, [opener]);
   const problems = uartPinProblems(draft, boardPorts);
   // A click on the backdrop lands on the dialog element itself: it leaves the mapping as it was.
   const onBackdrop = (event: MouseEvent<HTMLDialogElement>) => { if (event.target === event.currentTarget) onCancel(); };
@@ -53,7 +46,7 @@ export function UartPinsDialog({ pins, boardPorts, onCancel, onApply }: UartPins
           {FIELDS.map(({ role, label, direction }) => (
             <label key={role} className="pb-uart-dialog__field">
               <span><strong>{label}</strong> — {direction}</span>
-              <input ref={role === 'rx' ? first : undefined} value={draft[role]} spellCheck={false} autoComplete="off"
+              <input value={draft[role]} spellCheck={false} autoComplete="off"
                 aria-invalid={problems[role] !== undefined} onChange={(event) => setDraft({ ...draft, [role]: event.target.value.trim() })} />
               {problems[role] !== undefined && <span className="pb-uart-dialog__problem" role="alert">{problems[role]}</span>}
             </label>

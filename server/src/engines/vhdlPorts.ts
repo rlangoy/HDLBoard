@@ -89,6 +89,9 @@ function declarationTexts(code: string, start: number): Array<{ offset: number; 
   return declarations;
 }
 
+/** The word VHDL allows before the names, `signal a : in std_logic`, which is no name itself. */
+const isSignalKeyword = (word: string): boolean => word.toLowerCase() === 'signal';
+
 /** `a, b : in std_logic := '0'` → one declaration per name. */
 function parseDeclaration(offset: number, text: string): PortDeclaration[] {
   const colon = text.indexOf(':');
@@ -105,7 +108,7 @@ function parseDeclaration(offset: number, text: string): PortDeclaration[] {
     declaration,
     width: declaredWidth(type, declaration),
   };
-  const names = [...text.slice(0, colon).matchAll(/\w+/g)];
+  const names = [...text.slice(0, colon).matchAll(/\w+/g)].filter(([word]) => !isSignalKeyword(word));
   return names.map((m) => ({ ...shared, name: m[0], offset: offset + (m.index ?? 0) }));
 }
 

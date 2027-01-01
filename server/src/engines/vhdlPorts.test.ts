@@ -47,6 +47,11 @@ describe('portDeclarations', () => {
     assert.deepEqual(summary(src, 't'), ['a in std_logic false false', 'BTN in std_logic false false', 'LEDR out std_logic false false']);
   });
 
+  test('does not read the optional word signal as a name', () => {
+    const source = 'entity wires is port (signal SCK, MOSI : out std_logic; SIGNAL MISO : in std_logic); end entity;';
+    assert.deepEqual(portDeclarations(source, 'wires').map(({ name }) => name), ['SCK', 'MOSI', 'MISO']);
+  });
+
   test('takes a declaration without a mode as an input', () => {
     assert.deepEqual(summary('entity t is port (a : std_logic); end;', 't'), ['a in std_logic false false']);
   });

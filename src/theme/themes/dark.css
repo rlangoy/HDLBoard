@@ -722,7 +722,8 @@
   --pb-accent-title: #a9c7ff;
 }
 
-:root[data-theme='dark'] .pb-ui.pb-accent-uart {
+:root[data-theme='dark'] .pb-ui.pb-accent-uart,
+:root[data-theme='dark'] .pb-ui.pb-accent-spi {
   /* RS232 Serial (docs/impl_rs232_terminal.md § 4.2), the owner's proposal: a mint frame, blue controls. */
   --pb-accent-head: #17302c;
   --pb-accent-border: #2a4d47;
@@ -755,6 +756,16 @@
   --pb-uart-row-bg: #20252c;
   --pb-uart-ok: #6ee7a0;
   --pb-uart-warn: #fcd34d;
+}
+
+:root[data-theme='dark'] .pb-ui.pb-accent-spi {
+  /* SPI Memory (docs/impl_spi_memory.md § 3): a violet frame around the terminal's controls. */
+  --pb-accent-head: #262139;
+  --pb-accent-border: #403860;
+  --pb-accent-title: #c9bdf7;
+  --pb-collapsed-bg: #221e33;
+  --pb-collapsed-hover: #2d2745;
+  --pb-spi-marked-bg: #1f4a33;
 }
 
 :root[data-theme='dark'] .pb-led--green {

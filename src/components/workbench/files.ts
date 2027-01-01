@@ -353,6 +353,14 @@ module romToLeds (
 endmodule
 `;
 
+/** A .hex file of `length` bytes: `bytes`, and then 00. */
+const hexFile = (bytes: readonly string[], length: number) => Array.from({ length }, (_, address) => `${bytes[address] ?? '00'}\n`).join('');
+const HELLO_BYTES = ['48', '45', '4C', '4C', '4F'];
+/** SPI Memory: 00 to 07 at the addresses 00 to 07, then HELLO, and 00 up to the last address of the design. */
+const SPI_DATA_HEX = hexFile(['00', '01', '02', '03', '04', '05', '06', '07', ...HELLO_BYTES], 256);
+/** SPI Memory Testbench: HELLO, and room for what the design writes after it. */
+const SPI_HELLO_HEX = hexFile(HELLO_BYTES, 16);
+
 const PATTERN_HEX = `01
 02
 04
@@ -2039,8 +2047,373 @@ module UART_Rx_tb;
 endmodule
 `;
 
+const SPI_MEMORY_VHD = `library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+-- Reads and writes an SPI memory, one byte for each press.
+--
+-- KEY0 with SW8 off: reads the byte at the address.
+-- KEY0 with SW8 on:  writes SW7..SW0 to the address.
+-- LEDR7..LEDR0 show the byte, and the address goes to the next one.
+-- KEY1 goes back to address 00.
+--
+-- The memory is a chip outside the design: on the board it is
+-- the SPI Memory panel, a 23LC512. It names the last address,
+-- and its first bytes come from spi_data.hex.
+--
+-- For each byte, CS_N goes low and 32 bits are sent, one for
+-- each SCK: the command, 00, the address and the byte.
+--   READ :  03  00  address  00     the byte comes back on MISO
+--                                   during the last 00
+--   WRITE:  02  00  address  byte
+entity spiMemory is
+    port (
+        CLOCK_50 : in  std_logic;
+        KEY_N    : in  std_logic_vector(3 downto 0);
+        SW       : in  std_logic_vector(9 downto 0);
+        LEDR     : out std_logic_vector(9 downto 0);
+
+        SPI_CS_N : out std_logic;
+        SPI_SCK  : out std_logic;
+        SPI_MOSI : out std_logic;
+        SPI_MISO : in  std_logic
+    );
+end entity spiMemory;
+
+architecture rtl of spiMemory is
+
+    -- SCK changes every 25 clocks: 50 MHz / (2 * 25) = 1 MHz.
+    constant HALF_PERIOD : integer := 25;
+    signal count : integer range 0 to HALF_PERIOD - 1 := 0;
+
+    signal cs_n : std_logic := '1';              -- '0' while a command is sent
+    signal sck  : std_logic := '0';
+
+    -- The switches and the buttons, in step with the clock.
+    signal switches        : std_logic_vector(7 downto 0) := x"00";
+    signal write_mode      : std_logic := '0';  -- SW8
+    signal step_key        : std_logic := '0';  -- '1' while KEY0 is pressed
+    signal step_key_before : std_logic := '0';  -- as it was the last time
+    signal reset_key       : std_logic := '0';  -- '1' while KEY1 is pressed
+
+    signal address : unsigned(7 downto 0) := x"00"; -- of the next byte
+    signal reading : boolean := false;           -- the command is READ
+
+    signal send    : std_logic_vector(31 downto 0) := (others => '0'); -- the left bit goes out first
+    signal receive : std_logic_vector(7 downto 0)  := x"00"; -- filled from the right
+    signal bits    : integer range 0 to 32 := 0; -- how many bits are done
+    signal data    : std_logic_vector(7 downto 0)  := x"00"; -- the byte on the LEDs
+
+begin
+
+    process (CLOCK_50)
+    begin
+        if rising_edge(CLOCK_50) then
+            if count < HALF_PERIOD - 1 then
+                count <= count + 1;              -- wait
+            else
+                count <= 0;
+
+                switches   <= SW(7 downto 0);
+                write_mode <= SW(8);
+                step_key   <= not KEY_N(0);
+                reset_key  <= not KEY_N(1);
+
+                if cs_n = '1' then
+                    -- Between two commands: look at the buttons.
+                    bits <= 0;
+                    step_key_before <= step_key;
+
+                    if reset_key = '1' then
+                        address <= x"00";
+                    elsif step_key = '1' and step_key_before = '0' then
+                        -- KEY0 was just pressed: start to read or write.
+                        cs_n <= '0';
+                        if write_mode = '1' then
+                            reading <= false;
+                            send    <= x"02" & x"00" & std_logic_vector(address) & switches;
+                            data    <= switches;
+                        else
+                            reading <= true;
+                            send    <= x"03" & x"00" & std_logic_vector(address) & x"00";
+                        end if;
+                    end if;
+
+                elsif sck = '1' then
+                    -- SCK goes low: put the next bit on MOSI.
+                    sck  <= '0';
+                    send <= send(30 downto 0) & '0';
+
+                elsif bits < 32 then
+                    -- SCK goes high: the memory takes the bit on MOSI, and we take the bit on MISO.
+                    sck     <= '1';
+                    receive <= receive(6 downto 0) & SPI_MISO;
+                    bits    <= bits + 1;
+
+                else
+                    -- All 32 bits are done.
+                    cs_n    <= '1';
+                    address <= address + 1;      -- 00 comes after FF
+                    if reading then
+                        data <= receive;         -- the last 8 bits
+                    end if;
+                end if;
+            end if;
+        end if;
+    end process;
+
+    SPI_CS_N <= cs_n;
+    SPI_SCK  <= sck;
+    SPI_MOSI <= send(31);
+
+    LEDR <= "00" & data;  -- the LEDs to the left are off
+
+end architecture rtl;
+`;
+
+const SPI_MEMORY_TB_VHD = `-- Shows the SPI signals in the waveform when spiMemory reads and writes.
+--
+-- The SPI memory is the one in the SPI Memory panel, and is not in this file.
+-- It starts with the text HELLO, from spi_hello.hex.
+--
+-- Press Start, and then Waveform. The panel then shows HELLO!
+library ieee;
+use ieee.std_logic_1164.all;
+
+entity spiMemory_tb is
+    port (
+        -- The wires to the SPI memory.
+        SPI_CS_N : out std_logic;
+        SPI_SCK  : out std_logic;
+        SPI_MOSI : out std_logic;
+        SPI_MISO : in  std_logic
+    );
+end entity spiMemory_tb;
+
+architecture sim of spiMemory_tb is
+
+    signal CLOCK_50 : std_logic := '0';
+    signal KEY_N    : std_logic_vector(3 downto 0) := (others => '1');  -- '0' is pressed
+    signal SW       : std_logic_vector(9 downto 0) := (others => '0');
+    signal LEDR     : std_logic_vector(9 downto 0);
+    signal data     : std_logic_vector(7 downto 0);  -- the byte on the LEDs
+
+begin
+
+    uut : entity work.spiMemory
+        port map (
+            CLOCK_50 => CLOCK_50,
+            KEY_N    => KEY_N,
+            SW       => SW,
+            LEDR     => LEDR,
+            SPI_CS_N => SPI_CS_N,
+            SPI_SCK  => SPI_SCK,
+            SPI_MOSI => SPI_MOSI,
+            SPI_MISO => SPI_MISO
+        );
+
+    CLOCK_50 <= not CLOCK_50 after 10 ns;  -- 50 MHz
+    data <= LEDR(7 downto 0);
+
+    Stimulus : process
+
+        procedure press (signal button : out std_logic) is
+        begin
+            button <= '0';
+            wait for 40 us;
+            button <= '1';
+            wait for 20 us;
+        end procedure press;
+
+    begin
+        -- KEY0 reads the five letters of HELLO.
+        for i in 1 to 5 loop
+            press(KEY_N(0));
+        end loop;
+
+        -- KEY0 with SW8 on writes the character on the switches: !
+        SW <= "01" & x"21";
+        press(KEY_N(0));
+
+        std.env.finish;
+    end process Stimulus;
+
+end architecture sim;
+`;
+
+const SPI_MEMORY_V = `// Reads and writes an SPI memory, one byte for each press.
+//
+// KEY0 with SW8 off: reads the byte at the address.
+// KEY0 with SW8 on:  writes SW7..SW0 to the address.
+// LEDR7..LEDR0 show the byte, and the address goes to the next one.
+// KEY1 goes back to address 00.
+//
+// The memory is a chip outside the design: on the board it is
+// the SPI Memory panel, a 23LC512. It names the last address,
+// and its first bytes come from spi_data.hex.
+//
+// For each byte, CS_N goes low and 32 bits are sent, one for
+// each SCK: the command, 00, the address and the byte.
+//   READ :  03  00  address  00     the byte comes back on MISO
+//                                   during the last 00
+//   WRITE:  02  00  address  byte
+module spiMemory (
+    input  wire        CLOCK_50,
+    input  wire [3:0]  KEY_N,
+    input  wire [9:0]  SW,
+    output wire [9:0]  LEDR,
+
+    output wire        SPI_CS_N,
+    output wire        SPI_SCK,
+    output wire        SPI_MOSI,
+    input  wire        SPI_MISO
+);
+
+    // SCK changes every 25 clocks: 50 MHz / (2 * 25) = 1 MHz.
+    localparam HALF_PERIOD = 25;
+    reg [5:0] count = 0;
+
+    reg cs_n = 1;             // 0 while a command is sent
+    reg sck  = 0;
+
+    // The switches and the buttons, in step with the clock.
+    reg [7:0] switches        = 0;
+    reg       write_mode      = 0;  // SW8
+    reg       step_key        = 0;  // 1 while KEY0 is pressed
+    reg       step_key_before = 0;  // as it was the last time
+    reg       reset_key       = 0;  // 1 while KEY1 is pressed
+
+    reg [7:0]  address = 0;   // of the next byte
+    reg        reading = 0;   // the command is READ
+
+    reg [31:0] send    = 0;   // the left bit goes out first
+    reg [7:0]  receive = 0;   // filled from the right
+    reg [5:0]  bits    = 0;   // how many bits are done
+    reg [7:0]  data    = 0;   // the byte on the LEDs
+
+    always @(posedge CLOCK_50) begin
+        if (count < HALF_PERIOD - 1) begin
+            count <= count + 1;               // wait
+        end else begin
+            count <= 0;
+
+            switches   <= SW[7:0];
+            write_mode <= SW[8];
+            step_key   <= ~KEY_N[0];
+            reset_key  <= ~KEY_N[1];
+
+            if (cs_n) begin
+                // Between two commands: look at the buttons.
+                bits <= 0;
+                step_key_before <= step_key;
+
+                if (reset_key) begin
+                    address <= 0;
+                end else if (step_key && !step_key_before) begin
+                    // KEY0 was just pressed: start to read or write.
+                    cs_n <= 0;
+                    if (write_mode) begin
+                        reading <= 0;
+                        send    <= {8'h02, 8'h00, address, switches};
+                        data    <= switches;
+                    end else begin
+                        reading <= 1;
+                        send    <= {8'h03, 8'h00, address, 8'h00};
+                    end
+                end
+
+            end else if (sck) begin
+                // SCK goes low: put the next bit on MOSI.
+                sck  <= 0;
+                send <= {send[30:0], 1'b0};
+
+            end else if (bits < 32) begin
+                // SCK goes high: the memory takes the bit on MOSI, and we take the bit on MISO.
+                sck     <= 1;
+                receive <= {receive[6:0], SPI_MISO};
+                bits    <= bits + 1;
+
+            end else begin
+                // All 32 bits are done.
+                cs_n    <= 1;
+                address <= address + 1;       // 00 comes after FF
+                if (reading) data <= receive; // the last 8 bits
+            end
+        end
+    end
+
+    assign SPI_CS_N = cs_n;
+    assign SPI_SCK  = sck;
+    assign SPI_MOSI = send[31];
+
+    assign LEDR = {2'b00, data};  // the LEDs to the left are off
+
+endmodule
+`;
+
+const SPI_MEMORY_TB_V = `// Shows the SPI signals in the waveform when spiMemory reads and writes.
+//
+// The SPI memory is the one in the SPI Memory panel, and is not in this file.
+// It starts with the text HELLO, from spi_hello.hex.
+//
+// Press Start, and then Waveform. The panel then shows HELLO!
+\`timescale 1ns/1ps
+
+module spiMemory_tb (
+    // The wires to the SPI memory.
+    output SPI_CS_N,
+    output SPI_SCK,
+    output SPI_MOSI,
+    input  SPI_MISO
+);
+
+    reg         CLOCK_50 = 0;
+    reg  [3:0]  KEY_N = 4'b1111;  // 0 is pressed
+    reg  [9:0]  SW = 0;
+    wire [9:0]  LEDR;
+    wire [7:0]  data = LEDR[7:0];  // the byte on the LEDs
+
+    spiMemory uut (
+        .CLOCK_50 (CLOCK_50),
+        .KEY_N    (KEY_N),
+        .SW       (SW),
+        .LEDR     (LEDR),
+        .SPI_CS_N (SPI_CS_N),
+        .SPI_SCK  (SPI_SCK),
+        .SPI_MOSI (SPI_MOSI),
+        .SPI_MISO (SPI_MISO)
+    );
+
+    always #10 CLOCK_50 = ~CLOCK_50;  // 50 MHz
+
+    task press(input integer button);
+        begin
+            KEY_N[button] <= 0;
+            #40000;  // 40 us
+            KEY_N[button] <= 1;
+            #20000;
+        end
+    endtask
+
+    initial begin
+        // KEY0 reads the five letters of HELLO.
+        repeat (5) press(0);
+
+        // KEY0 with SW8 on writes the character on the switches: !
+        SW <= {2'b01, "!"};
+        press(0);
+
+        $finish;
+    end
+
+endmodule
+`;
+
 export const EXAMPLE_FILES: VhdlFile[] = [
   { id: 'pattern_hex', name: 'pattern.hex', folder: 'memory', content: PATTERN_HEX },
+  { id: 'spi_data_hex', name: 'spi_data.hex', folder: 'memory', content: SPI_DATA_HEX },
+  { id: 'spi_hello_hex', name: 'spi_hello.hex', folder: 'memory', content: SPI_HELLO_HEX },
   { id: 'de1_soc', name: 'DE1_SoC.vhdl', folder: 'vhdl', content: DE1_SOC_VHD },
   { id: 'blink_test', name: 'blinkTest.vhdl', folder: 'vhdl', content: BLINK_TEST_VHD },
   { id: 'key_counter_2_led', name: 'keyCouter2Led.vhdl', folder: 'vhdl', content: KEY_COUNTER_2_LED_VHD },
@@ -2057,6 +2430,8 @@ export const EXAMPLE_FILES: VhdlFile[] = [
   { id: 'uart_rx_leds', name: 'uartRxLeds.vhdl', folder: 'vhdl', content: UART_RX_LEDS_VHD },
   { id: 'uart_rx', name: 'UART_Rx.vhdl', folder: 'vhdl', content: UART_RX_VHD },
   { id: 'uart_rx_tb', name: 'UART_Rx_tb.vhd', folder: 'vhdl', content: UART_RX_TB_VHD },
+  { id: 'spi_memory', name: 'spiMemory.vhdl', folder: 'vhdl', content: SPI_MEMORY_VHD },
+  { id: 'spi_memory_tb', name: 'spiMemory_tb.vhd', folder: 'vhdl', content: SPI_MEMORY_TB_VHD },
   { id: 'de1_soc_v', name: 'DE1_SoC.v', folder: 'verilog', content: DE1_SOC_V },
   { id: 'blink_test_v', name: 'blinkTest.v', folder: 'verilog', content: BLINK_TEST_V },
   { id: 'key_counter_2_led_v', name: 'keyCouter2Led.v', folder: 'verilog', content: KEY_COUNTER_2_LED_V },
@@ -2072,6 +2447,8 @@ export const EXAMPLE_FILES: VhdlFile[] = [
   { id: 'uart_rx_leds_v', name: 'uartRxLeds.v', folder: 'verilog', content: UART_RX_LEDS_V },
   { id: 'uart_rx_v', name: 'UART_Rx.v', folder: 'verilog', content: UART_RX_V },
   { id: 'uart_rx_tb_v', name: 'UART_Rx_tb.v', folder: 'verilog', content: UART_RX_TB_V },
+  { id: 'spi_memory_v', name: 'spiMemory.v', folder: 'verilog', content: SPI_MEMORY_V },
+  { id: 'spi_memory_tb_v', name: 'spiMemory_tb.v', folder: 'verilog', content: SPI_MEMORY_TB_V },
 ];
 
 /** What a first start shows in the Files panel: the board's top level, in both languages. */

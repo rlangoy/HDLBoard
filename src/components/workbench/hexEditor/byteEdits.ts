@@ -7,6 +7,7 @@
  */
 
 import { hexByte, parseHex } from '../uart/uartBytes';
+import { MAX_MEMORY_BYTES } from './hexText';
 
 /** From where the selection started to where the cursor is; one byte when they are equal. */
 export interface Selection {
@@ -26,6 +27,8 @@ export function clampSelection({ anchor, cursor }: Selection, size: number): Sel
   const last = Math.max(size - 1, 0);
   return { anchor: Math.min(anchor, last), cursor: Math.min(cursor, last) };
 }
+
+export const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((byte, at) => byte === b[at]);
 
 export function overwritten(bytes: Uint8Array, at: number, values: readonly number[]): Uint8Array {
   const next = bytes.slice();
@@ -58,7 +61,8 @@ export type Paste = { readonly ok: true; readonly values: readonly number[] } | 
 export function fittedPaste(values: readonly number[], at: number, size: number): Paste {
   const room = size - at;
   if (values.length <= room) return { ok: true, values };
-  return { ok: false, reason: `Nothing was pasted: ${values.length} bytes do not fit in the ${room} from here to the end. Make Size larger first.` };
+  const advice = size < MAX_MEMORY_BYTES ? ' Make Size larger first.' : '';
+  return { ok: false, reason: `Nothing was pasted: ${values.length} bytes do not fit in the ${room} from here to the end.${advice}` };
 }
 
 /** What pasting the hex `text` at `at` writes, or why nothing is pasted. */

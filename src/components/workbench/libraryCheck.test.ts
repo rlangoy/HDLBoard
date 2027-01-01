@@ -90,6 +90,11 @@ describe("the student's DE1_SoC", () => {
     expect(markers(output, snapshot({ 'DE1_SoC.vhd': DE1_SOC })).map((d) => d.line)).toEqual([27]);
   });
 
+  test('in a testbench for the SPI memory, the path starts at the testbench', () => {
+    const output = BOARD_RUN_OUTPUT.map((line) => line.replace('/hdl_board_tb/uut/', '/hdl_spi_tb/de1_soc/'));
+    expect(markers(output, snapshot({ 'DE1_SoC.vhd': DE1_SOC })).map((d) => d.line)).toEqual([27]);
+  });
+
   test("a board run without the top file's name falls back on the one line that certainly fails", () => {
     expect(markers(BOARD_RUN_OUTPUT, snapshot({ 'DE1_SoC.vhd': DE1_SOC })).map((d) => d.line)).toEqual([27]);
   });

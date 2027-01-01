@@ -3,7 +3,8 @@
 
 import { describe, expect, test } from 'vitest';
 import { EXAMPLE_FILES, STARTER_FILES, type VhdlFile } from './files';
-import { EXAMPLES, copyExample, examplesFor, filterExamples, hasExamples, type Example } from './examples';
+import { EXAMPLES, copyExample, examplesFor, filterExamples, hasExamples, memoryFileOf, waveViewFor, type Example } from './examples';
+import { readHex } from './hexEditor/hexText';
 import { DEFAULT_BOARD, builtInBoard } from '../../boards/boardCatalog';
 
 const example = (id: string): Example => {
@@ -52,6 +53,75 @@ describe('the RS232 examples', () => {
       for (const e of examplesFor(board).filter((entry) => entry.usesTerminal)) expect(e.description, `${board.name}: ${e.id}`).toContain('opening this example turns');
     }
   });
+});
+
+describe('the SPI memory examples', () => {
+  const examples = EXAMPLES.filter((e) => e.usesSpiMemory);
+
+  test('turn the memory on when opened, in both languages', () => {
+    expect(examples.map((e) => e.id)).toEqual(['spi_memory_vhdl', 'spi_memory_verilog', 'spi_memory_tb_vhdl', 'spi_memory_tb_verilog']);
+  });
+
+  test('the design is the one that shows bytes in hex', () => expect(EXAMPLES.filter((e) => e.showsHexBytes)).toEqual(examples.filter((e) => e.role === 'design')));
+
+  const BOARDS = ['de1-soc', 'basys3', 'nexys-a7', 'de10-lite'];
+  const copiedOn = (id: string) => copyExample(example('spi_memory_vhdl'), [], idSequence(), builtInBoard(id)).added;
+
+  test.each(BOARDS)('say so on their cards on %s', (id) => {
+    const cards = examplesFor(builtInBoard(id)).filter((e) => e.usesSpiMemory);
+    expect(cards.filter((e) => !e.description.includes('opening this example turns'))).toEqual([]);
+  });
+
+  test.each(BOARDS)('is one design and its memory file on %s', (id) => {
+    expect(copiedOn(id).map((f) => f.name)).toEqual(['spiMemory.vhdl', 'spi_data.hex']);
+  });
+
+  test.each([['de1-soc', 'SW', 'LEDR'], ['basys3', 'sw', 'led'], ['nexys-a7', 'SW', 'LED'], ['de10-lite', 'SW', 'LEDR']])("is in %s's own names", (id, switches, leds) => {
+    expect(copiedOn(id)[0].content).toMatch(new RegExp(`^ +${switches} +: in [^]*^ +${leds} +: out`, 'm'));
+  });
+
+  test.each([['de1-soc', /^KEY0 .*SW8.*KEY1/], ['basys3', /^btnC .*sw8.*btnU/], ['nexys-a7', /^BTNC .*SW8.*BTNU/], ['de10-lite', /^KEY0 .*SW8.*KEY1/]])("names %s's own buttons on its card", (id, buttons) => {
+    expect(examplesFor(builtInBoard(id)).find((e) => e.id === 'spi_memory_vhdl')?.description).toMatch(buttons);
+  });
+
+  test('brings HELLO from address 08', () => {
+    const file = memoryFileOf(example('spi_memory_vhdl'), EXAMPLE_FILES);
+    const reading = readHex(file?.content ?? '');
+    expect(reading.kind === 'bytes' && String.fromCharCode(...reading.bytes.slice(8, 13))).toBe('HELLO');
+  });
+
+  test("uses the student's own file of that name", () => {
+    const own: VhdlFile = { id: 'own', name: 'SPI_data.hex', folder: 'memory', content: '41' };
+    expect(memoryFileOf(example('spi_memory_vhdl'), [own])).toBe(own);
+  });
+  test('an example without one has none', () => expect(memoryFileOf(example('blink_vhdl'), EXAMPLE_FILES)).toBeUndefined());
+});
+
+describe('the SPI memory testbench example', () => {
+  test('is the testbench, the design it tests and the file with its text', () => {
+    const { added } = copyExample(example('spi_memory_tb_vhdl'), [], idSequence(), DEFAULT_BOARD);
+    expect(added.map((f) => f.name)).toEqual(['spiMemory_tb.vhd', 'spiMemory.vhdl', 'spi_hello.hex']);
+  });
+
+  test('has no memory of its own in the testbench', () => {
+    const [testbench] = copyExample(example('spi_memory_tb_vhdl'), [], idSequence(), DEFAULT_BOARD).added;
+    expect(testbench.content).not.toMatch(/array|hread|'Z'/);
+  });
+
+  test('brings HELLO from address 00', () => {
+    const reading = readHex(memoryFileOf(example('spi_memory_tb_vhdl'), EXAMPLE_FILES)?.content ?? '');
+    expect(reading.kind === 'bytes' && String.fromCharCode(...reading.bytes.slice(0, 5))).toBe('HELLO');
+  });
+
+  test.each([
+    ['vhdl', 'spimemory_tb', ['spi_cs_n', 'spi_sck', 'spi_mosi', 'spi_miso']],
+    ['verilog', 'spiMemory_tb', ['SPI_CS_N', 'SPI_SCK', 'SPI_MOSI', 'SPI_MISO']],
+  ])('opens the waveform with the letters as ASCII, in the names of the %s simulator', (language, testbench, wires) => {
+    const signals = [{ path: 'data', showAs: 'ascii' }, ...wires.map((path) => ({ path }))];
+    expect(waveViewFor(example(`spi_memory_tb_${language}`))).toEqual({ testbench, signals });
+  });
+
+  test('other examples have no view of their own', () => expect(waveViewFor(example('blink_vhdl'))).toBeUndefined());
 });
 
 describe('filterExamples', () => {
@@ -152,7 +222,7 @@ describe('examples written for Basys 3, Nexys A7 and DE10-Lite', () => {
       for (const e of examplesFor(board).filter((entry) => !entry.usesHex)) {
         const result = copyExample(e, [], idSequence(), board);
         expect(result.untranslated).toEqual([]);
-        for (const f of result.added) expect(withoutMemoryNames(f.content), `${board.name}: ${f.name}`).not.toMatch(/\bHEX|\bseg/i);
+        for (const f of result.added) expect(withoutMemoryNames(f.content), `${board.name}: ${f.name}`).not.toMatch(/\bHEX\d|\bseg/i);
         const names = result.added.map((f) => f.name);
         expect(new Set(names).size).toBe(names.length);
       }
