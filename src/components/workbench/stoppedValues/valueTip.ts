@@ -31,6 +31,8 @@ const TOO_FAST = 'not recorded: it changes too often, like a clock';
 /** The board testbench's own name: its `uut` is the student's top, named by no label of theirs. */
 const BOARD_TESTBENCH = 'hdl_board_tb';
 const BOARD_TOP_SCOPE = 'uut';
+/** The unit around a testbench for the SPI memory, whose one instance is the testbench. */
+const SPI_BENCH = 'hdl_spi_tb';
 
 /** `architecture rtl of top`, `entity top is`, or a package, which has no instance. */
 const DESIGN_UNIT = /^\s*(?:architecture\s+\w+\s+of\s+(?<arch>\w+)|entity\s+(?<entity>\w+)\s+is|package\s+(?:body\s+)?\w+)\b/i;
@@ -152,11 +154,17 @@ function ownerOf(path: string, scopePaths: readonly string[]): string {
   return scopePaths.filter((scope) => scope === '' || path.startsWith(`${scope}.`)).reduce((longest, scope) => (scope.length > longest.length ? scope : longest), '');
 }
 
-/** What a scope path is called in the tooltip: below the board testbench's `uut`, the student's own labels. */
+/** The scope of the student's top in a unit HDLBoard wrote around it; undefined when the top runs by itself. */
+function wrappedTopScope({ scopes: [root, top] }: StoppedValues): string | undefined {
+  if (root?.entity === BOARD_TESTBENCH) return BOARD_TOP_SCOPE;
+  return root?.entity === SPI_BENCH ? top?.path : undefined;
+}
+
+/** What a scope path is called in the tooltip: below the student's top, their own labels. */
 function instanceLabel(path: string, values: StoppedValues): string {
-  const isBoard = values.scopes[0]?.entity === BOARD_TESTBENCH;
-  if (isBoard && path === BOARD_TOP_SCOPE) return '';
-  return isBoard && path.startsWith(`${BOARD_TOP_SCOPE}.`) ? path.slice(BOARD_TOP_SCOPE.length + 1) : path;
+  const topScope = wrappedTopScope(values);
+  if (path === topScope) return '';
+  return topScope !== undefined && path.startsWith(`${topScope}.`) ? path.slice(topScope.length + 1) : path;
 }
 
 /** A name's place in one instance: the path below it, a generate's label included (`gen(0).g`). */

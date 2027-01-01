@@ -38,6 +38,8 @@ export interface StoppedRun {
   readonly report: SimulatorReport;
   /** A board run's input log, relative to `plan.dir`. */
   readonly inputLog?: string;
+  /** The bytes the run's SPI memory started with, relative to `plan.dir`. */
+  readonly spiSeed?: string;
   /** How far a board run got, in ms: its last heartbeat, or 0 before the first. */
   readonly heartbeatMs?: number;
   /** When a board run applied its last logged input, in fs; undefined when it logged none. */
@@ -137,6 +139,7 @@ function replayFiles(run: StoppedRun, id: number) {
     waveOptions: `values-${id}.opt`,
     signalList: `values-${id}-signals.opt`,
     uartLog: run.plan.uart?.tx === true ? `values-${id}-uart.txt` : undefined,
+    spi: run.spiSeed === undefined ? undefined : { seed: run.spiSeed, log: `values-${id}-spi-log.txt`, state: `values-${id}-spi-state.txt` },
   };
 }
 
@@ -149,6 +152,7 @@ function basePass(run: StoppedRun, files: ReplayFiles): Omit<ValuesReplay, 'vcd'
     inputLog: board ? run.inputLog : undefined,
     stopTimeMs: board ? (run.heartbeatMs ?? 0) + STOP_MARGIN_MS : undefined,
     uartLog: files.uartLog,
+    spi: files.spi,
   };
 }
 
@@ -268,7 +272,7 @@ async function replay(run: StoppedRun, { timeoutMs, id }: ValuesRunOptions, cont
     const pass = await runPass(run, { ...basePass(run, files), waveOptions: files.waveOptions }, { control, timeoutMs });
     return judge(run, pass, plan.fast);
   } finally {
-    removeQuietly(dir, files.waveOptions, files.signalList, files.uartLog);
+    removeQuietly(dir, files.waveOptions, files.signalList, files.uartLog, files.spi?.log, files.spi?.state);
   }
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Rune Langøy
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Panel, Readout, type BitVector } from '../board';
 import { Led } from '../Leds/Led';
@@ -19,7 +19,7 @@ const DECIMAL_RADIX = 10;
 type GroupSize = typeof NIBBLE | typeof BYTE;
 type View = GroupSize | 'default';
 type Kind = 'switches' | 'leds';
-type PanelKind = Kind | 'sevenseg' | 'pushbuttons' | 'uart';
+type PanelKind = Kind | 'sevenseg' | 'pushbuttons' | 'uart' | 'spi';
 type ValueFormat = 'binary' | 'hex' | 'decimal';
 const useClientLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -155,9 +155,12 @@ function panelAccent(kind: PanelKind): string {
 /** The RS232 terminal's icon: a serial connector, its two rows of pins. */
 const UART_ICON = <><path d="M3 7h18l-2.5 10h-13Z" /><circle cx="8" cy="10.5" r=".8" fill="currentColor" /><circle cx="12" cy="10.5" r=".8" fill="currentColor" /><circle cx="16" cy="10.5" r=".8" fill="currentColor" /><circle cx="10" cy="13.8" r=".8" fill="currentColor" /><circle cx="14" cy="13.8" r=".8" fill="currentColor" /></>;
 
+/** The SPI memory's icon: a chip with its pins. */
+const SPI_ICON = <><rect x="6" y="4" width="12" height="16" rx="1.5" /><path d="M6 8H3M6 12H3M6 16H3M21 8h-3M21 12h-3M21 16h-3" /><circle cx="9.5" cy="7.5" r=".8" fill="currentColor" /></>;
+
 function CollapsedIcon({ kind }: { kind: PanelKind }) {
   return <svg className="pb-io-collapsed__icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    {kind === 'uart' ? UART_ICON : kind === 'leds' ? <path d="M7 17V10a5 5 0 0 1 10 0v7H7Zm-1 2h12M9 19v3m6-3v3M12 2v2M4 5l1.5 1.5M20 5l-1.5 1.5" /> : kind === 'switches' ? <><rect x="2" y="6" width="20" height="12" rx="6" fill="currentColor" stroke="none" /><circle cx="8" cy="12" r="4" fill="var(--pb-card-bg)" stroke="none" /></> : kind === 'sevenseg' ? <><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M9 6h6l1 2-1 3H9L8 8Zm0 6h6l1 3-1 3H9l-1-3Z" /></> : <><rect x="3" y="3" width="18" height="18" rx="4" /><circle cx="12" cy="12" r="4" /></>}
+    {kind === 'uart' ? UART_ICON : kind === 'spi' ? SPI_ICON : kind === 'leds' ? <path d="M7 17V10a5 5 0 0 1 10 0v7H7Zm-1 2h12M9 19v3m6-3v3M12 2v2M4 5l1.5 1.5M20 5l-1.5 1.5" /> : kind === 'switches' ? <><rect x="2" y="6" width="20" height="12" rx="6" fill="currentColor" stroke="none" /><circle cx="8" cy="12" r="4" fill="var(--pb-card-bg)" stroke="none" /></> : kind === 'sevenseg' ? <><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M9 6h6l1 2-1 3H9L8 8Zm0 6h6l1 3-1 3H9l-1-3Z" /></> : <><rect x="3" y="3" width="18" height="18" rx="4" /><circle cx="12" cy="12" r="4" /></>}
   </svg>;
 }
 
@@ -334,20 +337,22 @@ function MenuIcon({ kind }: { kind: MenuIconKind }) {
   return <span className="pb-display-menu__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{MENU_ICON_SHAPES[kind]}</svg></span>;
 }
 
-/** What the RS232 terminal's menu offers (docs/impl_rs232_terminal.md § 4.6). */
-export interface UartMenuProps {
-  /** The Rx/Tx mapping in effect, shown under the item that changes it. */
-  readonly pins: { readonly rx: string; readonly tx: string };
-  readonly onMapping: () => void;
-  readonly lineEnding: UartLineEnding;
-  readonly onLineEndingChange: (lineEnding: UartLineEnding) => void;
+interface DeviceMenuProps {
+  readonly kind: 'uart' | 'spi';
+  /** Names the menu for a screen reader. */
+  readonly label: string;
+  /** The item that opens the signals dialog, and the names in effect under it. */
+  readonly signalsLabel: string;
+  readonly signals: readonly string[];
+  readonly onSignals: () => void;
   readonly onCollapse: () => void;
+  /** More items, given what closes the menu. */
+  readonly extra?: (close: () => void) => ReactNode;
 }
 
-/** The RS232 terminal's `•••` menu: the Rx/Tx signal mapping, the line ending, collapse. Same keys as the board panels' menus. */
-export function UartPanelMenu({ pins, onMapping, lineEnding, onLineEndingChange, onCollapse }: UartMenuProps) {
+/** The `•••` menu of a device panel: its signals, maybe more, and collapse. Same keys as the board panels' menus. */
+function DevicePanelMenu({ kind, label, signalsLabel, signals, onSignals, onCollapse, extra }: DeviceMenuProps) {
   const { open, setOpen, position, trigger, menu, id, onMenuKey } = useDisplayMenu();
-  const label = 'RS232 terminal options';
   const close = () => { setOpen(false); trigger.current?.focus(); };
   const openOnArrowDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== 'ArrowDown') return;
@@ -358,7 +363,7 @@ export function UartPanelMenu({ pins, onMapping, lineEnding, onLineEndingChange,
     <button
       ref={trigger}
       type="button"
-      className="pb-display-menu__trigger pb-display-menu--uart"
+      className={`pb-display-menu__trigger pb-display-menu--${kind}`}
       aria-label={label}
       aria-haspopup="menu"
       aria-expanded={open}
@@ -368,20 +373,59 @@ export function UartPanelMenu({ pins, onMapping, lineEnding, onLineEndingChange,
     >
       <span aria-hidden="true">•••</span>
     </button>
-    {open && createPortal(<div ref={menu} id={id} role="menu" aria-label={label} className="pb-ui pb-accent-uart pb-display-menu pb-display-menu--uart" style={position} onKeyDown={onMenuKey}>
-      <button type="button" role="menuitem" className="pb-display-menu__item pb-uart-menu__mapping" onClick={() => { close(); onMapping(); }}>
+    {open && createPortal(<div ref={menu} id={id} role="menu" aria-label={label} className={`pb-ui pb-accent-${kind} pb-display-menu pb-display-menu--${kind}`} style={position} onKeyDown={onMenuKey}>
+      <button type="button" role="menuitem" className="pb-display-menu__item pb-uart-menu__mapping" onClick={() => { close(); onSignals(); }}>
         <span className="pb-display-menu__check" /><MenuIcon kind="mapping" />
-        <span>Rx/Tx signals…<span className="pb-uart-menu__pins">Rx → {pins.rx}</span><span className="pb-uart-menu__pins">Tx ← {pins.tx}</span></span>
+        <span>{signalsLabel}{signals.map((text) => <span key={text} className="pb-uart-menu__pins">{text}</span>)}</span>
       </button>
       <div className="pb-display-menu__divider" role="separator" />
-      <div className="pb-display-menu__format-label" id={`${id}-ending`}>Line ending (ASCII)</div>
-      <div role="group" aria-labelledby={`${id}-ending`}>
-        <LineEndingItems value={lineEnding} onChoose={(ending) => { onLineEndingChange(ending); close(); }} />
-      </div>
-      <div className="pb-display-menu__divider" role="separator" />
+      {extra?.(close)}
       <button type="button" role="menuitem" className="pb-display-menu__item" onClick={() => { setOpen(false); onCollapse(); }}><span className="pb-display-menu__check" /><MenuIcon kind="collapse" /><span>Collapse to icon</span></button>
     </div>, document.body)}
   </>;
+}
+
+export interface SpiMenuProps {
+  /** The ports the memory is connected to, shown under the item that changes them. */
+  readonly pins: readonly string[];
+  readonly onSignals: () => void;
+  readonly onCollapse: () => void;
+}
+
+/** The SPI memory's `•••` menu (docs/impl_spi_memory.md § 3). */
+export function SpiPanelMenu({ pins, onSignals, onCollapse }: SpiMenuProps) {
+  return <DevicePanelMenu kind="spi" label="SPI memory options" signalsLabel="SPI signals…" signals={pins} onSignals={onSignals} onCollapse={onCollapse} />;
+}
+
+/** What the RS232 terminal's menu offers (docs/impl_rs232_terminal.md § 4.6). */
+export interface UartMenuProps {
+  /** The Rx/Tx mapping in effect, shown under the item that changes it. */
+  readonly pins: { readonly rx: string; readonly tx: string };
+  readonly onMapping: () => void;
+  readonly lineEnding: UartLineEnding;
+  readonly onLineEndingChange: (lineEnding: UartLineEnding) => void;
+  readonly onCollapse: () => void;
+}
+
+/** The RS232 terminal's `•••` menu: the Rx/Tx signal mapping, the line ending, collapse. */
+export function UartPanelMenu({ pins, onMapping, lineEnding, onLineEndingChange, onCollapse }: UartMenuProps) {
+  const endingLabelId = useId();
+  const lineEndings = (close: () => void) => <>
+    <div className="pb-display-menu__format-label" id={endingLabelId}>Line ending (ASCII)</div>
+    <div role="group" aria-labelledby={endingLabelId}>
+      <LineEndingItems value={lineEnding} onChoose={(ending) => { onLineEndingChange(ending); close(); }} />
+    </div>
+    <div className="pb-display-menu__divider" role="separator" />
+  </>;
+  return <DevicePanelMenu
+    kind="uart"
+    label="RS232 terminal options"
+    signalsLabel="Rx/Tx signals…"
+    signals={[`Rx → ${pins.rx}`, `Tx ← ${pins.tx}`]}
+    onSignals={onMapping}
+    onCollapse={onCollapse}
+    extra={lineEndings}
+  />;
 }
 
 /** The RS232 menu's line endings, as radio items: the one in use is ticked. */

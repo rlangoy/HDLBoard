@@ -16,6 +16,8 @@ export interface OpenNow {
 }
 
 export interface LeaveOpenProjectInput {
+  /** Puts what a run has made so far in the project, rendered when it returns. */
+  readonly saveRunSoFar: () => void;
   /** The open project as of this render. */
   readonly openNow: OpenNow;
   /** Asks Save, Discard changes or Cancel (useUnsavedChangesQuestion). */
@@ -33,12 +35,13 @@ const nextRender = () => new Promise<void>((resolve) => requestAnimationFrame(()
  * ask first (Save, Discard changes or Cancel). The function says whether to go on: after a
  * save, only if it saved, and only once nothing edited while it saved is left unsaved — it
  * asks again then. A save takes time, so the project is read as it is at each step (a ref
- * to the latest render), never as it was when the question was first asked.
+ * to the latest render), never as it was when the question was first asked. A run that goes
+ * on counts as it is when the project is left: one that writes all the time would ask for ever.
  */
 export function useLeaveOpenProject(input: LeaveOpenProjectInput): (opening: string) => Promise<boolean> {
   const latest = useRef(input);
   latest.current = input;
-  return useCallback(async function leave(opening: string): Promise<boolean> {
+  const leave = useCallback(async function leave(opening: string): Promise<boolean> {
     const { openNow, ask, askForName, logError } = latest.current;
     if (!openNow.info.unsaved) return true;
     const answer = await ask({ projectName: openNow.name, destination: openNow.info.destination, opening });
@@ -52,4 +55,8 @@ export function useLeaveOpenProject(input: LeaveOpenProjectInput): (opening: str
     await nextRender();
     return leave(opening);
   }, []);
+  return useCallback((opening) => {
+    latest.current.saveRunSoFar();
+    return leave(opening);
+  }, [leave]);
 }

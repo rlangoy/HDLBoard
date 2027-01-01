@@ -10,7 +10,6 @@
  */
 
 import type { UartItem } from './uartItems.js';
-import { MAX_UART_LOG_LINE } from './uartLimits.js';
 
 const ACK = /^([1-9]\d{0,9})\r?\n$/;
 
@@ -50,52 +49,4 @@ export function parseLogLine(line: string): UartItem | undefined {
     if (value !== undefined) return item(Number(value));
   }
   return undefined;
-}
-
-export interface LogItems {
-  readonly items: readonly UartItem[];
-  /** Lines that were not log lines, dropped. */
-  readonly malformed: number;
-}
-
-/**
- * The log, read piece by piece: what was read last time may end in the middle of a line,
- * which waits for its rest. An unfinished line longer than any log line is dropped up to and
- * including its next line end, so its tail can never pass for an event.
- */
-export class LogLines {
-  private partial = '';
-  /** Dropping an overlong line: everything up to its next `\n` goes too. */
-  private skipping = false;
-
-  /** The items of every line `text` completes. `text` is the log's next bytes, as Latin-1. */
-  feed(text: string): LogItems {
-    const items: UartItem[] = [];
-    let malformed = 0;
-    let rest = text;
-    if (this.skipping) {
-      const end = rest.indexOf('\n');
-      if (end < 0) return { items, malformed };
-      rest = rest.slice(end + 1);
-      this.skipping = false;
-    }
-    const lines = (this.partial + rest).split('\n');
-    this.partial = lines.pop() ?? '';
-    for (const raw of lines) {
-      const item = parseLogLine(raw.endsWith('\r') ? raw.slice(0, -1) : raw);
-      if (item === undefined) malformed += 1;
-      else items.push(item);
-    }
-    if (this.partial.length > MAX_UART_LOG_LINE) {
-      this.partial = '';
-      this.skipping = true;
-      malformed += 1;
-    }
-    return { items, malformed };
-  }
-
-  /** Whether an unfinished line is waiting: at a run's end, a record cut short. */
-  get unfinished(): boolean {
-    return this.partial !== '' || this.skipping;
-  }
 }

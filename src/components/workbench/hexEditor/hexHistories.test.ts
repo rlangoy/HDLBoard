@@ -30,3 +30,8 @@ test('a file replaced from outside has no steps when its old text comes back eit
   histories.keepOnly([{ id: 'a', content: 'BB\n' }]);
   expect(histories.of('a', 'AA\n')).toBe(NO_HISTORY);
 });
+test('forgotten undo steps do not come back with their text', () => {
+  const histories = keptFor('a');
+  histories.forgetAll();
+  expect(histories.of('a', 'AA\n')).toBe(NO_HISTORY);
+});

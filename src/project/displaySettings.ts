@@ -3,6 +3,8 @@
 
 import { isObject } from './jsonValue';
 import { parsePanelOrder } from './panelOrder';
+import { isPinName } from './pinName';
+import { parseSpiSettings } from './spiMemorySettings';
 import {
   BUTTON_BOUNCES, UART_LINE_ENDINGS, UART_SEND_MODES, UART_VIEWS,
   type BoardPanel, type ButtonBounce, type Diagnostic, type DisplaySettings, type IoDisplaySettings, type UartDisplaySettings,
@@ -10,6 +12,17 @@ import {
 
 export function defaultIoDisplaySettings(count: number): IoDisplaySettings {
   return { groupSize: null, visible: Array.from({ length: count }, (_, i) => i), visibilityCount: count, readouts: { binary: true, hexadecimal: false, decimal: false } };
+}
+
+/** Every part of this board shown, in groups of eight, and their value in hex: two digits for each byte. */
+function bytesInHex(settings: IoDisplaySettings | undefined, count: number): IoDisplaySettings {
+  const all = defaultIoDisplaySettings(count);
+  return { ...withVisibleIndices(settings ?? all, count, all.visible), groupSize: 8, readouts: { binary: false, hexadecimal: true, decimal: false } };
+}
+
+/** `settings` with the LEDs and the switches as hex bytes. */
+export function withBytesInHex(settings: DisplaySettings | undefined, counts: { leds: number; switches: number }): DisplaySettings {
+  return { ...settings, leds: bytesInHex(settings?.leds, counts.leds), switches: bytesInHex(settings?.switches, counts.switches) };
 }
 
 /** Indices introduced since the selection was made start visible. */
@@ -70,13 +83,12 @@ export function parseDisplaySettings(raw: unknown, warnings: Diagnostic[]): Disp
     const uart = parseUartSettings(raw.uart, warnings);
     if (uart) result.uart = uart;
   }
+  if (raw.spiMemory !== undefined) {
+    const spiMemory = parseSpiSettings(raw.spiMemory, warnings);
+    if (spiMemory) result.spiMemory = spiMemory;
+  }
   return Object.keys(result).length ? result : undefined;
 }
-
-/** A pin name as a project may hold it: a plain identifier, at most 32 characters (board names' rule). */
-const UART_PIN_NAME = /^[A-Za-z](?:_?[A-Za-z0-9])*$/;
-const MAX_UART_PIN_NAME = 32;
-const isPinName = (value: unknown): value is string => typeof value === 'string' && value.length <= MAX_UART_PIN_NAME && UART_PIN_NAME.test(value);
 
 /**
  * `displaySettings.uart` (docs/impl_rs232_terminal.md § 4.7), field by field: a malformed field

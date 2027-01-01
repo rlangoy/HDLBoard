@@ -28,6 +28,8 @@ import { entityHeaders } from './vhdlUnits';
 /** The testbench HDLBoard's backend wraps a design in for a board run (server/src/tbTemplate.ts), and its instance. */
 const BOARD_TESTBENCH = 'hdl_board_tb';
 const BOARD_INSTANCE = 'uut';
+/** The unit it writes around a testbench for the SPI memory, whose instance has the testbench's own name. */
+const SPI_BENCH = 'hdl_spi_tb';
 
 type SnapshotFile = RunSnapshot['files'][number];
 
@@ -89,6 +91,7 @@ function boardTopEntity(snapshot: RunSnapshot): string | undefined {
 /** The scopes the path's first steps lead to, and the steps still to follow. */
 function startOf(steps: readonly string[], files: readonly ReadFile[], snapshot: RunSnapshot): { scopes: Scope[]; rest: readonly string[] } {
   const [top, instance] = steps;
+  if (top === SPI_BENCH) return { scopes: architecturesOf(files, instance), rest: steps.slice(2) };
   const scopes = architecturesOf(files, top);
   if (scopes.length > 0) return { scopes, rest: steps.slice(1) };
   const boardTop = top === BOARD_TESTBENCH && instance === BOARD_INSTANCE ? boardTopEntity(snapshot) : undefined;

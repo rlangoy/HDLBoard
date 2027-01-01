@@ -20,7 +20,9 @@ import { boardPortSpellings, chooseTopModule, isBoardDesign, moduleNames, type P
 import { describeIncludeLoop, explainMissingInclude, findIncludeLoop } from '../verilog/includeCycles.js';
 import { iverilogFlags, predefinedMacros } from '../verilog/optionFlags.js';
 import { compileVerilog, readBanner, readTopPorts, type CompileRequest } from '../verilog/process.js';
-import { startVerilogBatchRun, startVerilogBoardRun } from '../verilog/run.js';
+import { SPI_FLUSH_COMMANDS_PLUSARG, spiPlusargs, startVerilogBatchRun, startVerilogBoardRun } from '../verilog/run.js';
+import { SPI_BENCH_FILE_NAME, spiBenchText } from '../verilog/spiText.js';
+import type { SpiPinNames } from '../spi/spiFrame.js';
 import { buildBoardTestbench, TESTBENCH_MODULE_NAME } from '../verilog/testbench.js';
 import { getToolPaths } from '../verilog/tools.js';
 import { findOwnDump } from '../verilog/dumpDetection.js';
@@ -32,8 +34,9 @@ import { sameNameNotes, type SameNameDeclarations } from './sameNameNotes.js';
 import type { BoardIo } from './boardPorts.js';
 import { checkBoardPortShapes, shapeNotes, type DeclaredPort } from './boardShapeCheck.js';
 import type { PlannedWave, PrepareRequest, PrepareResult, RunPlan, SimEngine } from './types.js';
-import { resolveUartPins, withUartModels, type UartPortCandidate } from './uartPins.js';
-import type { UartPinNames } from '../uart/uartFrame.js';
+import { devicePorts, resolveDevices, withDevices, type DeviceRequest } from './boardDevices.js';
+import type { PortCandidate } from './devicePins.js';
+import { SPI_BENCH_UNIT, resolveSpiBench, spiConnection } from './spiPins.js';
 
 /** Every platform paces through stdin: Verilog can block in `$fgets` on it, and there is no `mkfifo` on Windows. */
 const PACING: RunPlan['pacing'] = 'stdin';
@@ -55,8 +58,8 @@ interface Build {
   /** The project's Icarus options as flags, for every compile step (optionFlags.ts). */
   readonly optionFlags: readonly string[];
   readonly signal?: AbortSignal;
-  /** The RS232 terminal's pins, when the run has it on (docs/impl_rs232_terminal.md § 7.1). */
-  readonly uart?: UartPinNames;
+  /** The pins of the RS232 terminal and the SPI memory, when the run has them on (docs/impl_rs232_terminal.md § 7.1). */
+  readonly devicePins: DeviceRequest;
 }
 
 type Checked =
@@ -162,10 +165,10 @@ function boardPlan(build: Build, ports: readonly Port[], messages: readonly stri
   return { mode: 'board', dir: build.dir, runTarget: SIMULATION_FILE_NAME, timing, pacing: PACING, messages };
 }
 
-const DIRECTIONS: Readonly<Record<Port['direction'], UartPortCandidate['direction']>> = { input: 'in', output: 'out', inout: 'inout' };
+const DIRECTIONS: Readonly<Record<Port['direction'], PortCandidate['direction']>> = { input: 'in', output: 'out', inout: 'inout' };
 
-/** The top's ports as the terminal's pins are matched against them; Icarus gives no location. */
-function uartCandidates(ports: readonly Port[]): UartPortCandidate[] {
+/** The top's ports as the devices' pins are matched against them; Icarus gives no location. */
+function pinCandidates(ports: readonly Port[]): PortCandidate[] {
   return ports.map(({ name, direction, width }) => ({ name, direction: DIRECTIONS[direction], width, logicType: true }));
 }
 
@@ -175,22 +178,32 @@ function uartCandidates(ports: readonly Port[]): UartPortCandidate[] {
  * second root – unless the student's code dumps a waveform itself.
  */
 async function prepareBatch(build: Build, ports: readonly Port[], recording: Recording | undefined): Promise<PrepareResult> {
-  const compiled = await compileVerilog(build.tools, compileRequest(build, build.top, helperExtras(build, recording)));
+  const compiled = await compileVerilog(build.tools, compileRequest(build, build.top, helperExtras(build, build.top, recording)));
   if (!compiled.ok) return failure(compiled.failure.stage, compiled.failure.text);
   // A top with ports of its own but none of the board's is told why it is not a board design.
   const hint = ports.length > 0 ? [standaloneHint(build.top, build.board), ...misspelledPortHints(onBoard(build, ports, new Set()))] : [];
-  const note = recording?.note === undefined ? [] : [recording.note];
-  return { ok: true, plan: batchPlan(build, [...build.notes, ...hint, ...compiled.messages, ...note], recording?.wave) };
+  return { ok: true, plan: batchPlan(build, [...build.notes, ...hint, ...compiled.messages, ...noteOf(recording)], recording?.wave) };
+}
+
+const noteOf = (recording: Recording | undefined): string[] => (recording?.note === undefined ? [] : [recording.note]);
+
+/** A testbench whose only ports are the SPI memory's wires: HDLBoard's own module around it has the memory. */
+async function prepareSpiBench(build: Build, spi: SpiPinNames, recording: Recording | undefined): Promise<PrepareResult> {
+  writeFileSync(join(build.dir, SPI_BENCH_FILE_NAME), spiBenchText(build.top, spi));
+  const { files = [], roots } = helperExtras(build, `${SPI_BENCH_UNIT}.${build.top}`, recording);
+  const compiled = await compileVerilog(build.tools, compileRequest(build, SPI_BENCH_UNIT, { files: [SPI_BENCH_FILE_NAME, ...files], roots }));
+  if (!compiled.ok) return failure(compiled.failure.stage, compiled.failure.text);
+  return { ok: true, plan: withDevices(batchPlan(build, [...build.notes, ...compiled.messages, ...noteOf(recording)], recording?.wave), { spi }) };
 }
 
 /** The top module as the hints about its ports read it. */
 const onBoard = (build: Build, ports: readonly Port[], connected: ReadonlySet<string>): TopOnBoard =>
   ({ ports, board: build.board, connected, file: build.topFile, module: build.top });
 
-/** Writes the helper module when the recording needs it, and names it for the compile. */
-function helperExtras(build: Build, recording: Recording | undefined): Extras {
+/** Writes the helper module, which records `root`, when the recording needs it, and names it for the compile. */
+function helperExtras(build: Build, root: string, recording: Recording | undefined): Extras {
   if (!recording?.helper) return {};
-  writeFileSync(join(build.dir, WAVE_MODULE_FILE_NAME), waveModuleSource(build.top));
+  writeFileSync(join(build.dir, WAVE_MODULE_FILE_NAME), waveModuleSource(root));
   return { files: [WAVE_MODULE_FILE_NAME], roots: [WAVE_MODULE_NAME] };
 }
 
@@ -207,18 +220,17 @@ function declaredPort({ name, direction, width }: Port): DeclaredPort {
 async function prepareBoard(build: Build, ports: readonly Port[]): Promise<PrepareResult> {
   // A board port of another width is said plainly; Icarus connects the low bits and runs it.
   const widthNotes = shapeNotes(checkBoardPortShapes(ports.map(declaredPort), build.board, 'verilog'));
-  // The RS232 terminal's pins, connected to its models in the wrapper.
-  const resolved = build.uart === undefined ? undefined : resolveUartPins(build.uart, { name: build.top, language: 'verilog', ports: uartCandidates(ports) });
-  if (resolved !== undefined && !resolved.ok) return failure('elaborate', resolved.text);
-  const uart = resolved?.connection;
-  const design = { top: build.top, spellings: boardPortSpellings(ports, build.board), uart };
+  // The devices' pins, connected to their models in the wrapper.
+  const resolved = resolveDevices(build.devicePins, { name: build.top, language: 'verilog', ports: pinCandidates(ports) });
+  if (!resolved.ok) return failure('elaborate', resolved.text);
+  const { devices } = resolved;
+  const design = { top: build.top, spellings: boardPortSpellings(ports, build.board), uart: devices.uart, spi: spiConnection(devices.spi) };
   writeFileSync(join(build.dir, TESTBENCH_FILE_NAME), buildBoardTestbench(design, build.board));
   const compiled = await compileVerilog(build.tools, compileRequest(build, TESTBENCH_MODULE_NAME, { files: [TESTBENCH_FILE_NAME] }));
   if (compiled.ok) {
-    const connected = new Set<string>(Object.values(uart ?? {}).filter((name) => typeof name === 'string'));
-    const hints = boardRunPortHints(onBoard(build, ports, connected));
+    const hints = boardRunPortHints(onBoard(build, ports, new Set(devicePorts(devices))));
     const messages = [...build.notes, ...widthNotes, ...hints, ...compiled.messages];
-    return { ok: true, plan: withUartModels(boardPlan(build, ports, messages), uart) };
+    return { ok: true, plan: withDevices(boardPlan(build, ports, messages), devices) };
   }
   const { stage, text } = compiled.failure;
   return stage === 'analyze' ? failure('internal', `Internal testbench build error:\n${text}`) : failure(stage, text);
@@ -237,7 +249,7 @@ async function versionNotes(tools: ToolPaths, dir: string): Promise<string[]> {
 }
 
 async function prepare(request: PrepareRequest): Promise<PrepareResult> {
-  const { dir, files, topFile, runTarget, wave, board, compilerOptions = DEFAULT_COMPILER_OPTIONS, signal, uart } = request;
+  const { dir, files, topFile, runTarget, wave, board, compilerOptions = DEFAULT_COMPILER_OPTIONS, signal, uart, spi } = request;
   const checked = checkProject(files, topFile, runTarget);
   if (!checked.ok) return failure(checked.stage, checked.text);
   writeProject(dir, files);
@@ -250,11 +262,18 @@ async function prepare(request: PrepareRequest): Promise<PrepareResult> {
   if (includeLoop !== undefined) return failure('analyze', describeIncludeLoop(includeLoop));
   const notes = [...(await versionNotes(tools, dir)), ...sameNameNotes(sameNamed)];
   const optionFlags = iverilogFlags(compilerOptions.iverilog);
-  const build: Build = { tools, dir, topFile: checked.topFile, top: checked.top, sources, notes, board, optionFlags, signal, uart };
+  const build: Build = { tools, dir, topFile: checked.topFile, top: checked.top, sources, notes, board, optionFlags, signal, devicePins: { uart, spi } };
   const ports = await readTopPorts(tools, compileRequest(build, build.top));
   if (!ports.ok) return failure(ports.failure.stage, explainMissingInclude(ports.failure.text, files));
   if (isBoardDesign(ports.ports, board)) return prepareBoard(build, ports.ports);
-  return prepareBatch(build, ports.ports, wave === undefined ? undefined : planWave(compiledFiles(files, checked.sources, sources)));
+  return prepareTestbench(build, ports.ports, wave === undefined ? undefined : planWave(compiledFiles(files, checked.sources, sources)));
+}
+
+/** A testbench by itself, or with the SPI memory on its ports. */
+async function prepareTestbench(build: Build, ports: readonly Port[], recording: Recording | undefined): Promise<PrepareResult> {
+  const bench = resolveSpiBench(build.devicePins.spi, { name: build.top, language: 'verilog', ports: pinCandidates(ports) });
+  if (!bench.ok) return failure('elaborate', bench.text);
+  return bench.pins === undefined ? prepareBatch(build, ports, recording) : prepareSpiBench(build, bench.pins, recording);
 }
 
 /** The helper module reads its file name from a plusarg; a student's own dump names its file itself. */
@@ -266,8 +285,9 @@ export const verilogEngine: SimEngine = {
   language: 'verilog',
   prepare,
   startBoardRun: (plan, files) => startVerilogBoardRun(getToolPaths(), { dir: plan.dir, files, timing: plan.timing, uart: plan.uart }),
-  startBatchRun: (plan, { onOutput, timeoutMs, waveFile }) => {
-    const plusargs = usesHelper(plan.wave) && waveFile !== undefined ? [wavePlusarg(waveFile)] : [];
-    return startVerilogBatchRun(getToolPaths(), { dir: plan.dir, timeoutMs, plusargs }, onOutput);
+  startBatchRun: (plan, { onOutput, timeoutMs, waveFile, spi }) => {
+    const waveArgs = usesHelper(plan.wave) && waveFile !== undefined ? [wavePlusarg(waveFile)] : [];
+    const spiArgs = spi === undefined ? [] : [...spiPlusargs({ spi }), SPI_FLUSH_COMMANDS_PLUSARG];
+    return startVerilogBatchRun(getToolPaths(), { dir: plan.dir, timeoutMs, plusargs: [...waveArgs, ...spiArgs] }, onOutput);
   },
 };

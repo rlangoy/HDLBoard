@@ -29,6 +29,16 @@ export function DeleteIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** A memory chip with its legs to the sides: the SPI memory. */
+export function MemoryChipIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <rect x="7" y="4" width="10" height="16" rx="1.5" />
+      <path d="M7 8H3M7 12H3M7 16H3M21 8h-4M21 12h-4M21 16h-4" />
+    </svg>
+  );
+}
+
 export function DownloadIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 -960 960 960" width="24" fill="currentColor" {...props}>

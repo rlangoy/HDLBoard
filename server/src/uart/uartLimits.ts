@@ -22,9 +22,6 @@ export const UART_LOG_READ_BYTES = 65_536;
 /** Log bytes read at a run's end (§ 6.3): far inside the outgoing socket cap. */
 export const UART_FINAL_READ_BYTES = 262_144;
 
-/** No valid log line is this long; an unfinished one that is gets dropped (§ 3). */
-export const MAX_UART_LOG_LINE = 64;
-
 /** The acknowledgement file is one number; more than this is not one. */
 export const UART_ACK_READ_BYTES = 32;
 

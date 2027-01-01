@@ -1,0 +1,121 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Copyright (C) 2026 Rune Langøy */
+
+/* The SPI Memory card (docs/impl_spi_memory.md § 3). The status row is the RS232 terminal's
+   (pb-uart__*, UartTerminal.css) and the bytes are the HEX editor's grid (HexEditor.css). */
+
+/* The expanded card only: the collapsed button has the pb-spi class too. */
+.pb-spi.pb-io-panel {
+  /* Eight bytes to a row with their characters, without scrolling sideways. */
+  min-width: calc(var(--pb-unit) * 17);
+}
+
+.pb-board > .pb-spi.pb-io-panel {
+  justify-self: stretch;
+}
+
+/* The HEX editor's grid takes its font from the editor around it, which is not here. */
+.pb-spi {
+  --wb-code-font: var(--pb-font-mono);
+}
+
+/* As the terminal's: what the card says must not widen its board column. */
+.pb-spi .pb-panel__body {
+  contain: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--pb-unit) * 0.3);
+  padding: calc(var(--pb-unit) * 0.4) var(--pb-card-pad) calc(var(--pb-unit) * 0.4);
+  font-size: calc(var(--pb-unit) * 0.5);
+  color: var(--pb-uart-text);
+}
+
+.pb-spi__last,
+.pb-spi__hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pb-spi__last output {
+  font-weight: 600;
+}
+
+/* The heading and eight rows of HexGrid's 24 pixels; the rest is scrolled to. */
+.pb-spi__bytes {
+  display: flex;
+  height: 218px;
+  border: 1px solid var(--pb-uart-pane-border);
+  border-radius: calc(var(--pb-unit) * 0.2);
+  overflow: hidden;
+  background: var(--pb-uart-pane-bg);
+}
+
+.pb-spi .wb-hexgrid {
+  min-width: 0;
+  font-size: 16px;
+}
+
+.pb-spi .wb-hexgrid:not(.is-wide) {
+  --wb-hex-margin: 12px;
+  --wb-hex-address-w: 54px;
+  --wb-hex-byte-w: 36px;
+  --wb-hex-character-w: 12px;
+}
+
+.pb-spi .wb-hexgrid__row.is-header {
+  background: var(--pb-uart-pane-head-bg);
+  color: var(--pb-uart-pane-head-fg);
+}
+
+/* Changed by the design since Start. :where adds no weight, so a selection keeps its colour. */
+:where(.pb-spi) .is-marked,
+.pb-spi .wb-hexgrid .is-marked.is-cursor {
+  background: var(--pb-spi-marked-bg);
+  font-weight: 700;
+}
+
+.pb-spi .pb-spi__address {
+  padding: 0;
+  border-top: 0;
+  background: none;
+  color: inherit;
+}
+
+.pb-spi .pb-spi__address,
+.pb-spi .pb-spi__address input {
+  font-size: 14px;
+}
+
+.pb-spi__clear {
+  padding: 4px 10px;
+  border: 1px solid var(--pb-uart-control-border);
+  border-radius: calc(var(--pb-unit) * 0.2);
+  background: var(--pb-uart-control-bg);
+  color: var(--pb-uart-control-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pb-spi__clear:focus-visible {
+  outline: 2px solid var(--pb-focus);
+  outline-offset: 1px;
+}
+
+.pb-spi__clear:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* Always there, empty or not, so a hint never moves the cards below. */
+.pb-spi__hint {
+  min-height: 1.4em;
+  margin: 0;
+  line-height: 1.4;
+  color: var(--pb-uart-muted);
+}
+
+.pb-spi__hint.is-warning {
+  color: var(--pb-uart-warn);
+  font-weight: 600;
+}

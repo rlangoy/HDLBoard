@@ -40,6 +40,8 @@ export interface FailedRun {
   /** A board run's input log and heartbeat, relative to `plan.dir`. */
   readonly inputLog?: string;
   readonly heartbeat?: string;
+  /** The bytes its SPI memory started with, when it had one: the replay's start with them too. */
+  readonly spiSeed?: string;
   /** The run got RS232 bytes, whose timing is not logged (D7). */
   readonly hadUartInput: boolean;
 }
@@ -76,11 +78,11 @@ function heartbeatMsOf(text: string | undefined): number {
  * What the replay of `run` needs; undefined for a board run whose input log cannot be
  * read, as its replay would not get the run's inputs. An empty log is replayed as one: no input.
  */
-export function stoppedRunOf({ engine, plan, inputLog, heartbeat }: FailedRun, report: SimulatorReport): StoppedRun | undefined {
-  if (plan.mode !== 'board') return { engine, plan, report };
+export function stoppedRunOf({ engine, plan, inputLog, heartbeat, spiSeed }: FailedRun, report: SimulatorReport): StoppedRun | undefined {
+  if (plan.mode !== 'board') return { engine, plan, report, spiSeed };
   const log = readText(plan.dir, inputLog);
   if (log === undefined) return undefined;
-  return { engine, plan, report, inputLog, heartbeatMs: heartbeatMsOf(readText(plan.dir, heartbeat)), lastInputFs: lastInputFs(log) };
+  return { engine, plan, report, inputLog, spiSeed, heartbeatMs: heartbeatMsOf(readText(plan.dir, heartbeat)), lastInputFs: lastInputFs(log) };
 }
 
 export class SessionValues {

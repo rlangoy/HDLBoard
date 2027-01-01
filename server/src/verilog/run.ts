@@ -66,6 +66,14 @@ export function uartPlusargs({ files, uart }: Pick<BoardRunRequest, 'files' | 'u
   ];
 }
 
+/** The SPI memory's files, when the run has one (docs/impl_spi_memory.md § 2). */
+export function spiPlusargs({ spi }: Pick<BoardFiles, 'spi'>): string[] {
+  return spi === undefined ? [] : [`+spi_seed_file=${spi.seed}`, `+spi_log_file=${spi.log}`, `+spi_state_file=${spi.state}`];
+}
+
+/** A testbench may end at any moment: its memory writes its files after each command. */
+export const SPI_FLUSH_COMMANDS_PLUSARG = '+spi_flush_commands';
+
 export function batchRunArguments(tools: ToolPaths, plusargs: readonly string[] = []): string[] {
   return [...runtimeFlags(tools), ...NON_INTERACTIVE_UNBUFFERED, SIMULATION_FILE_NAME, ...plusargs];
 }
@@ -76,7 +84,7 @@ export function batchRunArguments(tools: ToolPaths, plusargs: readonly string[] 
  * `$finish`, which the handle reports through `onExit`.
  */
 export function startVerilogBoardRun(tools: ToolPaths, request: BoardRunRequest): RunHandle {
-  const args = [...boardRunArguments(tools, request.files, request.timing), ...uartPlusargs(request)];
+  const args = [...boardRunArguments(tools, request.files, request.timing), ...uartPlusargs(request), ...spiPlusargs(request.files)];
   return createRunHandle(spawn(tools.vvp, args, { cwd: request.dir, env: childEnv() }));
 }
 

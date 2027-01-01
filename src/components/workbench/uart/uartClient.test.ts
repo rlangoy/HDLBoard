@@ -5,37 +5,9 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { DEFAULT_BOARD } from '../../../boards/boardCatalog';
+import { FakeSocket } from '../fakeSocket.testSupport';
 import type { VhdlFile } from '../files';
 import { HdlClient, parseUartPins, type UartClientHandlers, type UartRunSettings } from '../hdlClient';
-
-/** Just enough of a WebSocket to see what the client sends and hand it what the server says. */
-class FakeSocket {
-  static readonly CONNECTING = 0;
-  static readonly OPEN = 1;
-  static last: FakeSocket | undefined;
-  readyState = FakeSocket.OPEN;
-  readonly sent: string[] = [];
-  onopen: (() => void) | null = null;
-  onmessage: ((event: { data: unknown }) => void) | null = null;
-  onclose: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-
-  constructor(readonly url: string) {
-    FakeSocket.last = this;
-  }
-
-  send(text: string): void {
-    this.sent.push(text);
-  }
-
-  addEventListener(): void {}
-
-  close(): void {}
-
-  receive(text: string): void {
-    this.onmessage?.({ data: text });
-  }
-}
 
 const FILES: VhdlFile[] = [{ id: 'top', name: 'top.vhd', folder: 'vhdl', content: '' }];
 const ON: UartRunSettings = { enabled: true, pins: { rx: 'UART_RXD', tx: 'UART_TXD' } };

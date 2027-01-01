@@ -6,10 +6,10 @@
 import type { BoardPanel } from '../../project/types';
 import type { BoardLayout } from './boardLayoutPreference';
 
-/** Outputs on top, inputs underneath, read row by row in two columns; the RS232 terminal last. */
-const TWO_COLUMN_ORDER: readonly BoardPanel[] = ['leds', 'sevenSegment', 'switches', 'pushbuttons', 'uart'];
-/** Each bank next to its sibling: LEDs above switches, then the displays and the buttons, then the terminal. */
-const SINGLE_COLUMN_ORDER: readonly BoardPanel[] = ['leds', 'switches', 'sevenSegment', 'pushbuttons', 'uart'];
+/** Outputs on top, inputs underneath, read row by row in two columns; the RS232 terminal and the SPI memory last. */
+const TWO_COLUMN_ORDER: readonly BoardPanel[] = ['leds', 'sevenSegment', 'switches', 'pushbuttons', 'uart', 'spi'];
+/** Each bank next to its sibling: LEDs above switches, then the displays and the buttons, then the terminal and the memory. */
+const SINGLE_COLUMN_ORDER: readonly BoardPanel[] = ['leds', 'switches', 'sevenSegment', 'pushbuttons', 'uart', 'spi'];
 
 /** The panels in the order they are drawn: the saved order, else the layout's own. */
 export function arrangedPanels(saved: readonly BoardPanel[] | undefined, layout: BoardLayout): readonly BoardPanel[] {
@@ -31,6 +31,7 @@ const PANEL_CLASSES: readonly (readonly [string, BoardPanel])[] = [
   ['pb-pushbuttons', 'pushbuttons'],
   ['pb-reset', 'pushbuttons'],
   ['pb-uart', 'uart'],
+  ['pb-spi', 'spi'],
 ];
 
 /** The panel a board cell (a direct child of the board) shows, if any. */

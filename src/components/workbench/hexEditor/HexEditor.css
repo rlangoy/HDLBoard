@@ -97,9 +97,16 @@
   font-size: 11px;
 }
 
-@container wb-hexhead (max-width: 560px) {
-  .wb-hexhead .wb-hexhead__label,
+/* Export, whose icon says enough, gives up its label first. */
+@container wb-hexhead (max-width: 720px) {
+  .wb-hexhead .wb-hexmenu:not(.is-primary) .wb-hexhead__label,
   .wb-hexhead__summary {
+    display: none;
+  }
+}
+
+@container wb-hexhead (max-width: 500px) {
+  .wb-hexhead .wb-hexhead__label {
     display: none;
   }
 }

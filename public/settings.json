@@ -3,6 +3,7 @@
   "bouncyButtons": true,
   "designCheck": "synthesis",
   "rs232Terminal": false,
+  "spiMemory": false,
   "synthesisToolCheck": false,
   "topFileHint": true
 }

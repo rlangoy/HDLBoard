@@ -5,7 +5,7 @@ import type { CSSProperties, HTMLAttributes, ReactNode } from 'react';
 import './tokens.css';
 import './panel.css';
 
-export type Accent = 'switches' | 'leds' | 'hex' | 'keys' | 'uart';
+export type Accent = 'switches' | 'leds' | 'hex' | 'keys' | 'uart' | 'spi';
 
 export const toLength = (v: number | string): string =>
   typeof v === 'number' ? `${v}px` : v;
