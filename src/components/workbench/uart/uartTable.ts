@@ -55,7 +55,7 @@ export interface ByteSelection {
   readonly side: 'hex' | 'ascii';
 }
 
-export const formatAddress = (address: number): string => address.toString(HEX_RADIX).toUpperCase().padStart(ADDRESS_DIGITS, '0');
+export const formatAddress = (address: number, digits = ADDRESS_DIGITS): string => address.toString(HEX_RADIX).toUpperCase().padStart(digits, '0');
 
 export const isPrintable = (value: number): boolean => value >= FIRST_PRINTABLE && value <= LAST_PRINTABLE;
 

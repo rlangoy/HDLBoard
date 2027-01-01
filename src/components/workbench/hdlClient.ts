@@ -23,6 +23,7 @@ import type { CompilerOptions } from '../../project/types';
 import { BOARD_TEXT } from './boardText';
 import type { TimedStim } from './bouncyButtons';
 import { WaveRunNumbers } from './waveRunNumbers';
+import { parseSpiBytes, parseSpiPins, parseSpiState, spiFrame, type SpiClientHandlers, type SpiRunSettings } from './spi/spiFrames';
 import { decodeUartItems, type UartItem } from './uart/uartItems';
 import { parseStoppedValues, type StoppedValues } from './stoppedValues/stoppedValues';
 
@@ -44,7 +45,8 @@ function stimStepText({ bits, holdNs }: TimedStim): string {
 // the error) or `VALUES-NONE` (docs/impl_values_at_error.md § 4.6).
 // 11: `WAVE-LIMIT <bytes>` before RUN – the desktop's waveform limit – and the run's limit
 // in `WAVE-READY` (docs/impl_wave_limit_slider.md).
-const PROTOCOL_VERSION = '11';
+// 12: the SPI memory — `SPI` before RUN; `SPI-PINS`, `SPI-DATA` and `SPI-STATE` back (docs/impl_spi_memory.md § 4).
+const PROTOCOL_VERSION = '12';
 /**
  * The `ERROR` stage of a full server (server/src/sessionLimit.ts): this connection was
  * refused, or closed to make room for another student. The server closes the socket next.
@@ -74,6 +76,8 @@ const SYNTH_PROTOCOL = 8;
 const UART_PROTOCOL = 9;
 /** The first protocol that takes WAVE-LIMIT; an older backend records with its own limit. */
 const WAVE_LIMIT_PROTOCOL = 11;
+/** The first protocol with the SPI memory; an older backend gets no SPI frame. */
+const SPI_PROTOCOL = 12;
 /** How much of a malformed terminal frame the developer console shows. */
 const MALFORMED_PREVIEW_CHARS = 80;
 
@@ -190,6 +194,8 @@ export interface RunSettings {
   readonly compilerOptions?: CompilerOptions;
   /** The RS232 terminal (UART); omitted, no UART frame — an older page's behaviour. */
   readonly uart?: UartRunSettings;
+  /** The SPI memory (SPI); omitted, no SPI frame. */
+  readonly spi?: SpiRunSettings;
 }
 
 export interface HdlClientHandlers {
@@ -216,6 +222,7 @@ export interface HdlClientHandlers {
   wave?: WaveClientHandlers;
   /** The RS232 terminal's frames (docs/impl_rs232_terminal.md § 6.2); omitted, they are ignored. */
   uart?: UartClientHandlers;
+  spi?: SpiClientHandlers;
 }
 
 /** `WAVE-READY <run> <format> <bytes> <status> [<endFs|-> [<limit>]]`: a run wrote a waveform. */
@@ -437,6 +444,11 @@ export class HdlClient {
       case 'UART-REFUSED':
       case 'UART-RECV':
         this.handleUartFrame(verb, inline);
+        break;
+      case 'SPI-PINS':
+      case 'SPI-DATA':
+      case 'SPI-STATE':
+        this.handleSpiFrame(verb, inline);
         break;
       case 'VALUES-PENDING':
         this.awaitValues();
@@ -702,6 +714,25 @@ export class HdlClient {
     else if (verb === 'UART-REFUSED' && UART_REFUSALS.includes(second)) uart.onRefused(Number(idText), second as UartRefusal);
   }
 
+  /** The SPI memory's frames; a malformed one is dropped. */
+  private handleSpiFrame(verb: 'SPI-PINS' | 'SPI-DATA' | 'SPI-STATE', inline: string): void {
+    const spi = this.handlers.spi;
+    if (spi === undefined) return;
+    const pins = verb === 'SPI-PINS' ? parseSpiPins(inline) : undefined;
+    const bytes = verb === 'SPI-DATA' ? parseSpiBytes(inline) : undefined;
+    const state = verb === 'SPI-STATE' ? parseSpiState(inline) : undefined;
+    if (pins !== undefined) spi.onPins(pins);
+    else if (bytes !== undefined) spi.onBytes(bytes);
+    else if (state !== undefined) spi.onState(state);
+    else console.warn(`HdlClient: dropped a malformed ${verb}: ${JSON.stringify(inline.slice(0, MALFORMED_PREVIEW_CHARS))}`);
+  }
+
+  /** Sends the run's SPI memory (`SPI`), or tells the page this backend has none. */
+  private sendSpiSettings(ws: WebSocket, spi: SpiRunSettings): void {
+    if (this.backendSpeaks(SPI_PROTOCOL)) ws.send(spiFrame(spi));
+    else if (spi.enabled) this.handlers.spi?.onUnsupported();
+  }
+
   /** Sends the run's terminal settings (`UART`), or tells the page this backend has no terminal. */
   private sendUartSettings(ws: WebSocket, uart: UartRunSettings): void {
     if (this.backendSpeaks(UART_PROTOCOL)) ws.send(uartFrame(uart));
@@ -725,7 +756,7 @@ export class HdlClient {
    * `findTopEntity`. `settings` go in the WAVE, BOARD, OPTIONS and SYNTH-CHECK frames just before the RUN.
    */
   run(files: VhdlFile[], topFileName: string | undefined, runTarget: string | null, settings: RunSettings): void {
-    const { recordWave, waveLimitBytes, board, compilerOptions, synthCheck, uart } = settings;
+    const { recordWave, waveLimitBytes, board, compilerOptions, synthCheck, uart, spi } = settings;
     // The last run's waveform goes when this run starts (W10), on the server too.
     this.waveOffered = false;
     // This run uses the socket, and the last run's check and values will never be answered.
@@ -753,6 +784,7 @@ export class HdlClient {
       if (optionsFrame !== undefined) ws.send(optionsFrame);
       // UART too, always when known: a run with the terminal off must not keep the last run's (§ 6.1).
       if (uart !== undefined) this.sendUartSettings(ws, uart);
+      if (spi !== undefined) this.sendSpiSettings(ws, spi);
       // SYNTH-CHECK last: it holds for the RUN right after it (docs/impl_sim_only_warnings.md § 7).
       if (synthCheck !== undefined) this.sendSynthCheck(ws, synthCheck);
       ws.send(`${head}\n${body}`);

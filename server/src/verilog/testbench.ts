@@ -26,6 +26,8 @@ import {
   verilogActual,
 } from './boardText.js';
 import type { UartConnection } from '../engines/uartPins.js';
+import type { SpiPinNames } from '../spi/spiFrame.js';
+import { spiConnections, spiDeclarations, spiProcesses } from './spiText.js';
 import { uartConnections, uartDeclarations, uartProcesses } from './uartText.js';
 
 /** `lower-case board name -> the spelling the design declared`, from `boardPortSpellings`. */
@@ -206,32 +208,35 @@ function clockProcesses(spellings: Spellings, board: BoardIo): string {
 
 /**
  * The design a wrapper is for: its top module, the board ports it declares (from
- * `boardPortSpellings`), and the ports the RS232 terminal connects to, if any
- * (docs/impl_rs232_terminal.md § 5.2).
+ * `boardPortSpellings`), and the ports the RS232 terminal and the SPI memory connect to, if
+ * any (docs/impl_rs232_terminal.md § 5.2, docs/impl_spi_memory.md § 5).
  */
 export interface WrapperDesign {
   readonly top: string;
   readonly spellings: Spellings;
   readonly uart?: UartConnection;
+  readonly spi?: SpiPinNames;
 }
 
 /**
- * The complete `hdl_board_tb` module for `design` on `board`. Without the terminal it is
- * exactly the module it was before the terminal.
+ * The complete `hdl_board_tb` module for `design` on `board`. Without the terminal and
+ * the memory it is exactly the module it was before them.
  */
-export function buildBoardTestbench({ top, spellings, uart }: WrapperDesign, board: BoardIo): string {
+export function buildBoardTestbench({ top, spellings, uart, spi }: WrapperDesign, board: BoardIo): string {
   const sections = [
     TIMESCALE,
     declarations(board, TESTBENCH_MODULE_NAME),
     uartDeclarations(uart),
+    spiDeclarations(spi),
     tieOffSection(spellings, board),
-    instanceLine(top, [...boardConnections(spellings, board), ...uartConnections(uart)]),
+    instanceLine(top, [...boardConnections(spellings, board), ...uartConnections(uart), ...spiConnections(spi)]),
     decoderSection(board),
     clockProcesses(spellings, board),
     RUNTIME_SETTINGS,
     PACING,
     boardIo(board),
     uartProcesses(uart),
+    spiProcesses(spi),
   ];
   return `${sections.filter((section) => section !== '').join('\n\n')}\nendmodule\n`;
 }

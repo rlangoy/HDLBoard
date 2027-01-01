@@ -59,7 +59,7 @@ const moveOf = ({ shiftKey }: KeyboardEvent | PointerEvent) => (shiftKey ? exten
 function typeKey(editing: HexEditing, key: string): boolean {
   if (editing.column === 'ascii' && isCharacter(key)) editing.typeText(key);
   else if (isHexDigit(key)) editing.typeDigit(key);
-  else if (isWrongCharacter(key)) editing.say(`“${key}” is not a hex digit. Use 0-9 and A-F, or click in the ASCII column to type text.`);
+  else if (isWrongCharacter(key)) editing.typeWrong(key);
   else return false;
   return true;
 }

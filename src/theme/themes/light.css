@@ -723,7 +723,8 @@
   --pb-accent-title: #1e40af;
 }
 
-.pb-ui.pb-accent-uart {
+.pb-ui.pb-accent-uart,
+.pb-ui.pb-accent-spi {
   /* RS232 Serial (docs/impl_rs232_terminal.md § 4.2), the owner's proposal: a mint frame, blue controls. */
   --pb-accent-head: #e3f3f0;
   --pb-accent-border: #c2e2db;
@@ -756,6 +757,16 @@
   --pb-uart-row-bg: #f1f6fb;
   --pb-uart-ok: #15803d;
   --pb-uart-warn: #8a5300;
+}
+
+.pb-ui.pb-accent-spi {
+  /* SPI Memory (docs/impl_spi_memory.md § 3): a violet frame around the terminal's controls. */
+  --pb-accent-head: #ece9fa;
+  --pb-accent-border: #d4cdf0;
+  --pb-accent-title: #47378f;
+  --pb-collapsed-bg: #f5f3fd;
+  --pb-collapsed-hover: #e6e1f8;
+  --pb-spi-marked-bg: #d9f2e3;
 }
 
 .pb-led--green {

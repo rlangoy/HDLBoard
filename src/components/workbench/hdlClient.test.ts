@@ -749,7 +749,7 @@ describe('the values at a runtime error (protocol 10)', () => {
     FakeSocket.initialState = FakeSocket.CONNECTING;
     new HdlClient('ws://test', recordingHandlers()).run(PROJECT, 'top.vhd', null, { recordWave: false, board: DEFAULT_BOARD.ports });
     FakeSocket.last?.open();
-    expect(FakeSocket.last?.sent[0]).toBe('HELLO 11');
+    expect(FakeSocket.last?.sent[0]).toBe('HELLO 12');
   });
 
   test('keeps the stopped run\'s socket open until they come, hands them on, then closes it', () => {

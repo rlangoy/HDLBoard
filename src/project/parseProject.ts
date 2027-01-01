@@ -9,6 +9,7 @@ import {
   SUPPORTED_PROJECT_VERSIONS,
   VERSION_1_BOARD_ID,
   type Diagnostic,
+  type DisplaySettings,
   type HdlBoardProject,
   type ProjectFileEntry,
   type SkippedEntry,
@@ -167,6 +168,9 @@ function entryLabel(rawEntry: unknown, index: number): string {
   return `entry #${index + 1}`;
 }
 
+/** With the SPI memory last, wherever an edit or an undo put it: the text then tells whether anything changed. */
+const serializableDisplaySettings = ({ spiMemory, ...others }: DisplaySettings): DisplaySettings => ({ ...others, ...(spiMemory ? { spiMemory } : {}) });
+
 /** Serializes a project the way it is written to disk: always as the current version, with the board's id. */
 export function serializeProject(project: HdlBoardProject): string {
   const ordered: HdlBoardProject = {
@@ -179,7 +183,7 @@ export function serializeProject(project: HdlBoardProject): string {
     ...(project.sourceDirectory !== undefined ? { sourceDirectory: project.sourceDirectory } : {}),
     files: project.files.map(({ name, url, description }) => ({ name, url, description })),
     ...(project.waveViews !== undefined ? { waveViews: serializableWaveViews(project.waveViews) } : {}),
-    ...(project.displaySettings !== undefined ? { displaySettings: project.displaySettings } : {}),
+    ...(project.displaySettings !== undefined ? { displaySettings: serializableDisplaySettings(project.displaySettings) } : {}),
     ...(project.compilerOptions !== undefined ? { compilerOptions: project.compilerOptions } : {}),
   };
   return `${JSON.stringify(ordered, null, 2)}\n`;

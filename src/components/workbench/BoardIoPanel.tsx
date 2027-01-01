@@ -36,6 +36,8 @@ export interface BoardIoPanelProps {
   onPanelOrderChange?: (order: BoardPanel[] | undefined) => void;
   /** The RS232 Serial card (uart/useUartTerminal.tsx); absent while Settings hides it. */
   uart?: ReactNode;
+  /** The SPI Memory card (spi/useSpiMemory.tsx); absent while Settings hides it. */
+  spi?: ReactNode;
 }
 
 /**
@@ -57,7 +59,7 @@ export function BoardIoPanel(props: BoardIoPanelProps) {
   );
 }
 
-function boardParts({ board, outputs, inputs, onInputsChange, displaySettings, onDisplaySettingsChange, onDisplayVisibilityChange, buttonBounce, onButtonBounceChange, uart }: BoardIoPanelProps): Record<BoardPanel, ReactNode> {
+function boardParts({ board, outputs, inputs, onInputsChange, displaySettings, onDisplaySettingsChange, onDisplayVisibilityChange, buttonBounce, onButtonBounceChange, uart, spi }: BoardIoPanelProps): Record<BoardPanel, ReactNode> {
   const { ports, labels } = board;
   return {
     leds: <GroupedIoPanel
@@ -79,6 +81,7 @@ function boardParts({ board, outputs, inputs, onInputsChange, displaySettings, o
     />,
     pushbuttons: <ButtonsPart board={board} inputs={inputs} onInputsChange={onInputsChange} buttonBounce={buttonBounce} onButtonBounceChange={onButtonBounceChange} />,
     uart,
+    spi,
   };
 }
 

@@ -84,6 +84,12 @@ assign LEDR[7:0] = program_mem[SW[7:0]];
 
 When you change a byte, just press Start again. When you change the **size**, copy the code again, because the size is written in it.
 
+## Put the bytes in the SPI memory
+
+**Fill SPI memory** copies the bytes into the [SPI Memory](spi_memory.md) panel on the board, from address `0000`. The rest of the memory becomes `00`. The panel is turned on if it was off.
+
+This is a **copy** too. When you change the file after that, HDLBoard says that your changes are not in the SPI memory yet, until you close or reload the page. Press **Fill SPI memory** again, and then Start. **Ctrl+Z** in the panel brings back the bytes it had, until a run changes the memory.
+
 ## On a real board
 
 Both ways are written to work in FPGA tools as well as in simulation, but HDLBoard's generated code has not been tested in Quartus or Vivado yet.
@@ -99,6 +105,7 @@ A VHDL function that opens and reads the `.hex` file itself works in simulation 
 |---|---|
 | *… reads "program.hex", which is not in the project* in the console | Add or upload the file. In the code, write only the file name, with no folder and spelled as in Files. |
 | *program_pkg.vhd is out of date* | Press **Update**, then Start. |
+| *Your changes are not in the SPI memory yet* | Press Stop, then **Fill SPI memory**, then Start. |
 | Text instead of a grid of bytes | The message above the text names the first line that is not a byte. Correct it there, or convert the file if it is Intel HEX. |
 | All values are `X` in Verilog | Check that the file was read, that it is RAW HEX, and that the address is known and inside the memory. Look for a message from `$readmemh` in the console. |
 

@@ -16,11 +16,17 @@ import { foreignBoardNames } from '../../boards/boardMatch';
 import { boardDesignPortNames, boardRunPortNames, portKeysOf } from '../../boards/boardPorts';
 import { encodeStim, type BoardInputs } from '../../boards/boardShape';
 import { loadBoardLayout, saveBoardLayout, subscribeBoardLayout, type BoardLayout } from './boardLayoutPreference';
-import { buttonBounce, defaultIoDisplaySettings, withDefaultUartPins, withPanelOrder, withUartSettings } from '../../project/displaySettings';
+import { buttonBounce, defaultIoDisplaySettings, withDefaultUartPins, withBytesInHex, withPanelOrder, withUartSettings } from '../../project/displaySettings';
+import { withDefaultSpiPins, withSpiSettings } from '../../project/spiMemorySettings';
 import { useUartOption } from './uart/useUartOption';
 import { useUartTerminal } from './uart/useUartTerminal';
 import { examplePinsHint, TERMINAL_TURNED_ON, USE_EXAMPLE_PINS } from './uart/uartTexts';
 import { DEFAULT_UART_PINS, samePins } from './uart/uartPinNames';
+import { DEFAULT_SPI_PINS, sameSpiPins } from './spi/spiPinNames';
+import { exampleSpiPinsHint, MEMORY_TURNED_ON, USE_EXAMPLE_SPI_PINS } from './spi/spiTexts';
+import { useSpiMemory } from './spi/useSpiMemory';
+import { useSpiFill } from './spi/useSpiFill';
+import { useSpiOption } from './spi/useSpiOption';
 import { bouncingStims, createButtonRandoms } from './bouncyButtons';
 import { useAppDefaults } from './useAppDefaults';
 import { useBouncyOption } from './useBouncyOption';
@@ -67,7 +73,7 @@ import { ABOUT_EVENT } from './project';
 import { FileExplorer } from './FileExplorer';
 import { ExamplesPane } from './ExamplesPane';
 import { PickerWaitNotice, usePickerWait } from './PickerWait';
-import { copyExample, hasExamples, starterFilesFor, type Example } from './examples';
+import { copyExample, hasExamples, HEX_BYTES_SHOWN, memoryFileOf, waveViewFor, starterFilesFor, type Example } from './examples';
 import { SidePanel } from './SidePanel';
 import { PaneDivider } from './PaneDivider';
 import { ActivityBar, ActivityBarRun, ActivityBarSeparator, ActivityBarShow } from './ActivityBar';
@@ -165,6 +171,7 @@ import {
   type LocalSourceFile,
   type ProjectSource,
   type ProjectSourceFile,
+  withFirstWaveView,
 } from './projectFile';
 import { fetchText } from '../../project/fetchText';
 import { parseGistRef, resolveProjectUrl } from '../../project/gistUrl';
@@ -399,6 +406,8 @@ export function Workbench() {
   const bouncyButtons = useBouncyOption(appDefaults);
   // Settings › Board & I/O › RS232 terminal: off until the student turns it on (docs/impl_rs232_terminal.md § 4.8).
   const rs232Terminal = useUartOption(appDefaults);
+  // Settings › Board & I/O › SPI memory: off too (docs/impl_spi_memory.md § 3).
+  const spiMemory = useSpiOption(appDefaults);
   const designCheckMode = useDesignCheckMode(appDefaults);
   // Settings › Simulation › Design check › Synthesis: the quick check alone, or GHDL's too at Start (VHDL).
   const synthesisToolCheck = useSynthesisToolCheck(appDefaults);
@@ -615,6 +624,29 @@ export function Workbench() {
     send: (run, id, bytes) => clientRef.current?.uartSend(run, id, bytes) ?? false,
   });
   const { clientHandlers: uartHandlers, runEnded: endRunUart } = uartTerminal;
+  // The SPI memory (docs/impl_spi_memory.md § 3), in the same way. A pin may not be the terminal's too.
+  const { rx: terminalRx, tx: terminalTx } = uartTerminal.pins;
+  const terminalPorts = useMemo(
+    () => new Set(rs232Terminal.value ? [terminalRx.toLowerCase(), terminalTx.toLowerCase()] : []),
+    [rs232Terminal.value, terminalRx, terminalTx],
+  );
+  const spiPanel = useSpiMemory({
+    enabled: spiMemory.value,
+    settings: project.displaySettings?.spiMemory,
+    changeSettings: (change) => setProject((current) => ({
+      ...current,
+      displaySettings: withSpiSettings(current.displaySettings, change(current.displaySettings?.spiMemory ?? {})),
+    })),
+    taken: { board: uartBoardPorts, terminal: terminalPorts },
+    status,
+    projectKey: projectGeneration,
+    isRunProject: () => runProjectGenerationRef.current === projectGenerationRef.current,
+  });
+  const { clientHandlers: spiHandlers, runEnded: endRunSpi } = spiPanel;
+  // Filling it from a memory file: the HEX editor's button, and an example that brings one.
+  const spiFill = useSpiFill({
+    memory: spiPanel, option: spiMemory, isStopped: status === 'stopped', projectKey: projectGeneration, files, log: logWithLink,
+  });
   // The synthesis check's answers reach the check of this render (the client's handlers are made once).
   const synthResultRef = useRef<(result: SynthResult) => void>(() => {});
   // The waveform viewer (docs/waveform_viewer_spec.md): recorded for testbench runs, fetched when opened.
@@ -696,6 +728,7 @@ export function Workbench() {
           blankBoard();
           endRunWaveform();
           endRunUart();
+          endRunSpi();
         },
         // A RESET or a download over the server's limits, a bad STIM: said, while the run goes on.
         onRefused: (text) => appendLog(withBoardName(text, activeBoardName.current), 'error'),
@@ -716,6 +749,7 @@ export function Workbench() {
           blankBoard();
           const guardLimit = endRunWaveform(reason);
           endRunUart();
+          endRunSpi();
           // Not for a run ended for an opened example, nor one of a project closed since.
           const sameProject = runProjectGenerationRef.current === projectGenerationRef.current;
           if (guardLimit !== undefined && !endedForExample && sameProject) raiseLimitRef.current(guardLimit);
@@ -725,6 +759,7 @@ export function Workbench() {
           setStatus('stopped');
           blankBoard();
           endRunUart();
+          endRunSpi();
         },
         onOldBackend: () => appendLog(BOARD_TEXT.oldBackend, 'error'),
         onSynthResult: (result) => synthResultRef.current(result),
@@ -733,10 +768,11 @@ export function Workbench() {
         },
         wave: waveHandlers,
         uart: uartHandlers,
+        spi: spiHandlers,
       });
     }
     return clientRef.current;
-  }, [appendLog, logWithLink, blankBoard, boardIo.stimBits, boardIo.showState, recordDiagnostics, recordErrorDiagnostics, revealFirstError, waveHandlers, endRunWaveform, boardStateSeen, uartHandlers, endRunUart]);
+  }, [appendLog, logWithLink, blankBoard, boardIo.stimBits, boardIo.showState, recordDiagnostics, recordErrorDiagnostics, revealFirstError, waveHandlers, endRunWaveform, boardStateSeen, uartHandlers, endRunUart, spiHandlers, endRunSpi]);
 
   useEffect(
     () => () => {
@@ -842,7 +878,7 @@ export function Workbench() {
   };
 
   // The project's own .zip (the Default project's too). An empty description is written as "Not set yet".
-  const handleDownloadAll = () => {
+  const downloadNow = () => {
     downloadOpenProject(withDescriptionForDownload(project), files);
     setProject(withSaved(project, files));
   };
@@ -895,6 +931,10 @@ export function Workbench() {
     for (const name of kept) appendLog(`${name} is already in your files - kept your copy, unchanged.`);
     for (const { name, reasons } of untranslated) appendLog(untranslatedLog(name, activeBoard, reasons), 'error');
     if (example.usesTerminal) prepareTerminalForExample();
+    if (example.usesSpiMemory) prepareMemoryForExample(example, memoryFileOf(example, [...filesRef.current, ...added]));
+    if (example.showsHexBytes) showHexBytes();
+    const waveView = waveViewFor(example);
+    if (waveView) setProject((current) => withFirstWaveView(current, waveView));
     setFiles((prev) => [...prev, ...added]);
     // Each copied file joins the project with what its example says it is for.
     setProject((p) => added.reduce((next, f) => withEntryEdited(next, f.name, { description: descriptions[f.name] ?? '' }), p));
@@ -915,6 +955,31 @@ export function Workbench() {
     // Applied to the project as it is when clicked: only the pins change.
     const useExamplePins = () => setProject((current) => ({ ...current, displaySettings: withDefaultUartPins(current.displaySettings) }));
     logWithLink(examplePinsHint(pins), { label: USE_EXAMPLE_PINS, onClick: useExamplePins });
+  };
+
+  // The same for an example that uses the SPI memory (docs/impl_spi_memory.md § 8).
+  const prepareMemoryForExample = (example: Example, memoryFile: VhdlFile | undefined) => {
+    if (!spiMemory.value) {
+      spiMemory.onChange(true);
+      appendLog(MEMORY_TURNED_ON);
+    }
+    // A testbench reads the bytes it was written for.
+    if (memoryFile) spiFill.fillForExample(memoryFile, { replacesBytes: example.role === 'testbench' });
+    const { pins } = spiPanel;
+    if (sameSpiPins(pins, DEFAULT_SPI_PINS)) return;
+    const useExamplePins = () => {
+      // The console may still show the line in the next project.
+      if (projectGeneration !== projectGenerationRef.current) return;
+      setProject((current) => ({ ...current, displaySettings: withDefaultSpiPins(current.displaySettings) }));
+    };
+    logWithLink(exampleSpiPinsHint(pins), { label: USE_EXAMPLE_SPI_PINS, onClick: useExamplePins });
+  };
+
+  // An example with a byte on the switches and the LEDs sets their panels as the ••• menus would: the student reads two hex digits.
+  const showHexBytes = () => {
+    const { leds, switches } = activeBoard.ports;
+    setProject((current) => ({ ...current, displaySettings: withBytesInHex(current.displaySettings, { leds: leds.count, switches: switches.count }) }));
+    appendLog(HEX_BYTES_SHOWN);
   };
 
   // A board of another shape has no examples: the Examples pane offers its generated
@@ -1452,7 +1517,7 @@ export function Workbench() {
    * another folder are moved; a file that is not the project's own is overwritten only
    * after asking.
    */
-  const handleSaveProject = async (): Promise<boolean> => {
+  const saveToComputerNow = async (): Promise<boolean> => {
     const savingProjectGeneration = projectGenerationRef.current;
     const projectIsCurrent = () => projectGenerationRef.current === savingProjectGeneration;
     const folderError = sourceDirectoryError(project.sourceDirectory);
@@ -1570,18 +1635,40 @@ export function Workbench() {
         : 'Download the project as a .zip';
 
   // Files keeps its files, in the Default project again.
-  const handleCloseProject = () => navigate(() => {
+  const closeProjectNow = () => navigate(() => {
     appendLog(`Closed project ${project.name}; Files keeps its files, in the ${DEFAULT_PROJECT_NAME} project.`);
     // The files keep what they were described as.
     const descriptions = Object.fromEntries(projectEntries(project, filesRef.current.map((f) => f.name)).map((row) => [nameKey(row.name), row.description]));
     // The files are in the closed project's names, so the Default project keeps its board.
     const closed = defaultProject(filesRef.current, project.board, descriptions, project.boardConfig);
-    // Changes not saved in the closed project are still not saved: the next open asks about them.
-    replaceProject(projectUnsaved ? { ...closed, savedText: project.savedText, savedFiles: project.savedFiles ?? {} } : closed);
+    // Changes not saved in the closed project are still there and not saved (the SPI memory's bytes
+    // are only here): the next open asks about them.
+    replaceProject(projectUnsaved ? { ...closed, displaySettings: project.displaySettings, savedText: project.savedText, savedFiles: project.savedFiles ?? {} } : closed);
     setOverlay(null);
     setEmptiedFolders([]);
     saveFolderRef.current = null;
   });
+
+  // Saving, downloading and closing take along what a run has written so far: done as of the render that has it.
+  const actionsNow = { saveToComputer: saveToComputerNow, saveToGitHub: gitHubProjects.save, download: downloadNow, close: closeProjectNow };
+  const projectNow = useRef(actionsNow);
+  projectNow.current = actionsNow;
+  const handleSaveProject = (): Promise<boolean> => {
+    spiPanel.saveRunSoFar();
+    return projectNow.current.saveToComputer();
+  };
+  const handleSaveToGitHub = (): Promise<boolean> => {
+    spiPanel.saveRunSoFar();
+    return projectNow.current.saveToGitHub();
+  };
+  const handleDownloadAll = () => {
+    spiPanel.saveRunSoFar();
+    projectNow.current.download();
+  };
+  const handleCloseProject = () => {
+    spiPanel.saveRunSoFar();
+    projectNow.current.close();
+  };
 
   const handleOpenProjectFile = (name: string) => {
     const file = files.find((f) => sameFileName(f.name, name));
@@ -1735,10 +1822,14 @@ export function Workbench() {
         target: fileId === null ? null : { fileId, runTarget, unitName },
       },
     });
-    logRunBoard(isPortlessTop(topFile && tb.fileAnalysis(topFile.id), runTarget));
+    const runsAlone = isPortlessTop(topFile && tb.fileAnalysis(topFile.id), runTarget);
+    logRunBoard(runsAlone);
+    // A testbench with ports is connected to a card of the board, which shows what came of it.
+    if (!runsAlone && topFile && tb.roleOf(topFile.id) === 'tb') showPane('board', true);
     warnProjectChecks(runFiles, topFile ? { fileId: topFile.id, unit: runTarget } : null);
     if (topFile) hintForeignNames(topFile, runTarget ?? unitName);
     for (const warning of missingMemoryWarnings(sentFiles)) appendLog(warning, 'error');
+    spiFill.warnAtStart();
     // GHDL's synthesis check (VHDL), beside the run: it never delays it (docs/impl_sim_only_warnings.md § 7).
     const synthCheck = toolCheck.start({
       runFiles,
@@ -1758,6 +1849,7 @@ export function Workbench() {
       compilerOptions: project.compilerOptions,
       ...(synthCheck && { synthCheck }),
       uart: uartTerminal.captureRunSettings(),
+      spi: spiPanel.captureRunSettings(),
     });
   };
 
@@ -2156,7 +2248,7 @@ export function Workbench() {
         setFirstSaveAsked(true);
         projectsPage.open('active');
       }
-    : () => void gitHubProjects.save();
+    : () => void handleSaveToGitHub();
   const shareRef = useRef({ view: gitHubShare, save: saveToGitHub });
   shareRef.current = { view: gitHubShare, save: saveToGitHub };
   useEffect(() => {
@@ -2177,11 +2269,12 @@ export function Workbench() {
   );
   // Opening another project asks first about unsaved changes (Save, Discard changes, Cancel).
   const leaveOpenProject = useLeaveOpenProject({
+    saveRunSoFar: spiPanel.saveRunSoFar,
     openNow: {
       info: openProjectSummary,
       name: project.name,
       needsName: projectNeedsName(project),
-      save: openProjectSummary.destination === 'github' ? gitHubProjects.save : handleSaveProject,
+      save: openProjectSummary.destination === 'github' ? handleSaveToGitHub : handleSaveProject,
     },
     ask: unsavedQuestion.ask,
     // The name field is on the Projects page: a dialog that asked (New File › Create project) closes off it.
@@ -2446,6 +2539,7 @@ export function Workbench() {
                     fileMenu={fileMenu}
                     histories={hexHistories}
                     packages={memoryPackages}
+                    chip={spiFill}
                     onChange={(content) => handleContentChange(shownMemory.id, content)}
                   />
                 )
@@ -2476,6 +2570,7 @@ export function Workbench() {
                   layout: { value: boardLayout, onChange: changeBoardLayout },
                   bouncyButtons,
                   rs232Terminal,
+                  spiMemory,
                 }}
                 editor={{ split: { value: tb.split.prefs.preference, onChange: tb.split.setPreference } }}
                 simulation={{
@@ -2500,7 +2595,7 @@ export function Workbench() {
                 onSectionChange={projectsPage.select}
                 onClose={projectsPage.close}
                 info={openProjectSummary}
-                saves={{ toComputer: () => void handleSaveProject(), toGitHub: () => void gitHubProjects.save() }}
+                saves={{ toComputer: () => void handleSaveProject(), toGitHub: () => void handleSaveToGitHub() }}
                 lists={{
                   connection: gitHub,
                   gitHubProjects,
@@ -2605,6 +2700,7 @@ export function Workbench() {
                 panelOrder={project.displaySettings?.panelOrder}
                 onPanelOrderChange={(panelOrder) => setProject((current) => ({ ...current, displaySettings: withPanelOrder(current.displaySettings, panelOrder) }))}
                 uart={uartTerminal.panel}
+                spi={spiPanel.panel}
               />}
             </BoardFit>
           </SidePanel>

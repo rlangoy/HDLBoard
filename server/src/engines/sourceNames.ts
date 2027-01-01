@@ -43,8 +43,22 @@ const UART_FILE_NAME = /^uart-(?:in-\d+\.txt(?:\.tmp)?|ack-\d+\.txt|rx-\d+\.txt)
 export const rejectUartFileNames: NameRule = (name) =>
   UART_FILE_NAME.test(name) ? `${name} is a name the simulator uses for the RS232 terminal; rename the file.` : undefined;
 
+/** The SPI memory's files in the session directory, a run's and a replay's, and the unit around a testbench (docs/impl_spi_memory.md § 2, § 5), for the same reason. */
+const SPI_FILE_NAME = /^(?:spi-(?:seed|log|state)-\d+|values-\d+-spi-(?:log|state))\.txt$|^hdl_spi_tb\.vhdl$/i;
+
+export const rejectSpiFileNames: NameRule = (name) =>
+  SPI_FILE_NAME.test(name) ? `${name} is a name the simulator uses for the SPI memory; rename the file.` : undefined;
+
 /** Structural problems only, in the order their reasons are most useful. */
-export const PLAIN_NAME_RULES: readonly NameRule[] = [rejectEmpty, rejectControlCharacters, rejectPaths, rejectReservedCharacters, rejectLeadingDash, rejectUartFileNames];
+export const PLAIN_NAME_RULES: readonly NameRule[] = [
+  rejectEmpty,
+  rejectControlCharacters,
+  rejectPaths,
+  rejectReservedCharacters,
+  rejectLeadingDash,
+  rejectUartFileNames,
+  rejectSpiFileNames,
+];
 
 /** The first reason `rules` give against `name`, or `undefined` when none objects. */
 export function firstProblem(name: string, rules: readonly NameRule[]): string | undefined {

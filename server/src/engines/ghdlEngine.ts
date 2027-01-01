@@ -12,10 +12,12 @@
 import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_COMPILER_OPTIONS } from '../compilerOptions.js';
-import { getGhdlExe, runBatch, startPersistentRun, type GhdlRunTarget } from '../ghdl.js';
+import { getGhdlExe, runBatch, SPI_FLUSH_COMMANDS_ARG, spiGenericArgs, startPersistentRun, type GhdlRunTarget } from '../ghdl.js';
 import { findEntityNames, findTopEntity, type TopEntity } from '../portDetect.js';
 import type { ErrorStage, VhdlFileInput } from '../protocol.js';
 import { runCommand, type CmdResult } from '../runtime.js';
+import type { SpiPinNames } from '../spi/spiFrame.js';
+import type { SpiFileNames } from '../spi/spiRun.js';
 import { generateTestbench } from '../tbTemplate.js';
 import { boardTimingFor, TIMING_WITHOUT_CLOCK_50 } from './boardTiming.js';
 import { planGhdlFlags } from './ghdlFlags.js';
@@ -24,8 +26,10 @@ import { checkBoardPortShapes, shapeErrors, shapeNotes, type DeclaredPort } from
 import { explainUnconnectedPorts, planExtraPorts, type TopSource } from './extraPorts.js';
 import { blankCommentsAndStrings, ghdlPosition, inExtendedIdentifier, portDeclarations } from './vhdlPorts.js';
 import { sameNameNotes } from './sameNameNotes.js';
-import { resolveUartPins, withUartModels, type UartConnection, type UartPortCandidate } from './uartPins.js';
-import type { UartPinNames } from '../uart/uartFrame.js';
+import { devicePorts, resolveDevices, withDevices, type DeviceResolution } from './boardDevices.js';
+import type { PortCandidate } from './devicePins.js';
+import { SPI_BENCH_UNIT, resolveSpiBench, spiConnection } from './spiPins.js';
+import { spiBenchText } from './vhdlSpiText.js';
 import type {
   BoardFiles, BoardTiming, PlannedWave, PrepareRequest, PrepareResult, RunPlan, SimEngine, SynthCommand, SynthInputs, SynthTarget, ValuesReplay, WaveRequest,
 } from './types.js';
@@ -33,7 +37,7 @@ import type { WaveFormat } from '../protocol.js';
 
 const TB_ENTITY = 'hdl_board_tb';
 const MISSING_ARCHITECTURE = new RegExp(
-  `^${TB_ENTITY}\\.vhdl:\\d+:\\d+:\\s*(?:error:\\s*)?no architecture in library for entity "(\\w+)"\\s*$`, 'im',
+  `^(?:${TB_ENTITY}|${SPI_BENCH_UNIT})\\.vhdl:\\d+:\\d+:\\s*(?:error:\\s*)?no architecture in library for entity "(\\w+)"\\s*$`, 'im',
 );
 
 /**
@@ -153,33 +157,53 @@ async function prepareBatch(workspace: Workspace, entityName: string, notes: rea
   return { ok: true, plan: batchPlan(workspace, entityName, notes) };
 }
 
+/** A testbench whose only ports are the SPI memory's wires: HDLBoard's own unit around it has the memory. */
+async function prepareSpiBench(workspace: Workspace, { source, pins }: SpiBench, notes: readonly string[]): Promise<PrepareResult> {
+  const fileName = `${SPI_BENCH_UNIT}.vhdl`;
+  writeFileSync(join(workspace.dir, fileName), spiBenchText(source.entityName, pins));
+  const analyzed = await ghdl('-a', fileName, workspace);
+  if (analyzed.code !== 0) return failure('internal', `Internal testbench build error:\n${analyzed.err}`);
+  const elaborated = await ghdl('-e', SPI_BENCH_UNIT, workspace);
+  if (elaborated.code !== 0) return failure('elaborate', explainMissingArchitecture(elaborated.err, source) ?? elaborated.err);
+  return { ok: true, plan: withDevices(batchPlan(workspace, SPI_BENCH_UNIT, notes), { spi: pins }) };
+}
+
+/** An entity and the file it is in. */
+type EntitySource = Pick<TopSource, 'fileName' | 'content' | 'entityName'>;
+
+interface SpiBench {
+  readonly source: EntitySource;
+  readonly pins: SpiPinNames;
+}
+
 /** The top entity of a board run, with its file's text, where the testbench is built. */
 interface BoardTop {
   readonly workspace: Workspace;
   readonly top: TopEntity;
   readonly topContent: string;
   readonly board: BoardIo;
-  /** The RS232 terminal's pins when the run has it on; its names alone when it is off (`uartHint`). */
-  readonly uart?: UartPinNames;
-  readonly uartHint?: UartPinNames;
+  /** The pins of the RS232 terminal and the SPI memory: to connect when on, for a hint when off. */
+  readonly devicePins: DevicePinNames;
 }
+
+type DevicePinNames = Pick<PrepareRequest, 'uart' | 'uartHint' | 'spi' | 'spiHint'>;
 
 const LOGIC_TYPES: ReadonlySet<string> = new Set(['std_logic', 'std_ulogic']);
 
-/** The direction of a VHDL port mode, as the terminal's pins are checked against it. */
-function directionOf(mode: string): UartPortCandidate['direction'] {
+/** The direction of a VHDL port mode, as the devices' pins are checked against it. */
+function directionOf(mode: string): PortCandidate['direction'] {
   if (mode === 'in') return 'in';
   if (mode === 'out' || mode === 'buffer') return 'out';
   return mode === 'inout' ? 'inout' : 'other';
 }
 
 /**
- * The top's ports as the terminal's pins are matched against them (docs/impl_rs232_terminal.md
+ * The top's ports as the devices' pins are matched against them (docs/impl_rs232_terminal.md
  * § 7.1). A port's position is worked out only when a message names it: finding it scans the
  * text before it, too slow to do for every port of a large entity. Names inside an extended
  * identifier are left out.
  */
-function uartCandidates(source: TopSource): UartPortCandidate[] {
+function pinCandidates(source: EntitySource): PortCandidate[] {
   const code = blankCommentsAndStrings(source.content);
   const ports = portDeclarations(source.content, source.entityName).filter((port) => !inExtendedIdentifier(code, port.offset));
   return ports.map((port) => ({
@@ -205,7 +229,7 @@ function declaredPorts(source: TopSource): DeclaredPort[] {
 }
 
 /** The wrapper is where GHDL instantiates the entity. Point students to their own declaration. */
-function explainMissingArchitecture(output: string, source: TopSource): string | undefined {
+function explainMissingArchitecture(output: string, source: EntitySource): string | undefined {
   const missing = MISSING_ARCHITECTURE.exec(output);
   const { entityName, fileName, content } = source;
   if (missing?.[1].toLowerCase() !== entityName.toLowerCase()) return undefined;
@@ -220,24 +244,25 @@ function explainMissingArchitecture(output: string, source: TopSource): string |
 }
 
 /** A design with board ports: wrap it in the generated testbench, then elaborate that. */
-async function prepareBoard({ workspace, top, topContent, board, uart, uartHint }: BoardTop, notes: readonly string[]): Promise<PrepareResult> {
+async function prepareBoard({ workspace, top, topContent, board, devicePins }: BoardTop, notes: readonly string[]): Promise<PrepareResult> {
   // Ports the board does not have: the testbench holds an extra input at 0 or leaves it
   // open (`extraPorts.ts`), and GHDL's error about an open one is moved onto its declaration.
-  const plain: TopSource = { fileName: top.fileName, content: topContent, entityName: top.name, ports: top.ports, board, uartHint };
+  const plain: TopSource = { fileName: top.fileName, content: topContent, entityName: top.name, ports: top.ports, board, uartHint: devicePins.uartHint, spiHint: devicePins.spiHint };
   // A board port of the wrong width is said plainly, before GHDL would fail on the testbench.
   const shapes = checkBoardPortShapes(declaredPorts(plain), board, 'vhdl');
   const widthErrors = shapeErrors(shapes);
   if (widthErrors !== undefined) return failure('elaborate', widthErrors);
-  // The RS232 terminal's pins: connected to its models, so no longer extra ports.
-  const resolved = resolveTopUart(uart, plain);
+  // The devices' pins: connected to their models, so no longer extra ports.
+  const resolved = resolveTopDevices(devicePins, plain);
   if (!resolved.ok) return failure('elaborate', resolved.text);
-  const connection = resolved.connection;
-  const source: TopSource = { ...plain, uartPorts: lowerCaseNames(connection) };
+  const { devices } = resolved;
+  const source: TopSource = { ...plain, devicePorts: new Set(devicePorts(devices).map((name) => name.toLowerCase())) };
   const extraPorts = planExtraPorts(source);
   const testbench = generateTestbench(top.name, top.ports, board, {
     pacingFromStdin: PACING === 'stdin',
     tiedInputs: extraPorts.tiedInputs,
-    uart: connection,
+    uart: devices.uart,
+    spi: spiConnection(devices.spi),
   });
   writeFileSync(join(workspace.dir, `${TB_ENTITY}.vhdl`), testbench);
 
@@ -259,18 +284,13 @@ async function prepareBoard({ workspace, top, topContent, board, uart, uartHint 
   const timing = boardTimingFor(declaresPort(top.ports, board.clock.port));
   const banner = await ghdlBanner(workspace.dir);
   const messages = [...(banner === undefined ? [] : [banner]), ...notes, ...shapeNotes(shapes), ...extraPorts.warnings];
-  return { ok: true, plan: withUartModels(boardPlan(workspace, timing, messages), connection) };
+  return { ok: true, plan: withDevices(boardPlan(workspace, timing, messages), devices) };
 }
 
-/** The terminal's connection for the top, none when the run has the terminal off. */
-function resolveTopUart(uart: UartPinNames | undefined, source: TopSource): { ok: true; connection?: UartConnection } | { ok: false; text: string } {
-  if (uart === undefined) return { ok: true };
-  return resolveUartPins(uart, { name: source.entityName, language: 'vhdl', ports: uartCandidates(source) });
-}
-
-/** The connected pins' names, lower case, as the extra-port plan compares them. */
-function lowerCaseNames(connection: UartConnection | undefined): ReadonlySet<string> {
-  return new Set([connection?.rx, connection?.tx].flatMap((name) => (name === undefined ? [] : [name.toLowerCase()])));
+/** The devices' ports of the top; the ports are read only when a device is on. */
+function resolveTopDevices(pins: DevicePinNames, source: TopSource): DeviceResolution {
+  if (pins.uart === undefined && pins.spi === undefined) return { ok: true, devices: {} };
+  return resolveDevices(pins, { name: source.entityName, language: 'vhdl', ports: pinCandidates(source) });
 }
 
 /**
@@ -320,7 +340,7 @@ function planWorkspace({ dir, files, compilerOptions = DEFAULT_COMPILER_OPTIONS,
 
 /** Analyses the student's files, then decides how the top runs. */
 async function prepareAnalysed(request: PrepareRequest): Promise<PrepareResult> {
-  const { files, topFile, runTarget, wave, board, uart, uartHint } = request;
+  const { files, topFile, runTarget, wave, board } = request;
   const { workspace, warnings } = planWorkspace(request);
   // Every file is analysed before our own port scan, so a genuine syntax error gets
   // GHDL's real diagnosis under `analyze` instead of being intercepted early by
@@ -339,9 +359,19 @@ async function prepareAnalysed(request: PrepareRequest): Promise<PrepareResult> 
   const notes = [...warnings, ...sameNameNotes({ unitKind: 'entity', names: [top.name], topFile: top.fileName, otherFiles: others })];
   const synth: SynthInputs = { flags: workspace.flags, order: synthOrder(analysis.order, top.fileName, others) };
 
-  if (top.ports.size === 0) return withSynth(withWave(await prepareBatch(workspace, top.name, notes), wave), synth);
-  const topContent = files.find((file) => file.name === top.fileName)?.content ?? '';
-  return withSynth(await prepareBoard({ workspace, top, topContent, board, uart, uartHint }, notes), synth);
+  return withSynth(withWave(await prepareTop({ workspace, top, topContent: contentOf(files, top.fileName), board, devicePins: request }, notes), wave), synth);
+}
+
+const contentOf = (files: readonly VhdlFileInput[], name: string): string => files.find((file) => file.name === name)?.content ?? '';
+
+/** The top as it runs: a testbench by itself or with the SPI memory on its ports, else a design on the board. */
+async function prepareTop(design: BoardTop, notes: readonly string[]): Promise<PrepareResult> {
+  const { workspace, top, topContent, devicePins: { spi } } = design;
+  const source: EntitySource = { fileName: top.fileName, content: topContent, entityName: top.name };
+  const bench = resolveSpiBench(spi, { name: top.name, language: 'vhdl', ports: spi === undefined ? [] : pinCandidates(source) });
+  if (!bench.ok) return failure('elaborate', bench.text);
+  if (top.ports.size === 0) return prepareBatch(workspace, top.name, notes);
+  return bench.pins === undefined ? prepareBoard(design, notes) : prepareSpiBench(workspace, { source, pins: bench.pins }, notes);
 }
 
 /** The order the synthesis check reads the files in: as they analysed, the top's last when it was analysed again. */
@@ -381,6 +411,7 @@ function startBoardRun(plan: RunPlan, files: BoardFiles) {
     // Empty when there is no FIFO (stdin pacing): see `startPersistentRun`.
     pacingFile: files.pacing === undefined ? '' : absolute(files.pacing),
     uart: uartGenerics(plan, files, absolute),
+    spi: files.spi === undefined ? undefined : absoluteNames(files.spi, absolute),
     stimLogFile: files.stimLog === undefined ? undefined : absolute(files.stimLog),
   });
 }
@@ -391,6 +422,10 @@ function uartGenerics(plan: RunPlan, files: BoardFiles, absolute: (name: string)
   const { queue, ack, log } = files.uart;
   return { ...(plan.uart.rx ? { inFile: absolute(queue), ackFile: absolute(ack) } : {}), ...(plan.uart.tx ? { rxFile: absolute(log) } : {}) };
 }
+
+/** The SPI memory's files for its model (docs/impl_spi_memory.md § 2). */
+const absoluteNames = ({ seed, log, state }: SpiFileNames, absolute: (name: string) => string): SpiFileNames =>
+  ({ seed: absolute(seed), log: absolute(log), state: absolute(state) });
 
 /** The board testbench's generics in a replay: its input log, and the run's own timing (docs/impl_values_at_error.md § 4.2). */
 function replayGenerics(plan: RunPlan, replay: ValuesReplay): string[] {
@@ -409,15 +444,15 @@ export function valuesRunArguments(plan: RunPlan, replay: ValuesReplay): string[
   const recording = [`--vcd=${replay.vcd}`, '--vcd-enums', '--vcd-nodate', '--disp-tree=inst'];
   const filter = replay.waveOptions === undefined ? [] : [`--read-wave-opt=${replay.waveOptions}`];
   const list = replay.listSignals === undefined ? [] : [`--write-wave-opt=${replay.listSignals}`];
-  return [...replayGenerics(plan, replay), ...stop, ...recording, ...filter, ...list];
+  return [...replayGenerics(plan, replay), ...spiGenericArgs(replay.spi), ...stop, ...recording, ...filter, ...list];
 }
 
 export const ghdlEngine: SimEngine = {
   language: 'vhdl',
   prepare,
   startBoardRun,
-  startBatchRun: (plan, { onOutput, timeoutMs, waveFile }) =>
-    runBatch(runTargetOf(plan), onOutput, timeoutMs, waveArguments(plan.wave, waveFile)),
+  startBatchRun: (plan, { onOutput, timeoutMs, waveFile, spi }) =>
+    runBatch(runTargetOf(plan), onOutput, timeoutMs, [...waveArguments(plan.wave, waveFile), ...(spi === undefined ? [] : [...spiGenericArgs(spi), SPI_FLUSH_COMMANDS_ARG])]),
   synthCommand: ghdlSynthCommand,
   startValuesRun: (plan, replay, { onOutput, timeoutMs }) =>
     runBatch(runTargetOf(plan), onOutput, timeoutMs, valuesRunArguments(plan, replay)),

@@ -24,6 +24,7 @@ const info = (unsaved: boolean): OpenProjectInfo => ({
 function leaveWith(openNow: Partial<OpenNow>, answers: readonly UnsavedAnswer[]) {
   const queue = [...answers];
   const input: LeaveOpenProjectInput = {
+    saveRunSoFar: vi.fn(),
     openNow: { info: info(true), name: 'Counter', needsName: false, save: vi.fn(async () => true), ...openNow },
     ask: vi.fn(async () => queue.shift() ?? 'cancel'),
     askForName: vi.fn(),
@@ -64,6 +65,19 @@ describe('useLeaveOpenProject', () => {
   test('a save that fails does not go on', async () => {
     const { leave } = leaveWith({ save: async () => false }, ['save']);
     expect(await leave('Adder')).toBe(false);
+  });
+
+  test('asks when the only change is what a run has written', async () => {
+    const { leave, input } = leaveWith({ info: info(false) }, ['cancel']);
+    const afterRun = { ...input.openNow, info: info(true) };
+    vi.mocked(input.saveRunSoFar).mockImplementation(() => void Object.assign(input, { openNow: afterRun }));
+    expect(await leave('Adder')).toBe(false);
+  });
+
+  test('a run that goes on is saved once, before the question', async () => {
+    const { leave, input } = leaveWith({}, ['save', 'cancel']);
+    await leave('Adder');
+    expect(input.saveRunSoFar).toHaveBeenCalledTimes(1);
   });
 
   test('still unsaved after the save (edited while it saved): asks again', async () => {

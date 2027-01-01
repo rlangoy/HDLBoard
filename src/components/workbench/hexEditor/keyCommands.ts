@@ -3,7 +3,8 @@
 
 /** What a key press in the grid asks for, apart from moving (gridKeys.ts). Pure. */
 
-export type HexCommand = 'undo' | 'redo' | 'selectAll' | 'clear' | 'cancel' | 'finishByte' | 'eraseBack' | 'switchColumn' | 'accent';
+/** `clearAll` has no key: it is the SPI memory's button. */
+export type HexCommand = 'undo' | 'redo' | 'selectAll' | 'clear' | 'clearAll' | 'cancel' | 'finishByte' | 'eraseBack' | 'switchColumn' | 'accent';
 
 /** Which of the grid's two columns the keyboard writes in. */
 export type GridColumn = 'hex' | 'ascii';

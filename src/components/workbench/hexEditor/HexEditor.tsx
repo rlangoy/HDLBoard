@@ -4,6 +4,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { FileNameButton, type FileMenuProps } from '../FileMenu';
 import type { VhdlFile } from '../files';
+import { FILL_LABEL, STOP_TO_FILL, type ChipFill } from './chipFill';
 import { HexGrid } from './HexGrid';
 import { HexStatusBar } from './HexStatusBar';
 import { readHex } from './hexText';
@@ -25,6 +26,8 @@ export interface HexEditorProps {
   readonly fileMenu: FileMenuProps;
   readonly histories: HexHistories;
   readonly packages: MemoryPackages;
+  /** Copies the bytes into the SPI memory. */
+  readonly chip: ChipFill;
   readonly onChange: (content: string) => void;
 }
 
@@ -56,9 +59,10 @@ const HINTS: Readonly<Record<GridColumn, string>> = {
 };
 
 function BytesEditor(props: HexEditorProps & { readonly bytes: Uint8Array }) {
-  const { file, bytes, histories, packages, onChange } = props;
+  const { file, bytes, histories, packages, chip, onChange } = props;
   const editing = useHexEditor({ fileId: file.id, text: file.content, bytes, histories, onChange });
   const generate = useGenerateHdl({ fileName: file.name, bytes, packages, say: editing.say });
+  const fillChip = chip.canFill ? () => editing.say(chip.fill(file, bytes)) : undefined;
   const isOutdated = useMemo(
     () => bytes.length > 0 && packageState(packages.files, file.name, bytes) === 'outdated',
     [packages.files, file.name, bytes],
@@ -66,11 +70,12 @@ function BytesEditor(props: HexEditorProps & { readonly bytes: Uint8Array }) {
   return (
     <div className="wb-hex">
       <HexHeader {...props} summary={`RAW HEX · ${bytes.length} ${bytes.length === 1 ? 'byte' : 'bytes'}`}>
-        <HexToolbar fileName={file.name} editing={editing} generate={generate} />
+        <HexToolbar fileName={file.name} editing={editing} generate={generate} onFillChip={fillChip} />
       </HexHeader>
       <HexGrid editing={editing} fileName={file.name} />
       {/* Below the grid: it comes while typing, and must not move the bytes. */}
       {isOutdated && <OutdatedPackage name={packageFileName(file.name)} onUpdate={() => editing.say(packages.save(file.name, bytes).notice)} />}
+      {chip.isOutdated(file.id, bytes) && <UnfilledChip onFill={fillChip} />}
       <p className="wb-hex__notice" role="status">
         {editing.notice || HINTS[editing.column]}
       </p>
@@ -105,6 +110,18 @@ function OutdatedPackage({ name, onUpdate }: { name: string; onUpdate: () => voi
       {name} is out of date: it still has the old bytes.
       <button type="button" onClick={onUpdate}>
         Update
+      </button>
+    </p>
+  );
+}
+
+/** The file filled the SPI memory and was changed after it: a Start would still use the old bytes. */
+function UnfilledChip({ onFill }: { onFill: (() => void) | undefined }) {
+  return (
+    <p className="wb-split__note" role="note">
+      Your changes are not in the SPI memory yet.
+      <button type="button" disabled={!onFill} title={onFill ? undefined : STOP_TO_FILL} onClick={onFill}>
+        {FILL_LABEL}
       </button>
     </p>
   );

@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { childEnv } from './childEnv.js';
 import { createBatchHandle, createRunHandle, type BatchHandle, type RunHandle } from './runtime.js';
 import { resolveGhdlExe } from './ghdlPath.js';
+import type { SpiFileNames } from './spi/spiRun.js';
 
 /**
  * Which GHDL to run. `'ghdl'` means "whatever is on PATH", which is what
@@ -53,6 +54,8 @@ export interface BoardGenerics {
   readonly pacingFile: string;
   /** The RS232 terminal's files, absolute; only those of a model the testbench has (docs/impl_rs232_terminal.md § 7.1). */
   readonly uart?: { readonly inFile?: string; readonly ackFile?: string; readonly rxFile?: string };
+  /** The SPI memory's files, when the testbench has one (docs/impl_spi_memory.md § 2). */
+  readonly spi?: SpiFileNames;
   /** Where the testbench logs the inputs it applies, for a replay after an error (docs/impl_values_at_error.md § 4.1). */
   readonly stimLogFile?: string;
 }
@@ -62,6 +65,14 @@ function uartGenericArgs(uart: BoardGenerics['uart']): string[] {
   if (uart === undefined) return [];
   const pairs: Array<[string, string | undefined]> = [['uart_in_file', uart.inFile], ['uart_ack_file', uart.ackFile], ['uart_rx_file', uart.rxFile]];
   return pairs.flatMap(([name, path]) => (path === undefined ? [] : [`-g${name}=${path}`]));
+}
+
+/** A testbench may end at any moment: its memory writes its files after each command. */
+export const SPI_FLUSH_COMMANDS_ARG = '-gspi_flush_commands=true';
+
+/** `-gspi_seed_file=…` and its kin, for a testbench with the SPI memory. */
+export function spiGenericArgs(spi: SpiFileNames | undefined): string[] {
+  return spi === undefined ? [] : [`-gspi_seed_file=${spi.seed}`, `-gspi_log_file=${spi.log}`, `-gspi_state_file=${spi.state}`];
 }
 
 /**
@@ -90,6 +101,7 @@ export function startPersistentRun({ cwd, entityName, flags }: GhdlRunTarget, ge
       // the "no FIFO" state.
       ...(generics.pacingFile ? [`-gpacing_file=${generics.pacingFile}`] : []),
       ...uartGenericArgs(generics.uart),
+      ...spiGenericArgs(generics.spi),
       ...(generics.stimLogFile ? [`-gstim_log_file=${generics.stimLogFile}`] : []),
     ],
     { cwd, env: childEnv() },

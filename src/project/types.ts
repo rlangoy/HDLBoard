@@ -82,10 +82,10 @@ export type ButtonBounce = 'none' | 'bouncy';
 
 export const BUTTON_BOUNCES: readonly ButtonBounce[] = ['none', 'bouncy'];
 
-/** The panels of the Board pane, by the name their settings have in `DisplaySettings`. `uart`: the RS232 terminal. */
-export type BoardPanel = 'leds' | 'sevenSegment' | 'switches' | 'pushbuttons' | 'uart';
+/** The panels of the Board pane, by the name their settings have in `DisplaySettings`. `uart`: the RS232 terminal, `spi`: the SPI memory. */
+export type BoardPanel = 'leds' | 'sevenSegment' | 'switches' | 'pushbuttons' | 'uart' | 'spi';
 
-export const BOARD_PANELS: readonly BoardPanel[] = ['leds', 'sevenSegment', 'switches', 'pushbuttons', 'uart'];
+export const BOARD_PANELS: readonly BoardPanel[] = ['leds', 'sevenSegment', 'switches', 'pushbuttons', 'uart', 'spi'];
 
 /** How the RS232 terminal's received panes are shown (docs/impl_rs232_terminal.md § 4.3). */
 export type UartView = 'ascii' | 'hex' | 'both';
@@ -108,6 +108,17 @@ export interface UartDisplaySettings {
   lineEnding?: UartLineEnding;
 }
 
+/** The SPI memory saved with the project (docs/impl_spi_memory.md § 3); a field left out is at its default. */
+export interface SpiDisplaySettings {
+  /** The design's ports, by their role. */
+  cs?: string;
+  sck?: string;
+  mosi?: string;
+  miso?: string;
+  /** Rows of 16 bytes by address; rows of only zeros are left out. */
+  bytes?: Readonly<Record<string, string>>;
+}
+
 export interface DisplaySettings {
   leds?: IoDisplaySettings;
   switches?: IoDisplaySettings;
@@ -118,6 +129,8 @@ export interface DisplaySettings {
   panelOrder?: BoardPanel[];
   /** The RS232 terminal (docs/impl_rs232_terminal.md § 4.7); absent: every default. */
   uart?: UartDisplaySettings;
+  /** The SPI memory (docs/impl_spi_memory.md § 3); absent: the default pins, every byte 00. */
+  spiMemory?: SpiDisplaySettings;
 }
 
 /** One signal of a saved waveform view. Among the shown, its order in the list is its place in the view. */

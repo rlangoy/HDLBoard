@@ -10,12 +10,7 @@ import type { HexEditing } from './useHexEditor';
 
 /** Where the cursor is, what its byte means, and how large the memory is. */
 export function HexStatusBar({ editing }: { editing: HexEditing }) {
-  const { bytes, selection, say } = editing;
-  const goTo = (text: string) => {
-    const address = parseAddress(text, bytes.length);
-    if (address === undefined) say(`There is no address ${text}. The last one is ${formatAddress(Math.max(bytes.length - 1, 0))}.`);
-    else editing.select(selectOnly(address));
-  };
+  const { bytes, say } = editing;
   const setSize = (text: string) => {
     const size = parseSize(text);
     if (size === undefined) say(`A memory has 1 to ${MAX_MEMORY_BYTES} bytes.`);
@@ -23,14 +18,26 @@ export function HexStatusBar({ editing }: { editing: HexEditing }) {
   };
   return (
     <div className="wb-hexstatus">
-      <NumberField label="Address" title="Type a hex address to go to it" value={formatAddress(selection.cursor)} onCommit={goTo} />
+      <AddressField editing={editing} />
       <span className="wb-hexstatus__value">{valueText(editing)}</span>
       <NumberField label="Size" unit="bytes" title="How many bytes the memory has" value={String(bytes.length)} onCommit={setSize} />
     </div>
   );
 }
 
-function valueText({ bytes, selection }: HexEditing): string {
+/** The cursor's address, and the way to another: type it in hex. */
+export function AddressField({ editing, digits }: { editing: HexEditing; digits?: number }) {
+  const { bytes, selection, say, select } = editing;
+  const goTo = (text: string) => {
+    const address = parseAddress(text, bytes.length);
+    if (address === undefined) say(`There is no address ${text}. The last one is ${formatAddress(Math.max(bytes.length - 1, 0), digits)}.`);
+    else select(selectOnly(address));
+  };
+  return <NumberField label="Address" title="Type a hex address to go to it" value={formatAddress(selection.cursor, digits)} onCommit={goTo} />;
+}
+
+/** What the byte at the cursor means, or how much is selected. */
+export function valueText({ bytes, selection }: HexEditing): string {
   if (bytes.length === 0) return 'The memory is empty: set its size.';
   const { from, to } = rangeOf(selection);
   return to - from > 1 ? `${to - from} bytes selected` : describeByte(bytes[selection.cursor]);

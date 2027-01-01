@@ -4,6 +4,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import type { VhdlFile } from '../files';
+import type { ChipFill } from './chipFill';
 import { HexEditor } from './HexEditor';
 import css from './HexEditor.css?raw';
 import { HexHistories } from './hexHistories';
@@ -15,10 +16,12 @@ const INTEL_HEX = ':01000000BB44\n:00000001FF\n';
 const nothing = () => undefined;
 const packageFile = (content: string): VhdlFile => ({ id: 'p', name: 'program_pkg.vhd', folder: 'vhdl', content });
 
-function render(content: string, files: readonly VhdlFile[] = []): string {
+const idleChip: ChipFill = { canFill: true, fill: () => '', isOutdated: () => false };
+
+function render(content: string, files: readonly VhdlFile[] = [], chip: Partial<ChipFill> = {}): string {
   const file: VhdlFile = { id: 'm', name: 'program.hex', folder: 'memory', content };
   return renderToStaticMarkup(
-    <HexEditor file={file} fileMenu={{ rows: [], onPick: nothing, onNewFile: nothing }} histories={new HexHistories()} packages={{ files, save: () => ({ before: 'none', notice: '' }) }} onChange={nothing} />,
+    <HexEditor file={file} fileMenu={{ rows: [], onPick: nothing, onNewFile: nothing }} histories={new HexHistories()} packages={{ files, save: () => ({ before: 'none', notice: '' }) }} chip={{ ...idleChip, ...chip }} onChange={nothing} />,
   );
 }
 
@@ -51,6 +54,16 @@ describe('the HEX editor', () => {
     ['has the same bytes', memoryPackage('program.hex', Uint8Array.of(0x41))],
     ["is the student's own", 'package program_pkg is'],
   ])('says nothing about a package that %s', (_name, content) => expect(render('41', [packageFile(content)])).not.toContain('out of date'));
+});
+
+describe('filling the SPI memory', () => {
+  const button = (html: string) => /<button[^>]*aria-label="Fill SPI memory"[^>]*>/.exec(html)?.[0];
+
+  test('is offered for bytes', () => expect(button(render('41'))).not.toContain('disabled'));
+  test('is not for an empty file', () => expect(button(render(''))).toContain('disabled'));
+  test('waits for Stop', () => expect(button(render('41', [], { canFill: false }))).toMatch(/title="Press Stop[^"]*" disabled/));
+  test('says when the changes are not in the memory', () => expect(render('41', [], { isOutdated: () => true })).toContain('Your changes are not in the SPI memory yet'));
+  test('says nothing otherwise', () => expect(render('41')).not.toContain('not in the SPI memory'));
 });
 
 describe('after Copy Verilog', () => {

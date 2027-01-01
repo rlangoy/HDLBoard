@@ -43,7 +43,9 @@ import {
 // 11: `WAVE-LIMIT <bytes>` before RUN asks for a waveform limit, clamped to the backend's allowed
 // ceiling; `WAVE-READY` names the run's limit for a client that said `HELLO 11` or later
 // (docs/impl_wave_limit_slider.md).
-const PROTOCOL_VERSION = '11';
+// 12: the SPI memory — `SPI` before RUN, with its bytes; `SPI-PINS`, `SPI-DATA` and `SPI-STATE`
+// back (docs/impl_spi_memory.md § 4).
+const PROTOCOL_VERSION = '12';
 /**
  * How long a socket told to go gets to close before it is cut. A proxy may hold the close
  * frame back (Render's did: the tab kept a dead socket open), and cutting the connection
@@ -153,6 +155,8 @@ export class ClientConnection implements OpenSession, Peer {
     // The RS232 terminal (protocol 9, docs/impl_rs232_terminal.md § 6.1): an invalid UART frame is reported by the next RUN.
     UART: (frame) => this.session.handleUart(frame.uart),
     'UART-SEND': (frame) => this.session.handleUartSend(frame.run, frame.id, frame.bytes),
+    // The SPI memory (protocol 12, docs/impl_spi_memory.md § 4): an invalid frame is reported by the next RUN, too.
+    SPI: (frame) => this.session.handleSpi(frame.spi),
     'WAVE-GET': (frame) => this.waveGet(frame.run),
     RESET: () => this.reset(),
     STOP: () => this.session.handleStop(),

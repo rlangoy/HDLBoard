@@ -21,6 +21,9 @@
 import { decodeBoardBody, encodeBoardBody, type DecodedBoard } from './boardFrame.js';
 import { decodeCompilerOptions, encodeCompilerOptions, type DecodedCompilerOptions } from './compilerOptions.js';
 import { MAX_STATE_BITS, MAX_STIM_BITS, MAX_STIM_HOLD_NS, MAX_STIM_STEPS } from './engines/boardLimits.js';
+import { decodeSpiBody, encodeSpiBody, SPI_ROLES, type DecodedSpi } from './spi/spiFrame.js';
+import { MAX_SPI_DATA_ITEMS } from './spi/spiLimits.js';
+import { decodeSpiByte, encodeSpiByte, parseStateNumbers, type SpiByte } from './spi/spiState.js';
 import { decodeUartBody, encodeUartBody, type DecodedUart } from './uart/uartFrame.js';
 import { decodeUartItem, encodeUartItem, type UartItem } from './uart/uartItems.js';
 import { MAX_UART_RECV_ITEMS, MAX_UART_SEND_BYTES } from './uart/uartLimits.js';
@@ -89,12 +92,13 @@ const SYNTH_TOP = /^[A-Za-z][A-Za-z0-9_]{0,254}$/;
 const MAX_SYNTH_FILE_NAME = 255;
 
 /**
- * A terminal pin at the start of a run (docs/impl_rs232_terminal.md § 6.2): `on` has a model,
- * `absent` is not a port of the design, `unused` is a batch (testbench) run's.
+ * A pin of the RS232 terminal or the SPI memory at the start of a run
+ * (docs/impl_rs232_terminal.md § 6.2): `on` is in the design, `absent` is not a port of it,
+ * `unused` is a batch (testbench) run's.
  */
-export const UART_PIN_STATES = ['on', 'absent', 'unused'] as const;
-export type UartPinState = (typeof UART_PIN_STATES)[number];
-const isUartPinState = (word: string): word is UartPinState => (UART_PIN_STATES as readonly string[]).includes(word);
+export const DEVICE_PIN_STATES = ['on', 'absent', 'unused'] as const;
+export type DevicePinState = (typeof DEVICE_PIN_STATES)[number];
+const isDevicePinState = (word: string): word is DevicePinState => (DEVICE_PIN_STATES as readonly string[]).includes(word);
 
 /** Why a `UART-SEND` was not taken: no run with the rx pin, or the last send still going out. */
 export const UART_REFUSALS = ['idle', 'busy'] as const;
@@ -134,6 +138,8 @@ export type ClientFrame =
   | { verb: 'UART'; uart: DecodedUart }
   // Bytes for the design's rx pin, during run `run` (the number its UART-PINS named).
   | { verb: 'UART-SEND'; run: number; id: number; bytes: readonly number[] }
+  // The SPI memory of the next runs, with its bytes (protocol 12); decoded valid or not, like BOARD.
+  | { verb: 'SPI'; spi: DecodedSpi }
   | { verb: 'RESET' }
   | { verb: 'STOP' }
   | { verb: 'PING' };
@@ -159,12 +165,18 @@ export type ServerFrame =
   // How check `id` ended, and what GHDL printed (protocol 8). One per SYNTH-CHECK of a RUN that compiled or was refused.
   | { verb: 'SYNTH-RESULT'; id: number; outcome: SynthOutcome; text: string }
   // The terminal's pins for run `run`, just before its READY (protocol 9).
-  | { verb: 'UART-PINS'; run: number; rx: UartPinState; tx: UartPinState }
+  | { verb: 'UART-PINS'; run: number; rx: DevicePinState; tx: DevicePinState }
   // `count` bytes of send `id` are on the wire.
   | { verb: 'UART-SENT'; id: number; count: number }
   | { verb: 'UART-REFUSED'; id: number; reason: UartRefusal }
   // What the terminal received, oldest first.
   | { verb: 'UART-RECV'; items: readonly UartItem[] }
+  // The SPI memory's pins for run `run`, just before its READY (protocol 12).
+  | { verb: 'SPI-PINS'; run: number; cs: DevicePinState; sck: DevicePinState; mosi: DevicePinState; miso: DevicePinState }
+  // Bytes the design changed, oldest first.
+  | { verb: 'SPI-DATA'; items: readonly SpiByte[] }
+  // The last command and the hints: 12 numbers (docs/impl_spi_memory.md § 5.2).
+  | { verb: 'SPI-STATE'; numbers: readonly number[] }
   // Before a runtime ERROR: the run is replayed for its values; VALUES or VALUES-NONE follows (protocol 10).
   | { verb: 'VALUES-PENDING' }
   // The run's last values before its runtime error, JSON (docs/impl_values_at_error.md § 4.6).
@@ -385,6 +397,10 @@ export function decodeClientFrame(text: string): ClientFrame | ProtocolError {
     }
     case 'UART-SEND':
       return decodeUartSend(inline);
+    case 'SPI': {
+      const spi: DecodedSpi = inline === '' ? decodeSpiBody(body) : { ok: false, reason: 'SPI takes no inline arguments' };
+      return { verb: 'SPI', spi };
+    }
     case 'RESET':
       return { verb: 'RESET' };
     case 'STOP':
@@ -478,6 +494,9 @@ export function encodeClientFrame(frame: ClientFrame): string {
     case 'UART':
       if (!frame.uart.ok) throw new Error(`Invalid terminal settings cannot be encoded: ${frame.uart.reason}`);
       return `UART\n${encodeUartBody(frame.uart.settings)}`;
+    case 'SPI':
+      if (!frame.spi.ok) throw new Error(`Invalid SPI memory settings cannot be encoded: ${frame.spi.reason}`);
+      return `SPI\n${encodeSpiBody(frame.spi.settings)}`;
     case 'UART-SEND':
       return `UART-SEND ${frame.run} ${frame.id} ${encodeHexBytes(frame.bytes)}`;
     case 'RESET':
@@ -558,6 +577,14 @@ export function decodeServerFrame(text: string): ServerFrame | ProtocolError {
     }
     case 'UART-RECV':
       return decodeUartRecv(inline);
+    case 'SPI-PINS':
+      return decodeSpiPins(inline);
+    case 'SPI-DATA':
+      return decodeSpiData(inline);
+    case 'SPI-STATE': {
+      const numbers = parseStateNumbers(inline);
+      return numbers === undefined ? { message: `SPI-STATE has bad numbers: ${JSON.stringify(inline.slice(0, 80))}` } : { verb: 'SPI-STATE', numbers };
+    }
     case 'VALUES':
       return decodeValues(body);
     case 'VALUES-PENDING':
@@ -573,8 +600,26 @@ export function decodeServerFrame(text: string): ServerFrame | ProtocolError {
 function decodeUartPins(inline: string): ServerFrame | ProtocolError {
   const [runText = '', rx = '', tx = '', ...rest] = inline.split(' ');
   const run = runNumber(runText);
-  if (run === undefined || !isUartPinState(rx) || !isUartPinState(tx) || rest.length > 0) return { message: `UART-PINS has a bad run or pin state: ${JSON.stringify(inline)}` };
+  if (run === undefined || !isDevicePinState(rx) || !isDevicePinState(tx) || rest.length > 0) return { message: `UART-PINS has a bad run or pin state: ${JSON.stringify(inline)}` };
   return { verb: 'UART-PINS', run, rx, tx };
+}
+
+function decodeSpiPins(inline: string): ServerFrame | ProtocolError {
+  const [runText = '', ...states] = inline.split(' ');
+  const run = runNumber(runText);
+  const [cs, sck, mosi, miso, ...rest] = states.filter(isDevicePinState);
+  const known = cs !== undefined && sck !== undefined && mosi !== undefined && miso !== undefined;
+  if (run === undefined || !known || rest.length > 0 || states.length > SPI_ROLES.length) return { message: `SPI-PINS has a bad run or pin state: ${JSON.stringify(inline)}` };
+  return { verb: 'SPI-PINS', run, cs, sck, mosi, miso };
+}
+
+function decodeSpiData(inline: string): ServerFrame | ProtocolError {
+  const words = inline.split(' ');
+  const items = words.map(decodeSpiByte);
+  if (words.length > MAX_SPI_DATA_ITEMS || !items.every((item): item is SpiByte => item !== undefined)) {
+    return { message: `SPI-DATA has a bad byte or too many: ${JSON.stringify(inline.slice(0, 80))}` };
+  }
+  return { verb: 'SPI-DATA', items };
 }
 
 /** `VALUES`' JSON body; only its outline is checked, as the server wrote it (§ 4.6). */
@@ -637,6 +682,12 @@ export function encodeServerFrame(frame: ServerFrame): string {
       return `UART-REFUSED ${frame.id} ${frame.reason}`;
     case 'UART-RECV':
       return `UART-RECV ${frame.items.map(encodeUartItem).join(' ')}`;
+    case 'SPI-PINS':
+      return `SPI-PINS ${frame.run} ${frame.cs} ${frame.sck} ${frame.mosi} ${frame.miso}`;
+    case 'SPI-DATA':
+      return `SPI-DATA ${frame.items.map(encodeSpiByte).join(' ')}`;
+    case 'SPI-STATE':
+      return `SPI-STATE ${frame.numbers.join(' ')}`;
     case 'VALUES':
       return `VALUES\n${JSON.stringify(frame.values)}`;
     case 'VALUES-PENDING':

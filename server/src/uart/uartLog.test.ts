@@ -5,7 +5,8 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { LogLines, parseAck, parseLogLine } from './uartLog.js';
+import { LogLines } from '../runFiles.js';
+import { parseAck, parseLogLine } from './uartLog.js';
 
 describe('the acknowledgement', () => {
   test('is one complete record, LF or CRLF, moving forward', () => {
@@ -42,7 +43,7 @@ describe('a log line', () => {
 
 describe('the log, read piece by piece', () => {
   test('a line split across reads waits for its rest; CRLF too', () => {
-    const lines = new LogLines();
+    const lines = new LogLines(parseLogLine);
     assert.deepEqual(lines.feed('I\r\nR 7'), { items: [{ kind: 'idle' }], malformed: 0 });
     assert.equal(lines.unfinished, true);
     assert.deepEqual(lines.feed('2\r'), { items: [], malformed: 0 });
@@ -51,12 +52,12 @@ describe('the log, read piece by piece', () => {
   });
 
   test('a line that is no log line is dropped and counted', () => {
-    const lines = new LogLines();
+    const lines = new LogLines(parseLogLine);
     assert.deepEqual(lines.feed('R 72\nhello from a design\nR 73\n'), { items: [{ kind: 'byte', value: 72 }, { kind: 'byte', value: 73 }], malformed: 1 });
   });
 
   test('an unfinished line over 64 bytes is dropped through its next line end', () => {
-    const lines = new LogLines();
+    const lines = new LogLines(parseLogLine);
     const long = 'x'.repeat(65);
     assert.deepEqual(lines.feed(long), { items: [], malformed: 1 });
     assert.equal(lines.unfinished, true);

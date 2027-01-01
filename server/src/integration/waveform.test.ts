@@ -10,10 +10,10 @@
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { gunzipSync } from 'node:zlib';
 import type { ServerFrame, VhdlFileInput } from '../protocol.js';
 import { backendOptionsFor, icarusForTests } from '../testSupport/icarus.js';
 import { requireTool } from '../testSupport/requireTool.js';
+import { fetchWave } from '../testSupport/fetchWave.js';
 import { startTestBackend, type TestBackend } from '../testSupport/testBackend.js';
 import { withSession } from '../testSupport/withSession.js';
 import type { WsTestClient } from '../testSupport/WsTestClient.js';
@@ -119,15 +119,6 @@ function waveReady(frames: readonly ServerFrame[]) {
   const ready = frames.find((frame) => frame.verb === 'WAVE-READY');
   assert.ok(ready?.verb === 'WAVE-READY', `no WAVE-READY in ${verbs(frames).join(', ')}`);
   return ready;
-}
-
-/** Sends WAVE-GET and returns the uncompressed file, or the WAVE-NONE it got. */
-async function fetchWave(client: WsTestClient, run: number): Promise<Buffer | 'none'> {
-  const fromBinary = client.binary.length;
-  client.sendFrame({ verb: 'WAVE-GET', run });
-  const end = await client.until((frame) => (frame.verb === 'WAVE-END' || frame.verb === 'WAVE-NONE') && frame.run === run, RUN_TIMEOUT_MS);
-  if (end.verb === 'WAVE-NONE') return 'none';
-  return gunzipSync(Buffer.concat(client.binary.slice(fromBinary)));
 }
 
 describe('waveforms of VHDL testbench runs', { skip: ghdl.skip }, () => {

@@ -24,6 +24,10 @@ export class HexHistories {
     this.byFile.set(fileId, kept);
   }
 
+  forgetAll(): void {
+    this.byFile.clear();
+  }
+
   /** Forgets the files that are gone or were replaced: a history can hold megabytes, and must not come back with its old text. */
   keepOnly(files: readonly Pick<VhdlFile, 'id' | 'content'>[]): void {
     const textOf = new Map(files.map((file) => [file.id, file.content]));

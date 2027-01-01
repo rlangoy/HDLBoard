@@ -15,6 +15,7 @@
  */
 
 import { nameProblem } from '../boardNames.js';
+import { readFrameObject } from '../frameObject.js';
 import { MAX_UART_BODY_CHARS } from './uartLimits.js';
 
 /** The design's receive input (what the terminal sends arrives on it) and transmit output. */
@@ -46,22 +47,9 @@ function readPins(rx: unknown, tx: unknown): UartPinNames | string | undefined {
   return { rx, tx };
 }
 
-/** The body's object, or why it is not one with only the known fields. */
-function readObject(body: string): Record<string, unknown> | string {
-  let value: unknown;
-  try {
-    value = JSON.parse(body);
-  } catch {
-    return 'the body is not valid JSON';
-  }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'the body must be an object';
-  const unknown = Object.keys(value).find((key) => !KNOWN_KEYS.has(key));
-  return unknown === undefined ? (value as Record<string, unknown>) : `unknown field ${JSON.stringify(unknown)}`;
-}
-
 export function decodeUartBody(body: string): DecodedUart {
   if (body.length > MAX_UART_BODY_CHARS) return rejected(`the body is longer than ${MAX_UART_BODY_CHARS} characters`);
-  const fields = readObject(body);
+  const fields = readFrameObject(body, KNOWN_KEYS);
   if (typeof fields === 'string') return rejected(fields);
   if (typeof fields.enabled !== 'boolean') return rejected('enabled must be true or false');
   const pins = readPins(fields.rx, fields.tx);

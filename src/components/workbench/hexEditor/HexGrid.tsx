@@ -24,6 +24,9 @@ export interface HexGridProps {
   readonly editing: HexEditing;
   /** Names the grid for a screen reader. */
   readonly fileName: string;
+  /** Addresses drawn as changed. */
+  readonly marked?: ReadonlySet<number>;
+  readonly addressDigits?: number;
 }
 
 /**
@@ -32,7 +35,7 @@ export interface HexGridProps {
  * One tab stop that keeps the focus itself (`aria-activedescendant`), since only the rows in
  * view are drawn and a focused cell would disappear when scrolled away.
  */
-export function HexGrid({ editing, fileName }: HexGridProps) {
+export function HexGrid({ editing, fileName, marked, addressDigits }: HexGridProps) {
   const id = useId();
   const gridRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -46,7 +49,7 @@ export function HexGrid({ editing, fileName }: HexGridProps) {
   // Scrolled away, the cursor's cell is not drawn and cannot be pointed at.
   const isCursorDrawn = drawn.includes(Math.floor(selection.cursor / bytesPerRow));
   useCursorInView(viewportRef, editing, bytesPerRow);
-  useColumnInView(cursorHeadingId(id, editing, bytesPerRow), selection.cursor, gridWidth);
+  useColumnInView(gridRef, cursorHeadingId(id, editing, bytesPerRow), { cursor: selection.cursor, gridWidth });
   const pageRows = Math.max(Math.floor(y.viewSize / ROW_HEIGHT_PX) - 1, 1);
   const handlers = useGridInput(editing, { bytesPerRow, pageRows });
   return (
@@ -58,6 +61,7 @@ export function HexGrid({ editing, fileName }: HexGridProps) {
       tabIndex={0}
       aria-label={`Bytes of ${fileName}`}
       aria-multiselectable="true"
+      aria-readonly={!editing.canEdit}
       aria-rowcount={rowCount + HEADER_ROWS}
       aria-activedescendant={isCursorDrawn ? cellId(id, editing.column, selection.cursor) : undefined}
       {...handlers}
@@ -65,9 +69,7 @@ export function HexGrid({ editing, fileName }: HexGridProps) {
       <HeaderRow gridId={id} bytesPerRow={bytesPerRow} />
       <div className="wb-hexgrid__body" role="presentation">
         <div className="wb-hexgrid__viewport wb-scrollbar-host" role="presentation" ref={viewportRef}>
-          <div className="wb-hexgrid__rows" role="rowgroup" style={{ height: rowCount * ROW_HEIGHT_PX }}>
-            {drawn.map((row) => <ByteRow key={row} gridId={id} row={row} bytesPerRow={bytesPerRow} editing={editing} />)}
-          </div>
+          <ByteRows rows={drawn} rowCount={rowCount} gridId={id} bytesPerRow={bytesPerRow} editing={editing} marked={marked} addressDigits={addressDigits} />
         </div>
         <OverlayScrollbar targetRef={viewportRef} axis="y" metrics={y} />
       </div>
@@ -108,30 +110,52 @@ function HeaderRow({ gridId, bytesPerRow }: { gridId: string; bytesPerRow: numbe
 }
 
 /** What the row at `start` shows: a hex cell and a character for each of its bytes. */
-function cellsOf({ bytes, selection, digit }: HexEditing, start: number, bytesPerRow: number) {
+function cellsOf({ row, bytesPerRow, editing, marked }: ByteRowProps) {
+  const { bytes, selection, digit } = editing;
+  const start = row * bytesPerRow;
   const { from, to } = rangeOf(selection);
   return Array.from(bytes.subarray(start, start + bytesPerRow), (value, column) => {
     const address = start + column;
     const isCursor = address === selection.cursor;
     const isSelected = address >= from && address < to;
-    const stateClass = cx(isSelected && 'is-selected', isCursor && 'is-cursor');
+    const stateClass = cx(marked?.has(address) && 'is-marked', isSelected && 'is-selected', isCursor && 'is-cursor');
     return { value, address, isSelected, stateClass, typed: isCursor ? digit : null };
   });
 }
 
-interface ByteRowProps {
+interface SharedRowProps {
   readonly gridId: string;
-  readonly row: number;
   readonly bytesPerRow: number;
   readonly editing: HexEditing;
+  readonly marked: ReadonlySet<number> | undefined;
+  readonly addressDigits: number | undefined;
 }
 
-function ByteRow({ gridId, row, bytesPerRow, editing }: ByteRowProps) {
+interface ByteRowsProps extends SharedRowProps {
+  /** The rows to draw, of `rowCount` in all. */
+  readonly rows: readonly number[];
+  readonly rowCount: number;
+}
+
+function ByteRows({ rows, rowCount, ...shared }: ByteRowsProps) {
+  return (
+    <div className="wb-hexgrid__rows" role="rowgroup" style={{ height: rowCount * ROW_HEIGHT_PX }}>
+      {rows.map((row) => <ByteRow key={row} row={row} {...shared} />)}
+    </div>
+  );
+}
+
+interface ByteRowProps extends SharedRowProps {
+  readonly row: number;
+}
+
+function ByteRow(props: ByteRowProps) {
+  const { gridId, row, bytesPerRow, addressDigits } = props;
   const start = row * bytesPerRow;
-  const cells = cellsOf(editing, start, bytesPerRow);
+  const cells = cellsOf(props);
   return (
     <div className="wb-hexgrid__row" role="row" aria-rowindex={row + 1 + HEADER_ROWS} style={{ top: row * ROW_HEIGHT_PX }}>
-      <span role="rowheader" className="wb-hexgrid__address">{formatAddress(start)}</span>
+      <span role="rowheader" className="wb-hexgrid__address">{formatAddress(start, addressDigits)}</span>
       {cells.map(({ value, address, isSelected, stateClass, typed }) => (
         <span
           key={address}
@@ -177,11 +201,16 @@ function useCursorInView(viewportRef: RefObject<HTMLDivElement>, { selection: { 
 /**
  * In a narrow editor the grid also scrolls sideways: shows the column that is typed in. By its
  * heading, which is always drawn, and so never moves the rows. Again at each move of the cursor,
- * as the student may have scrolled away since, and when the grid gets another width.
+ * as the student may have scrolled away since, and when the grid gets another width. Only the grid
+ * scrolls, never the pane around it: on the board, that would move the other panels away.
  */
-function useColumnInView(shownHeadingId: string, cursor: number, gridWidth: number) {
+function useColumnInView(gridRef: RefObject<HTMLDivElement>, shownHeadingId: string, { cursor, gridWidth }: { cursor: number; gridWidth: number }) {
   useEffect(() => {
-    // In braces: newer browsers return a Promise here, which React would take for the effect's cleanup.
-    document.getElementById(shownHeadingId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [shownHeadingId, cursor, gridWidth]);
+    const grid = gridRef.current;
+    const heading = document.getElementById(shownHeadingId);
+    if (!grid || !heading) return;
+    const lowest = heading.offsetLeft + heading.offsetWidth - grid.clientWidth;
+    if (grid.scrollLeft > heading.offsetLeft) grid.scrollLeft = heading.offsetLeft;
+    else if (grid.scrollLeft < lowest) grid.scrollLeft = lowest;
+  }, [gridRef, shownHeadingId, cursor, gridWidth]);
 }

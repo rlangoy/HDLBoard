@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseProject, serializeProject } from './parseProject';
 import type { HdlBoardProject } from './types';
-import { buttonBounce, visibleIndices, withVisibilityCounts, withVisibleIndices } from './displaySettings';
+import { buttonBounce, defaultIoDisplaySettings, visibleIndices, withBytesInHex, withVisibilityCounts, withVisibleIndices } from './displaySettings';
 
 describe('project display settings', () => {
   const base: HdlBoardProject = { version: 2, name: 'Test', board: 'default', description: '', files: [] };
@@ -67,5 +67,21 @@ describe('pushbutton bounce setting', () => {
     const parsed = parseProject(JSON.stringify({ ...base, displaySettings: { pushbuttons: { bounce: 'springy' } } }));
     expect(buttonBounce(parsed.project.displaySettings)).toBe('none');
     expect(parsed.warnings.some((warning) => warning.message.includes('displaySettings.pushbuttons'))).toBe(true);
+  });
+});
+
+describe('the LEDs and the switches as hex bytes', () => {
+  const counts = { leds: 10, switches: 16 };
+  it.each(['leds', 'switches'] as const)('has the %s in groups of 8 with a hex value', (kind) => {
+    expect(withBytesInHex(undefined, counts)[kind]).toMatchObject({ groupSize: 8, readouts: { binary: false, hexadecimal: true, decimal: false } });
+  });
+  it('shows also what the student hid, and leaves the other panels', () => {
+    const before = { leds: { ...defaultIoDisplaySettings(10), visible: [0, 1] }, pushbuttons: { bounce: 'bouncy' as const } };
+    const after = withBytesInHex(before, counts);
+    expect([after.leds?.visible.length, after.pushbuttons]).toEqual([10, { bounce: 'bouncy' }]);
+  });
+  it('keeps what the student chose for the LEDs of a larger board', () => {
+    const onLargerBoard = { leds: { ...defaultIoDisplaySettings(16), visible: [0, 12] } };
+    expect(visibleIndices(withBytesInHex(onLargerBoard, counts).leds, 16)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12]);
   });
 });

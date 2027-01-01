@@ -35,8 +35,10 @@ import {
   stimApply,
   vhdlActual,
 } from './engines/vhdlBoardText.js';
+import type { SpiPinNames } from './spi/spiFrame.js';
 import type { UartConnection } from './engines/uartPins.js';
 import { REPLAY_GENERICS, REPLAY_VARIABLES, replayBranch, STDIN_PACED_INIT, STIM_LOG_WRITE } from './engines/vhdlReplayText.js';
+import { spiAssociations, spiGenerics, spiProcesses, spiSignals } from './engines/vhdlSpiText.js';
 import { uartAssociations, uartGenerics, uartProcesses, uartSignals } from './engines/vhdlUartText.js';
 
 const TB_ENTITY = 'hdl_board_tb';
@@ -54,7 +56,8 @@ export interface TiedInput {
  * inputs. The formal is the board name in lower case (`key_n => key_sig`): VHDL ignores
  * case, so this connects whatever spelling the entity used.
  */
-function buildPortMap(ports: ReadonlySet<string>, board: BoardIo, tied: readonly TiedInput[], uart?: UartConnection): string {
+function buildPortMap(ports: ReadonlySet<string>, board: BoardIo, options: TestbenchOptions): string {
+  const tied = options.tiedInputs ?? [];
   const known: Array<[string, string]> = [
     ...boardBindings(board).map((b): [string, string] => [b.key, vhdlActual(b)]),
     [LEGACY_RESET_PORT, RESET_SIGNAL],
@@ -62,7 +65,8 @@ function buildPortMap(ports: ReadonlySet<string>, board: BoardIo, tied: readonly
   const assocs = known
     .filter(([formal]) => ports.has(formal))
     .map(([formal, actual]) => `${formal} => ${actual}`)
-    .concat(uartAssociations(uart))
+    .concat(uartAssociations(options.uart))
+    .concat(spiAssociations(options.spi))
     .concat(tied.map(({ name, value }) => `${name} => ${value}`));
   if (assocs.length === 0) return '';
   return `\n    port map (\n      ${assocs.join(',\n      ')}\n    )`;
@@ -95,6 +99,8 @@ export interface TestbenchOptions {
    * by default, and then the testbench is exactly what it was without the terminal.
    */
   uart?: UartConnection;
+  /** The design's four ports the SPI memory connects to (docs/impl_spi_memory.md § 5); none by default. */
+  spi?: SpiPinNames;
 }
 
 /**
@@ -108,7 +114,7 @@ export function generateTestbench(
   board: BoardIo,
   options: TestbenchOptions = {},
 ): string {
-  const portMap = buildPortMap(ports, board, options.tiedInputs ?? [], options.uart);
+  const portMap = buildPortMap(ports, board, options);
   const rstDrive = legacyResetDrive(ports, board);
   const hasBoardClock = declaresPort(ports, board.clock.port);
   const halfPeriod = clockHalfPeriod(board);
@@ -138,7 +144,7 @@ entity ${TB_ENTITY} is
     poll_interval_ns : integer := 1000;
     min_dwell_ns     : integer := 0;
     heartbeat_file   : string  := "";
-    pacing_file      : string  := ""${REPLAY_GENERICS}${uartGenerics(options.uart)}
+    pacing_file      : string  := ""${REPLAY_GENERICS}${uartGenerics(options.uart)}${spiGenerics(options.spi)}
   );
 end entity;
 
@@ -147,7 +153,7 @@ architecture sim of ${TB_ENTITY} is
   -- the entity actually declares — buildPortMap() above only connects the
   -- ones that exist. Defaults are each signal's electrically "off" value,
   -- so an unassociated output reads as blank on the wire, not undefined.
-${signalDeclarations(board)}${uartSignals(options.uart)}
+${signalDeclarations(board)}${uartSignals(options.uart)}${spiSignals(options.spi)}
 
   function sl2c(v : std_logic) return character is
   begin
@@ -348,7 +354,7 @@ ${stateAssembly(board)}
       end if;
       wait for wait_ns * 1 ns - 1 ps;
     end loop;
-  end process;${uartProcesses(options.uart)}
+  end process;${uartProcesses(options.uart)}${spiProcesses(options.spi)}
 
 end architecture;
 `;

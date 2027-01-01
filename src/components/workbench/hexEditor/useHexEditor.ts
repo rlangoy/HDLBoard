@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import {
-  clampSelection, cleared, dropsData, overwritten, pasteOf, rangeOf, recorded, redone, resized, selectOnly, undone, type EditHistory, type HistoryStep, type Selection,
+  clampSelection, cleared, dropsData, overwritten, pasteOf, rangeOf, recorded, redone, resized, sameBytes, selectOnly, undone, type EditHistory, type HistoryStep, type Selection,
 } from './byteEdits';
 import { ACCENT_HINT, byteOfCharacter, isCertainAfterAccent, notAsciiReason, textPasteOf } from './asciiText';
 import type { HexHistories } from './hexHistories';
@@ -18,10 +18,13 @@ export interface HexEditorOptions {
   readonly text: string;
   readonly bytes: Uint8Array;
   readonly histories: HexHistories;
-  readonly onChange: (text: string) => void;
+  /** The new text, and the bytes in it. */
+  readonly onChange: (text: string, bytes: Uint8Array) => void;
 }
 
 export interface HexEditing {
+  /** False when the bytes can only be looked at (`lookingOnly`). */
+  readonly canEdit: boolean;
   readonly bytes: Uint8Array;
   readonly selection: Selection;
   /** The column the keyboard writes in. */
@@ -36,6 +39,8 @@ export interface HexEditing {
   readonly canRedo: boolean;
   readonly select: (selection: Selection) => void;
   readonly typeDigit: (digit: string) => void;
+  /** A character that is no hex digit, in the hex column. */
+  readonly typeWrong: (character: string) => void;
   readonly typeText: (character: string) => void;
   /** Writes `text`, read as hex bytes or as characters. */
   readonly paste: (text: string, as: GridColumn) => void;
@@ -47,6 +52,9 @@ export interface HexEditing {
   readonly confirmSize: () => void;
   readonly cancelSize: () => void;
 }
+
+const notHexNotice = (character: string): string =>
+  `“${character}” is not a hex digit. Use 0-9 and A-F, or click in the ASCII column to type text.`;
 
 const resizedNotice = (size: number): string =>
   `The memory is now ${size} ${size === 1 ? 'byte' : 'bytes'}. If your code already loads it, copy the code from Generate HDL again: the size is written in it.`;
@@ -83,12 +91,11 @@ function useEditorState({ fileId, text, bytes, histories, onChange }: HexEditorO
   const change = (next: Uint8Array, nextHistory: EditHistory) => {
     const nextText = formatHex(next);
     histories.keep(fileId, { text: nextText, history: nextHistory });
-    onChange(nextText);
+    onChange(nextText, next);
   };
   const edit = (next: Uint8Array, selectionAfter: Selection) => {
     select(selectionAfter);
-    const isChanged = next.length !== bytes.length || next.some((byte, at) => byte !== bytes[at]);
-    if (isChanged) change(next, recorded(history, now));
+    if (!sameBytes(next, bytes)) change(next, recorded(history, now));
   };
   const restore = (step: HistoryStep | undefined) => {
     if (step === undefined) return;
@@ -196,9 +203,12 @@ export function useHexEditor(options: HexEditorOptions): HexEditing {
     switchColumn: () => chooseColumn(column === 'hex' ? 'ascii' : 'hex'),
     selectAll: () => select({ anchor: 0, cursor: Math.max(bytes.length - 1, 0) }),
     clear: () => (digit === null ? edit(cleared(bytes, selection), selection) : setDigit(null)),
+    clearAll: () => edit(new Uint8Array(bytes.length), selection),
     cancel: () => select(selectOnly(selection.cursor)),
   };
   return {
+    canEdit: true,
+    typeWrong: (character) => say(notHexNotice(character)),
     bytes, selection, column, chooseColumn, digit, notice, say, select, typeDigit, typeText, paste, canUndo, canRedo,
     ...memorySize,
     run: (command) => commands[command](),

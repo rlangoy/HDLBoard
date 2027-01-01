@@ -10,6 +10,7 @@
 
 import { parseGhw } from './ghwParser';
 import type { RunWaveStatus, WaveFormat, WaveformData } from './model';
+import { withoutSpiBench } from './spiBench';
 import { VcdParser } from './vcdParser';
 
 export interface WaveDecoder {
@@ -65,7 +66,7 @@ export function createWaveDecoder(format: WaveFormat, status: RunWaveStatus): Wa
     push: (chunk) => feed.enqueue(chunk),
     finish: () => {
       feed.close();
-      return parsed;
+      return parsed.then(withoutSpiBench);
     },
   };
 }

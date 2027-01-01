@@ -20,6 +20,7 @@ const PROPS: SettingsPageProps = {
     layout: setting('two-columns' as const),
     bouncyButtons: setting(true),
     rs232Terminal: setting(false),
+    spiMemory: setting(false),
   },
   editor: { split: setting('auto' as const) },
   simulation: { recordWaves: setting(false) },
@@ -82,7 +83,7 @@ describe('the header', () => {
 describe('each section', () => {
   test.each<[SettingsSectionId, string[]]>([
     ['general', ['Appearance', 'Languages']],
-    ['board', ['Board', 'Board simulator layout', 'Pushbuttons', 'RS232 terminal']],
+    ['board', ['Board', 'Board simulator layout', 'Pushbuttons', 'RS232 terminal', 'SPI memory']],
     ['editor', ['Testbench split view']],
     ['simulation', ['Waveforms']],
     ['updates', ['Updates']],
