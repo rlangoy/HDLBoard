@@ -194,7 +194,7 @@ Modal dialogs, both `{ open, onClose }` and both built on the shared
 `<Workbench>` keeps a single `dialog` state, so at most one is open.
 
 - **About** — the project's public face: the GitHub repository address
-  (`REPO_URL`), the copyright notice (`Copyright © 2026 Rune Langøy`), the
+  (`REPO_URL`), the copyright notice (`Copyright © 2026–2027 Rune Langøy`), the
   licence (free software, GPL-2.0), the version (`__APP_VERSION__`), credit
   to GHDL, the statement that it was developed at USN – University of
   South-Eastern Norway for use in its entry course on VHDL programming, and

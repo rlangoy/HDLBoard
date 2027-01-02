@@ -13,7 +13,9 @@
   </developer>
   <description>
     <p>HDLBoard is a free VHDL and Verilog simulator with an interactive virtual FPGA board. Flip the switches and press the buttons while your design runs, and watch the LEDs and 7-segment displays respond.</p>
-    <p>GHDL and Icarus Verilog are included, so it works offline with nothing else to install. Designs can be checked with self-checking testbenches and inspected in a waveform viewer.</p>
+    <p>Choose a DE1-SoC, DE10-Lite, Basys 3 or Nexys A7 board, or design your own. Mistakes are marked in your code and explained, often with a fix you can apply, and code that simulates but will not work on an FPGA gets a warning.</p>
+    <p>Create a testbench with one click and see every signal in the waveform viewer. Test your own UART with the RS232 terminal, your own SPI master with a virtual memory chip, and edit memory files in the HEX editor.</p>
+    <p>GHDL and Icarus Verilog are included, so it works offline with nothing else to install.</p>
   </description>
   <launchable type="desktop-id">io.github.rlangoy.HDLBoard.desktop</launchable>
   <url type="homepage">https://rlangoy.github.io/HDLBoard/</url>
@@ -30,6 +32,10 @@
     <keyword>FPGA</keyword>
     <keyword>simulator</keyword>
     <keyword>GHDL</keyword>
+    <keyword>testbench</keyword>
+    <keyword>waveform</keyword>
+    <keyword>UART</keyword>
+    <keyword>SPI</keyword>
   </keywords>
   <screenshots>
     <screenshot type="default">
