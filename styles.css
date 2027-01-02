@@ -285,9 +285,95 @@ p { margin: 0; }
 /* ---------- RS232 Serial panel: text, then the tall panel screenshot ---------- */
 .rs232 { background: var(--surface); }
 .rs232 .h2-soft { font-weight: 600; color: var(--ink-2); }
+.rs232 .eyebrow { font-size: 0.8125rem; color: var(--accent-hover); }
 .rs232-shot { justify-self: center; width: 100%; max-width: 420px; cursor: zoom-in; transition: transform 0.2s ease, box-shadow 0.2s ease; }  /* a tall panel: never wider than a phone-sized card */
 .rs232-shot:hover { transform: translateY(-3px); box-shadow: 0 40px 80px -36px rgba(15, 23, 42, 0.45); }
 .rs232-shot img { height: auto; }
+
+/* ---------- Memory: the HEX editor, and the two places its bytes can go ---------- */
+.memory .h2-soft { font-weight: 600; color: var(--ink-2); }
+.memory strong { color: var(--ink); font-weight: 600; }
+.memory p code,
+.spi-bytes code { font-size: 0.92em; padding: 1px 5px; border-radius: 5px; background: #E8EEF8; color: var(--ink-2); }
+.memory-routes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; margin-top: 40px; }
+.memory-route {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 32px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+}
+.memory-route > p { font-size: 1.125rem; line-height: 1.6; color: var(--muted); }
+.app-btn.is-light { border-color: var(--line-strong); background: var(--surface); color: var(--ink); }  /* the HEX editor's buttons are white */
+
+/* VHDL | Verilog, and Write | Read: radio buttons drawn as one switch; :has() shows the matching pane */
+.hdl-tabs { display: inline-flex; gap: 4px; width: fit-content; margin: 0; padding: 4px; border: 0; border-radius: 12px; background: var(--accent-soft); }
+.hdl-tabs label { position: relative; cursor: pointer; }
+.hdl-tabs input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.hdl-tabs span { display: block; padding: 8px 16px; border-radius: 9px; color: var(--ink-2); font-size: 0.9375rem; font-weight: 600; transition: background 0.15s ease, color 0.15s ease; }
+.hdl-tabs input:hover + span { color: var(--accent-hover); }
+.hdl-tabs input:checked + span { background: var(--surface); color: var(--accent-hover); box-shadow: 0 2px 6px -2px rgba(15, 23, 42, 0.25); }
+.hdl-tabs input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 1px; }
+.hdl-sample:has([value="vhdl"]:checked) .is-verilog,
+.hdl-sample:has([value="verilog"]:checked) .is-vhdl,
+.spi-frame:has([value="write"]:checked) .is-read,
+.spi-frame:has([value="read"]:checked) .is-write { display: none; }
+
+/* Code in the colours of the app's editor */
+.hdl-sample { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.hdl-pane { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.hdl-pane p { font-size: 1rem; line-height: 1.55; color: var(--muted); }
+.hdl-pane pre { margin: 0; padding: 20px; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: #F8FAFC; color: var(--ink); font: 0.875rem/1.65 "Cascadia Code", ui-monospace, Consolas, Menlo, monospace; font-variant-ligatures: none; }
+.hdl-pane pre:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.hdl-pane pre code { font: inherit; }
+.hdl-pane pre b { color: #1D4ED8; font-weight: 600; }
+.hdl-pane pre i { color: #15803D; }
+.hdl-pane pre u { color: #0F766E; text-decoration: none; }
+.hdl-pane pre s { color: #7E22CE; text-decoration: none; }
+.hdl-pane pre q { color: #B45309; quotes: none; }
+
+.spi-shot { display: block; width: 100%; max-width: 408px; margin: 0 auto; border-radius: 10px; cursor: zoom-in; transition: transform 0.2s ease, box-shadow 0.2s ease; box-shadow: 0 24px 50px -30px rgba(15, 23, 42, 0.4); }
+.spi-shot:hover { transform: translateY(-3px); box-shadow: 0 32px 60px -30px rgba(15, 23, 42, 0.5); }
+.spi-shot img { display: block; width: 100%; border-radius: 10px; }
+.memory-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; }
+.memory-links button { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; }
+.memory-route > .text-link, .memory-links { margin-top: auto; }  /* the two guide links line up */
+.memory-route > .memory-caption { font-size: 1rem; line-height: 1.55; }
+
+/* "Why not an SD card?": a popover, opened and closed by the browser itself */
+.spi-why { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 32px; overflow: auto; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--ink); box-shadow: 0 40px 90px -30px rgba(15, 23, 42, 0.5); }
+.spi-why::backdrop { background: rgba(15, 23, 42, 0.45); }
+.spi-why h3 { padding-right: 48px; }
+.spi-why p { margin-top: 14px; font-size: 1.0625rem; line-height: 1.6; color: var(--muted); }
+.spi-why-close { position: absolute; top: 24px; right: 24px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+.spi-why-close:hover { background: var(--accent-soft); color: var(--accent-hover); }
+.spi-frame { margin-top: 24px; }
+.spi-bytes { display: grid; grid-template-columns: 1fr 1.7fr 1fr; gap: 8px; margin: 18px 0 20px; padding: 0; list-style: none; }
+.spi-bytes li { min-width: 0; color: var(--muted); font-size: 0.9375rem; line-height: 1.4; text-align: center; }
+.spi-bytes span { display: block; margin-bottom: 10px; padding: 18px 4px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-hover); font: 600 1.375rem/1 "Cascadia Code", ui-monospace, Consolas, Menlo, monospace; white-space: nowrap; }
+.spi-bytes .is-data span { background: #D9F2E3; color: #166534; }  /* the green of a changed byte in the panel */
+
+/* The bytes go out one after the other, each time a command is shown */
+@media (prefers-reduced-motion: no-preference) {
+  .spi-bytes li { animation: spi-send 0.35s ease-out backwards; }
+  .spi-bytes li:nth-child(2) { animation-delay: 0.18s; }
+  .spi-bytes li:nth-child(3) { animation-delay: 0.36s; }
+  @keyframes spi-send { from { opacity: 0; transform: translateX(-14px); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spi-shot { transition: none; }
+  .spi-shot:hover { transform: none; }
+}
+@media (max-width: 960px) {
+  .memory-routes { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .memory-route { padding: 22px 20px; }
+  .hdl-pane pre { padding: 16px; font-size: 0.8125rem; }
+}
 
 /* ---------- Waveform: viewer screenshot, then the report figure on a page ---------- */
 .waveform { background: var(--surface); }  /* sets it apart from the testbench section above */

@@ -41,3 +41,13 @@ and Board I/O previews, with no simulated output added to the images.
   against `src/boards/builtinBoards.json`, `docs/BOARDS.md` and the local app
   in the sibling `de1soc_Simulator` checkout. Recheck these when replacing
   screenshots or updating the feature copy.
+
+## Memory section screenshots
+
+`hex-editor.png` and `spi-memory.png` were captured from the local app at 2x
+(headless Chrome, device scale factor 2) on 2027-01-02, and show one real run:
+
+- `hex-editor.png`: a 128-byte `message.hex` with the Generate HDL menu open.
+- `spi-memory.png`: the SPI Memory example after Fill SPI memory with that file.
+  KEY0 read 15 bytes, and then wrote `21` with SW8, SW5 and SW0 on.
+- The VHDL and Verilog in the section were run in GHDL and Icarus Verilog.

@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&amp;family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=11" />
+<link rel="stylesheet" href="styles.css?v=15" />
 
 <meta property="og:title" content="HDLBoard — Write VHDL or Verilog. Watch it light up." />
 <meta property="og:description" content="A free, open-source virtual FPGA board for learning VHDL and Verilog. No hardware needed." />
@@ -173,25 +173,6 @@
         <p class="split-note">This is real simulation, not a JavaScript imitation: your design runs in GHDL or Icarus Verilog, and every flip of a switch goes to it while it runs.</p>
         <a class="text-link" href="https://hdlboard.onrender.com/" target="_blank" rel="noopener">Flip the switches yourself in the live demo <span aria-hidden="true">→</span></a>
       </div>
-    </div>
-  </section>
-
-  <section class="split rs232" id="rs232" aria-labelledby="rs232-heading">
-    <div class="wrap split-grid">
-      <div class="split-text">
-        <h2 id="rs232-heading">Talk to your design. <span class="h2-soft">Over RS232.</span></h2>
-        <p>Turn on the RS232 Serial panel and your design gets a serial terminal on the board. Watch what it sends, and type back while it runs.</p>
-        <ul class="checks">
-          <li class="is-yes">See what your design sends as text, hex bytes or both side by side</li>
-          <li class="is-yes">Type text or hex bytes and send them to your design</li>
-          <li class="is-yes">Catch timing mistakes: framing errors are counted for you</li>
-        </ul>
-        <p class="split-note">The serial line runs inside the simulation at 115200 baud, 8N1, the same as on the board. Pick the Rx and Tx pins in the panel's menu, or open one of the UART examples to start.</p>
-      </div>
-      <a class="split-media rs232-shot" href="assets/rs232-serial.png" target="_blank" rel="noopener" tabindex="-1">
-        <img src="assets/rs232-serial.png" width="796" height="1026" loading="lazy"
-             alt="The RS232 Serial panel in Both view: connected at 115200 baud 8N1, the received text Hello World in a table of address, hex bytes and ASCII, framing errors 0, and a field to send ASCII or hex to UART_RXD" />
-      </a>
     </div>
   </section>
 
@@ -414,6 +395,116 @@
         <li><span class="board-step" aria-hidden="true">02</span><div><h3>Set up your controls</h3><p>Edit port names, counts, button layouts and display settings. Valid changes appear in Board I/O.</p></div></li>
         <li><span class="board-step" aria-hidden="true">03</span><div><h3>Keep it with your project</h3><p>Apply with <strong>Save changes</strong>, then save the project to keep its custom board configuration.</p></div></li>
       </ol>
+    </div>
+  </section>
+
+  <section class="split rs232" id="rs232" aria-labelledby="rs232-heading">
+    <div class="wrap split-grid">
+      <div class="split-text">
+        <p class="eyebrow">When you are ready for more</p>
+        <h2 id="rs232-heading">Talk to your design. <span class="h2-soft">Over RS232.</span></h2>
+        <p>Turn on the RS232 Serial panel and your design gets a serial terminal on the board. Watch what it sends, and type back while it runs.</p>
+        <ul class="checks">
+          <li class="is-yes">See what your design sends as text, hex bytes or both side by side</li>
+          <li class="is-yes">Type text or hex bytes and send them to your design</li>
+          <li class="is-yes">Catch timing mistakes: framing errors are counted for you</li>
+        </ul>
+        <p class="split-note">The serial line runs inside the simulation at 115200 baud, 8N1, the same as on the board. Pick the Rx and Tx pins in the panel's menu, or open one of the UART examples to start.</p>
+      </div>
+      <a class="split-media rs232-shot" href="assets/rs232-serial.png" target="_blank" rel="noopener" tabindex="-1">
+        <img src="assets/rs232-serial.png" width="796" height="1026" loading="lazy"
+             alt="The RS232 Serial panel in Both view: connected at 115200 baud 8N1, the received text Hello World in a table of address, hex bytes and ASCII, framing errors 0, and a field to send ASCII or hex to UART_RXD" />
+      </a>
+    </div>
+  </section>
+
+  <section class="split memory" id="memory" aria-labelledby="memory-heading">
+    <div class="wrap">
+      <div class="center testbench-intro">
+        <h2 id="memory-heading"><span>Edit the bytes.</span> <span class="h2-soft">Give your design a memory.</span></h2>
+        <p>A <code>.hex</code> file can hold a text, a light pattern or a small program. Open it in HDLBoard, click a byte and type a new one. Then choose where the bytes go.</p>
+      </div>
+      <a class="split-media testbench-shot" href="assets/hex-editor.png" target="_blank" rel="noopener" tabindex="-1">
+        <img src="assets/hex-editor.png" width="960" height="359" loading="lazy"
+             alt="The HEX editor in HDLBoard with message.hex, 128 bytes: addresses on the left, sixteen bytes to a row, and the same bytes as text on the right, starting with Hello, HDLBoard. The first byte is selected, 0x48, the letter H. Above the bytes are the buttons Fill SPI memory, Export and Generate HDL, whose open menu offers Create VHDL memory package and Copy Verilog $readmemh code" />
+      </a>
+
+      <div class="memory-routes">
+        <article class="memory-route">
+          <h3>Into your code</h3>
+          <p>Choose <span class="app-btn is-light"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="8 6 2 12 8 18"/><polyline points="16 6 22 12 16 18"/></svg>Generate HDL</span> and HDLBoard writes the code that holds the bytes. You paste the lines that use it.</p>
+          <div class="hdl-sample">
+            <fieldset class="hdl-tabs">
+              <legend class="sr-only">Show the code in</legend>
+              <label><input type="radio" name="memory-hdl" value="vhdl" autocomplete="off" checked /><span>VHDL</span></label>
+              <label><input type="radio" name="memory-hdl" value="verilog" autocomplete="off" /><span>Verilog</span></label>
+            </fieldset>
+            <div class="hdl-pane is-vhdl">
+<pre tabindex="0" aria-label="VHDL code that uses message.hex"><code><i>-- above your entity</i>
+<b>use</b> work.message_pkg.<b>all</b>;
+
+<i>-- before begin</i>
+<b>signal</b> message_mem : <u>message_mem_t</u> := MESSAGE_DATA;
+
+<i>-- after begin: the switches choose a byte</i>
+LEDR(<s>7</s> <b>downto</b> <s>0</s>) &lt;=
+  message_mem(to_integer(<u>unsigned</u>(SW(<s>6</s> <b>downto</b> <s>0</s>))));</code></pre>
+              <p>The bytes are in <code>message_pkg.vhd</code>, made for you. Changed a byte? Press <strong>Update</strong>, then Start.</p>
+            </div>
+            <div class="hdl-pane is-verilog">
+<pre tabindex="0" aria-label="Verilog code that uses message.hex"><code><i>// inside the module, after the ports</i>
+<b>reg</b> [<s>7</s>:<s>0</s>] message_mem [<s>0</s>:<s>127</s>];
+
+<b>initial begin</b>
+    <u>$readmemh</u>(<q>"message.hex"</q>, message_mem);
+<b>end</b>
+
+<i>// the switches choose a byte</i>
+<b>assign</b> LEDR[<s>7</s>:<s>0</s>] = message_mem[SW[<s>6</s>:<s>0</s>]];</code></pre>
+              <p>Verilog reads <code>message.hex</code> itself. Changed a byte? Just press Start again.</p>
+            </div>
+          </div>
+          <a class="text-link" href="https://github.com/rlangoy/HDLBoard/blob/main/docs/MEMORY_FILES.md">Read the guide to .hex files <span aria-hidden="true">→</span></a>
+        </article>
+
+        <article class="memory-route">
+          <h3>Into the SPI memory</h3>
+          <p>Press <span class="app-btn is-light"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="10" height="16" rx="1.5"/><path d="M7 8H3M7 12H3M7 16H3M21 8h-4M21 12h-4M21 16h-4"/></svg>Fill SPI memory</span> and the bytes are on the board, in a 64&nbsp;KB memory chip that your own SPI design reads and writes.</p>
+          <a class="spi-shot" href="assets/spi-memory.png" target="_blank" rel="noopener" tabindex="-1">
+            <img src="assets/spi-memory.png" width="408" height="319" loading="lazy"
+                 alt="The SPI Memory panel while a design runs: connected, 23LC512, 64 KB, SPI mode 0. The last command was WRITE at 000F, 1 byte. The panel shows the bytes of message.hex, and the byte 21 that the design wrote, an exclamation mark after Hello, HDLBoard, is marked in green" />
+          </a>
+          <p class="memory-caption">The design has just sent <code>02 00 0F 21</code>: write a <code>!</code> at address 000F.</p>
+          <div class="memory-links">
+            <button class="text-link" type="button" popovertarget="spi-why" aria-haspopup="dialog">Why not an SD card?</button>
+            <a class="text-link" href="https://github.com/rlangoy/HDLBoard/blob/main/docs/spi_memory.md">Read the SPI memory guide <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+      </div>
+
+      <div class="spi-why" id="spi-why" popover role="dialog" aria-labelledby="spi-why-heading">
+        <button class="spi-why-close" type="button" popovertarget="spi-why" popovertargetaction="hide" aria-label="Close" autofocus><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <h3 id="spi-why-heading">Simple on purpose</h3>
+        <p>An SD card needs a start-up sequence, and then you read whole blocks of 512 bytes. This memory has two commands, read and write, so your first SPI design can be a small one.</p>
+        <div class="spi-frame">
+          <fieldset class="hdl-tabs">
+            <legend class="sr-only">Show the command</legend>
+            <label><input type="radio" name="memory-spi" value="write" autocomplete="off" checked /><span>Write a byte</span></label>
+            <label><input type="radio" name="memory-spi" value="read" autocomplete="off" /><span>Read it back</span></label>
+          </fieldset>
+          <ol class="spi-bytes is-write">
+            <li><span>02</span>Write</li>
+            <li><span>00 0F</span>Address</li>
+            <li class="is-data"><span>21</span>The byte <code>!</code></li>
+          </ol>
+          <ol class="spi-bytes is-read">
+            <li><span>03</span>Read</li>
+            <li><span>00 0F</span>Address</li>
+            <li class="is-data"><span>21</span>The memory answers</li>
+          </ol>
+        </div>
+        <p>It behaves like the Microchip 23LC512, a real chip you can buy. To start from a working design, open the SPI Memory example.</p>
+      </div>
     </div>
   </section>
 
