@@ -110,7 +110,7 @@ export function AboutDialog({ open, onClose, updates }: AboutDialogProps) {
         </div>
         <div className="wb-about__fact">
           <dt>Copyright</dt>
-          <dd>Copyright &copy; 2026 Rune Langøy</dd>
+          <dd>Copyright &copy; 2026&ndash;2027 Rune Langøy</dd>
         </div>
         <div className="wb-about__fact">
           <dt>License</dt>
